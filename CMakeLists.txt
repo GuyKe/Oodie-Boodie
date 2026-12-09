@@ -68,6 +68,10 @@ add_library(oodie_core STATIC
   src/platform/xr_runtime.cpp
   src/app/app.cpp
   src/app/scene.cpp
+  src/app/level.cpp
+  src/app/loco_test.cpp
+  src/locomotion/collision_world.cpp
+  src/locomotion/arm_locomotion.cpp
   src/app/render_test.cpp)
 add_dependencies(oodie_core shaders)
 target_include_directories(oodie_core PUBLIC src ${SHADER_GEN_DIR})

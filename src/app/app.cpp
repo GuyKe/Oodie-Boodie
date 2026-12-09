@@ -1,6 +1,11 @@
 #include "app.h"
 
 #include "common/log.h"
+#include <glm/gtc/matrix_transform.hpp>
+
+#include <algorithm>
+
+#include "level.h"
 #include "scene.h"
 
 bool App::init(const PlatformInfo& platform) {
@@ -9,6 +14,7 @@ bool App::init(const PlatformInfo& platform) {
         LOGE("Renderer init failed");
         return false;
     }
+    buildLevelCollision(world_);
     statsStart_ = std::chrono::steady_clock::now();
     LOGI("Initialised. Waiting for the session to become ready...");
     return true;
@@ -25,12 +31,37 @@ void App::tick() {
 
     bool submitted = false;
     if (frame.shouldRender) {
-        // Haptic tick when a trigger is pulled: quick way to check input + output on a real headset.
-        for (int h = 0; h < 2; ++h) {
-            bool down = frame.hands[h].trigger > 0.8f;
-            if (down && !prevTrigger_[h]) xr_.vibrate((Hand)h, 0.5f, 0.05f);
-            prevTrigger_[h] = down;
+        // ---- locomotion: tracked (stage-space) poses in, rig offset + pinned hand positions out ----
+        auto now = std::chrono::steady_clock::now();
+        float dt = lastFrameTime_.time_since_epoch().count() == 0
+                       ? 1.0f / 90.0f
+                       : std::chrono::duration<float>(now - lastFrameTime_).count();
+        lastFrameTime_ = now;
+        dt = std::clamp(dt, 1.0f / 240.0f, 1.0f / 30.0f);  // never let a hitch launch the player
+        // An untracked hand counts as released: tuck it near the chest so it cannot leave a phantom grip on a surface.
+        glm::vec3 handLocal[2];
+        for (int h = 0; h < 2; ++h)
+            handLocal[h] = frame.hands[h].active ? frame.hands[h].pos : frame.head + glm::vec3(h == 0 ? -0.2f : 0.2f, -0.4f, -0.3f);
+        if (!locoReady_) {
+            loco_.reset(frame.head, handLocal);
+            locoReady_ = true;
         }
+        loco_.update(dt, frame.head, handLocal);
+        lastRig_ = loco_.rig();
+
+        // Haptic tap when a hand lands on a surface.
+        for (int h = 0; h < 2; ++h) {
+            bool touch = loco_.handTouching(h);
+            if (touch && !prevTouch_[h]) xr_.vibrate((Hand)h, 0.4f, 0.04f);
+            prevTouch_[h] = touch;
+        }
+
+        // Render in world space: shift the cameras by the rig, and draw hands where they are pinned.
+        glm::mat4 toWorld = glm::translate(glm::mat4(1.0f), -loco_.rig());
+        for (int e = 0; e < 2; ++e) frame.eyes[e].view = frame.eyes[e].view * toWorld;
+        for (int h = 0; h < 2; ++h)
+            if (frame.hands[h].active) frame.hands[h].pos = loco_.handWorld(h);
+
         uint32_t idx;
         if (xr_.acquireImage(idx)) {
             SceneFrame scene;
@@ -54,8 +85,9 @@ void App::logStats(const XrFrame&) {
     auto now = std::chrono::steady_clock::now();
     double secs = std::chrono::duration<double>(now - statsStart_).count();
     if (secs < 2.0 || statFrames_ == 0) return;
-    LOGI("%.1f fps | app CPU %.2f ms/frame | display period %.2f ms (%.1f Hz)", statFrames_ / secs, statCpuMs_ / statFrames_,
-         statPeriodMs_ / statFrames_, 1000.0 / (statPeriodMs_ / statFrames_));
+    LOGI("%.1f fps | app CPU %.2f ms/frame | display %.1f Hz | head y=%.2f pos=(%.1f, %.1f) speed=%.1f touch=%d%d",
+         statFrames_ / secs, statCpuMs_ / statFrames_, 1000.0 / (statPeriodMs_ / statFrames_), loco_.headWorld().y,
+         loco_.headWorld().x, loco_.headWorld().z, glm::length(loco_.velocity()), (int)loco_.handTouching(0), (int)loco_.handTouching(1));
     statsStart_ = now;
     statFrames_ = 0;
     statCpuMs_ = statPeriodMs_ = 0;

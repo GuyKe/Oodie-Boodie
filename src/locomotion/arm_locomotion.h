@@ -1,0 +1,60 @@
+#pragma once
+#include <glm/glm.hpp>
+#include <vector>
+
+#include "collision_world.h"
+
+// Tunables. Defaults are the values shipped in the reference prefab.
+struct LocoParams {
+    int velocityHistorySize = 8;
+    float maxArmLength = 1.5f;
+    float unStickDistance = 1.0f;
+    float velocityLimit = 0.4f;     // below this speed a push does not launch you
+    float maxJumpSpeed = 6.5f;
+    float jumpMultiplier = 1.1f;
+    float minimumRaycastDistance = 0.05f;  // hand sphere radius
+    float defaultSlideFactor = 0.03f;
+    float defaultPrecision = 0.995f;
+    float headRadius = 0.15f;
+    float gravity = 9.8f;
+    // Body used to collide the rig while airborne (the reference used a Unity rigidbody + capsule).
+    float bodyOffset = 0.45f;       // body sphere centre below the head
+    float bodyRadius = 0.15f;
+    float bodyFrictionRate = 10.0f; // horizontal damping per second while the body touches something
+};
+
+// Hand-anchored arm locomotion. Tracked poses come in "local" (stage) space; the rig offset is what
+// moves you through the world: world = rig + local.
+class ArmLocomotion {
+public:
+    ArmLocomotion(const CollisionWorld* world, LocoParams p = {}) : world_(world), p_(p) {}
+
+    // Place the rig so the body rests on the ground under the head; call once with the first tracked pose.
+    void reset(const glm::vec3& headLocal, const glm::vec3 handLocal[2]);
+    void update(float dt, const glm::vec3& headLocal, const glm::vec3 handLocal[2], bool movementEnabled = true);
+
+    const glm::vec3& rig() const { return rig_; }
+    glm::vec3 headWorld() const { return rig_ + headLocal_; }
+    const glm::vec3& handWorld(int h) const { return lastHand_[h]; }  // where the hand "is" (stuck on surfaces)
+    bool handTouching(int h) const { return wasTouching_[h]; }
+    const glm::vec3& velocity() const { return vel_; }
+    LocoParams& params() { return p_; }
+
+private:
+    bool iterativeCast(const glm::vec3& start, float radius, const glm::vec3& move, float precision, glm::vec3& end, bool singleHand);
+    bool collisionsCast(const glm::vec3& start, float radius, const glm::vec3& move, float precision, glm::vec3& finalPos, CastHit& hit);
+    bool cast(const glm::vec3& origin, float radius, const glm::vec3& vec, float maxDist, CastHit& hit) const;
+    glm::vec3 curHand(int h) const;
+    void storeVelocities(float dt);
+    void moveBody(glm::vec3 delta, float dt);
+    void depenetrateBody();
+
+    const CollisionWorld* world_;
+    LocoParams p_;
+    glm::vec3 rig_{0}, headLocal_{0}, handLocal_[2]{};
+    glm::vec3 lastHand_[2]{}, lastHead_{0}, vel_{0};
+    bool wasTouching_[2] = {false, false};
+    std::vector<glm::vec3> history_;
+    int histIdx_ = 0;
+    glm::vec3 avgVel_{0}, lastRig_{0};
+};

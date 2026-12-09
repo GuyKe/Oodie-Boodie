@@ -1,11 +1,13 @@
 #include <cstring>
 
 #include "app/app.h"
+#include "app/loco_test.h"
 #include "app/render_test.h"
 #include "common/log.h"
 
 int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--loco-test") == 0) return runLocoTest();
         if (std::strcmp(argv[i], "--render-test") == 0) return runRenderTest(i + 1 < argc ? argv[i + 1] : "render_test.ppm");
     }
     App app;

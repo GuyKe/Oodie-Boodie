@@ -1,6 +1,7 @@
 #pragma once
 #include <chrono>
 
+#include "locomotion/arm_locomotion.h"
 #include "platform/xr_runtime.h"
 #include "render/renderer.h"
 
@@ -18,7 +19,12 @@ private:
     VkContext vk_;
     XrRuntime xr_;
     Renderer renderer_;
-    bool prevTrigger_[2] = {false, false};
+    CollisionWorld world_;
+    ArmLocomotion loco_{&world_};
+    bool locoReady_ = false;
+    std::chrono::steady_clock::time_point lastFrameTime_{};
+    glm::vec3 lastRig_{0};
+    bool prevTouch_[2] = {false, false};
 
     std::chrono::steady_clock::time_point statsStart_{};
     int statFrames_ = 0;
