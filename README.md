@@ -53,7 +53,7 @@ Needs Android Studio / SDK, NDK r27 (`27.0.12077973`), and a Gradle wrapper (`gr
 
 You move by pushing against the world. Touch a surface with a hand and it stays pinned there; moving your real
 hand moves *you* the opposite way. Let go while moving and you are flung with the speed you built up
-(x1.1, capped at 6.5 m/s). Your virtual head sits about 0.6 m above the ground, so reach down: arms are 1.5 m.
+(x1.1, capped at 6.5 m/s). Your virtual head rests 0.35 m above the ground (`LocoParams::restHeight`), so the floor is always within easy reach: arms are 1.5 m.
 Controllers buzz when a hand lands. Gray-box level: a floor, a 1 m cube, two pillars, a raised platform and a
 pale-blue slippery "ice" block. Tuning values live in `LocoParams` (`src/locomotion/arm_locomotion.h`) and are
 the ones from the reference prefab.

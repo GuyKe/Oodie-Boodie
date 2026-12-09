@@ -18,8 +18,9 @@ struct LocoParams {
     float headRadius = 0.15f;
     float gravity = 9.8f;
     // Body used to collide the rig while airborne (the reference used a Unity rigidbody + capsule).
-    float bodyOffset = 0.45f;       // body sphere centre below the head
+    float restHeight = 0.35f;       // how high the head sits above the ground at rest: lower = closer to the floor
     float bodyRadius = 0.15f;
+    float bodyOffset() const { return restHeight - bodyRadius; }  // body sphere centre below the head
     float bodyFrictionRate = 10.0f; // horizontal damping per second while the body touches something
 };
 

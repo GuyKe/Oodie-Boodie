@@ -22,6 +22,8 @@ int runLocoTest() {
     CollisionWorld world;
     buildLevelCollision(world);
     const glm::vec3 head(0, 1.7f, 0);  // standing, tracked head height above the real floor
+    const float rest = LocoParams{}.restHeight;       // head height above the virtual ground at rest
+    const float floorY = head.y - rest;               // tracked hand height (local) that lands exactly on the ground
 
     // ---------- A: settle ----------
     std::printf("A. Free-fall settle and rest\n");
@@ -30,13 +32,13 @@ int runLocoTest() {
         glm::vec3 hands[2] = {{-0.25f, 1.6f, -0.3f}, {0.25f, 1.6f, -0.3f}};
         loco.reset(head, hands);
         glm::vec3 r0 = loco.rig();
-        // the player steps onto a 0.5 m stool: tracked head rises, so the body is airborne and must fall
-        const glm::vec3 high(0, 2.2f, 0);
-        hands[0].y = hands[1].y = 2.0f;  // hands up and out of the way (they would prop the player up if they reached the floor)
+        // the player steps onto a 1 m stool: tracked head rises, so the body is airborne and must fall
+        const glm::vec3 high(0, 2.7f, 0);
+        hands[0].y = hands[1].y = 2.8f;  // hands up and out of the way (they would prop the player up if they reached the floor)
         loco.update(kDt, high, hands);
         check(loco.headWorld().y > 1.0f, "starts airborne", loco.headWorld().y);
         for (int i = 0; i < 270; ++i) loco.update(kDt, high, hands);
-        check(std::abs(loco.headWorld().y - 0.6f) < 0.01f, "falls and rests ~0.6 m above ground", loco.headWorld().y);
+        check(std::abs(loco.headWorld().y - rest) < 0.01f, "falls and rests at rest height above ground", loco.headWorld().y);
         check(!loco.handTouching(0) && !loco.handTouching(1), "hands never touched; body alone stopped the fall");
         check(glm::length(loco.velocity()) < 0.2f, "settled, no drift", glm::length(loco.velocity()));
         check(glm::length(glm::vec2(loco.rig().x - r0.x, loco.rig().z - r0.z)) < 0.01f, "no sideways creep");
@@ -58,12 +60,12 @@ int runLocoTest() {
         float minHeadDist = 1e9f;
         auto track = [&] { minHeadDist = std::min(minHeadDist, world.distance(loco.headWorld()) - 0.15f); };
 
-        // reach down: local y 1.6 -> 1.1 puts the hands on the floor (rig y is about -1.1)
-        for (int i = 0; i < 18; ++i) { setHands(1.6f - 0.5f * (i + 1) / 18.0f, -0.5f); loco.update(kDt, head, hands); track(); }
+        // reach down until the hands are on the floor
+        for (int i = 0; i < 18; ++i) { setHands(1.6f + (floorY - 1.6f) * (i + 1) / 18.0f, -0.5f); loco.update(kDt, head, hands); track(); }
         check(loco.handTouching(0) && loco.handTouching(1), "both hands touch the floor");
 
         // pull toward the body: 0.7 m in 0.3 s
-        for (int i = 0; i < 27; ++i) { setHands(1.1f, -0.5f + 0.7f * (i + 1) / 27.0f); loco.update(kDt, head, hands); track(); }
+        for (int i = 0; i < 27; ++i) { setHands(floorY, -0.5f + 0.7f * (i + 1) / 27.0f); loco.update(kDt, head, hands); track(); }
         float pulled = loco.rig().z - z0;
         check(pulled < -0.25f, "player moved FORWARD (-z) while hands pulled back", pulled);
         check(std::abs(loco.rig().x) < 0.1f, "no sideways drift", loco.rig().x);
@@ -72,14 +74,14 @@ int runLocoTest() {
 
         // release: lift hands up and away
         glm::vec3 vAfter(0);
-        for (int i = 0; i < 12; ++i) { setHands(1.1f + 0.5f * (i + 1) / 12.0f, 0.2f); loco.update(kDt, head, hands); track(); if (i == 1) vAfter = loco.velocity(); }
+        for (int i = 0; i < 12; ++i) { setHands(floorY + 0.5f * (i + 1) / 12.0f, 0.2f); loco.update(kDt, head, hands); track(); if (i == 1) vAfter = loco.velocity(); }
         check(!loco.handTouching(0) && !loco.handTouching(1), "hands released");
         check(vAfter.z < -0.8f, "keeps forward velocity after release (fling)", vAfter.z);
         check(glm::length(vAfter) <= 6.5f + 1e-3f, "launch speed capped at maxJumpSpeed", glm::length(vAfter));
 
         for (int i = 0; i < 360; ++i) { loco.update(kDt, head, hands); track(); }
         check(loco.rig().z < z0 - 0.5f, "net travel forward after landing", loco.rig().z - z0);
-        check(std::abs(loco.headWorld().y - 0.6f) < 0.05f, "landed back on the ground", loco.headWorld().y);
+        check(std::abs(loco.headWorld().y - rest) < 0.05f, "landed back on the ground", loco.headWorld().y);
         check(glm::length(loco.velocity()) < 0.3f, "came to rest (body friction)", glm::length(loco.velocity()));
         check(minHeadDist > -0.01f, "head never penetrated geometry", minHeadDist);
         check(std::isfinite(loco.rig().x + loco.rig().y + loco.rig().z), "no NaN/Inf");
@@ -97,9 +99,9 @@ int runLocoTest() {
         float minDist = 1e9f;
         // five strong strokes toward the 1 m cube at z = -3
         for (int stroke = 0; stroke < 5; ++stroke) {
-            for (int i = 0; i < 12; ++i) { setHands(1.6f - 0.5f * (i + 1) / 12.0f, -0.5f); loco.update(kDt, head, hands); }
-            for (int i = 0; i < 18; ++i) { setHands(1.1f, -0.5f + 0.9f * (i + 1) / 18.0f); loco.update(kDt, head, hands); minDist = std::min(minDist, world.distance(loco.headWorld()) - 0.15f); }
-            for (int i = 0; i < 10; ++i) { setHands(1.1f + 0.5f * (i + 1) / 10.0f, 0.4f); loco.update(kDt, head, hands); minDist = std::min(minDist, world.distance(loco.headWorld()) - 0.15f); }
+            for (int i = 0; i < 12; ++i) { setHands(1.6f + (floorY - 1.6f) * (i + 1) / 12.0f, -0.5f); loco.update(kDt, head, hands); }
+            for (int i = 0; i < 18; ++i) { setHands(floorY, -0.5f + 0.9f * (i + 1) / 18.0f); loco.update(kDt, head, hands); minDist = std::min(minDist, world.distance(loco.headWorld()) - 0.15f); }
+            for (int i = 0; i < 10; ++i) { setHands(floorY + 0.5f * (i + 1) / 10.0f, 0.4f); loco.update(kDt, head, hands); minDist = std::min(minDist, world.distance(loco.headWorld()) - 0.15f); }
         }
         for (int i = 0; i < 400; ++i) { loco.update(kDt, head, hands); minDist = std::min(minDist, world.distance(loco.headWorld()) - 0.15f); }
         check(minDist > -0.01f, "head stayed out of geometry across strokes", minDist);
@@ -111,21 +113,21 @@ int runLocoTest() {
     std::printf("D. Crouch / head bob: body must be pushed out of the ground, never fall through\n");
     {
         ArmLocomotion loco(&world);
-        glm::vec3 hands[2] = {{-0.25f, 1.3f, -0.3f}, {0.25f, 1.3f, -0.3f}};  // tucked at the chest, clear of the floor
+        glm::vec3 hands[2] = {{-0.25f, 1.5f, -0.3f}, {0.25f, 1.5f, -0.3f}};  // tucked at the chest, clear of the floor
         loco.reset(head, hands);
         float worstBody = 1e9f, lowestHead = 1e9f;
         for (int i = 0; i < 180; ++i) {
             // head bobs +-0.1 m and does a deep 0.4 m crouch halfway through
             float crouch = (i > 60 && i < 120) ? 0.4f : 0.0f;
             glm::vec3 h(0, 1.7f - crouch + 0.1f * std::sin(i * 0.2f), 0);
-            hands[0].y = hands[1].y = h.y - 0.4f;  // hands follow the head, as they would when tucked
+            hands[0].y = hands[1].y = h.y - 0.2f;  // hands follow the head, as they would when tucked
             loco.update(kDt, h, hands);
-            glm::vec3 body = loco.headWorld() - glm::vec3(0, 0.45f, 0);
+            glm::vec3 body = loco.headWorld() - glm::vec3(0, LocoParams{}.bodyOffset(), 0);
             worstBody = std::min(worstBody, world.distance(body) - 0.15f);
             lowestHead = std::min(lowestHead, loco.headWorld().y);
         }
         check(worstBody > -0.01f, "body sphere never ended up inside the floor", worstBody);
-        check(lowestHead > 0.55f, "head never dropped below the body's resting height", lowestHead);
+        check(lowestHead > rest - 0.05f, "head never dropped below the body's resting height", lowestHead);
     }
 
     std::printf("\n%s (%d failure%s)\n", g_fail ? "FAILED" : "ALL PASSED", g_fail, g_fail == 1 ? "" : "s");

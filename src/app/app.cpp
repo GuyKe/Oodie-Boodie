@@ -41,7 +41,7 @@ void App::tick() {
         // An untracked hand counts as released: tuck it near the chest so it cannot leave a phantom grip on a surface.
         glm::vec3 handLocal[2];
         for (int h = 0; h < 2; ++h)
-            handLocal[h] = frame.hands[h].active ? frame.hands[h].pos : frame.head + glm::vec3(h == 0 ? -0.2f : 0.2f, -0.4f, -0.3f);
+            handLocal[h] = frame.hands[h].active ? frame.hands[h].pos : frame.head + glm::vec3(h == 0 ? -0.2f : 0.2f, -0.2f, -0.3f);
         if (!locoReady_) {
             loco_.reset(frame.head, handLocal);
             locoReady_ = true;
@@ -85,9 +85,10 @@ void App::logStats(const XrFrame&) {
     auto now = std::chrono::steady_clock::now();
     double secs = std::chrono::duration<double>(now - statsStart_).count();
     if (secs < 2.0 || statFrames_ == 0) return;
-    LOGI("%.1f fps | app CPU %.2f ms/frame | display %.1f Hz | head y=%.2f pos=(%.1f, %.1f) speed=%.1f touch=%d%d",
+    LOGI("%.1f fps | app CPU %.2f ms/frame | display %.1f Hz | head y=%.2f pos=(%.1f, %.1f) speed=%.1f touch=%d%d hands y=%.2f/%.2f",
          statFrames_ / secs, statCpuMs_ / statFrames_, 1000.0 / (statPeriodMs_ / statFrames_), loco_.headWorld().y,
-         loco_.headWorld().x, loco_.headWorld().z, glm::length(loco_.velocity()), (int)loco_.handTouching(0), (int)loco_.handTouching(1));
+         loco_.headWorld().x, loco_.headWorld().z, glm::length(loco_.velocity()), (int)loco_.handTouching(0), (int)loco_.handTouching(1),
+         loco_.handWorld(0).y, loco_.handWorld(1).y);
     statsStart_ = now;
     statFrames_ = 0;
     statCpuMs_ = statPeriodMs_ = 0;

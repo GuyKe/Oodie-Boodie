@@ -36,7 +36,7 @@ void ArmLocomotion::reset(const vec3& headLocal, const vec3 handLocal[2]) {
     handLocal_[0] = handLocal[0];
     handLocal_[1] = handLocal[1];
     // Rest the body sphere on the ground (y = 0) under the head.
-    rig_ = vec3(0, p_.bodyOffset + p_.bodyRadius - headLocal.y, 0);
+    rig_ = vec3(0, p_.restHeight - headLocal.y, 0);
     for (int h = 0; h < 2; ++h) {
         lastHand_[h] = curHand(h);
         wasTouching_[h] = false;
@@ -194,7 +194,7 @@ void ArmLocomotion::depenetrateBody() {
         bool any = false;
         vec3 p;
         if (world_->depenetrate(headPos, p_.headRadius, p)) { push = p; any = true; }
-        if (world_->depenetrate(headPos + vec3(0, -p_.bodyOffset, 0), p_.bodyRadius, p) && glm::length(p) > glm::length(push)) { push = p; any = true; }
+        if (world_->depenetrate(headPos + vec3(0, -p_.bodyOffset(), 0), p_.bodyRadius, p) && glm::length(p) > glm::length(push)) { push = p; any = true; }
         if (!any) return;
         rig_ += push + safeNormalize(push) * 0.001f;
         float into = glm::dot(vel_, safeNormalize(push));
@@ -210,7 +210,7 @@ void ArmLocomotion::moveBody(vec3 delta, float dt) {
         if (dist < 1e-7f) return;
         vec3 dir = delta / dist;
         vec3 headPos = headWorld();
-        struct Probe { vec3 off; float r; } probes[2] = {{vec3(0), p_.headRadius}, {vec3(0, -p_.bodyOffset, 0), p_.bodyRadius}};
+        struct Probe { vec3 off; float r; } probes[2] = {{vec3(0), p_.headRadius}, {vec3(0, -p_.bodyOffset(), 0), p_.bodyRadius}};
         bool hit = false;
         CastHit best;
         for (auto& pr : probes) {
