@@ -70,7 +70,12 @@ int runRenderTest(const char* outPath, bool thirdPerson) {
         LOGE("avatar setup failed: %s", err.c_str());
         return 1;
     }
-    avatar.pose(head, fwd, hands, scene.avatar);
+    glm::quat rots[2] = {glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0)};
+    if (std::getenv("OODIE_HANDROT")) {  // left hand rolled palm-down, right hand tipped up
+        rots[0] = glm::angleAxis(glm::radians(90.0f), glm::vec3(0, 0, -1));
+        rots[1] = glm::angleAxis(glm::radians(50.0f), glm::vec3(1, 0, 0));
+    }
+    avatar.pose(head, fwd, hands, scene.avatar, nullptr, rots);
     scene.avatar.drawHead = thirdPerson;
     r.render(0, scene);
     vkQueueWaitIdle(vk.queue);

@@ -8,6 +8,8 @@
 #include "stb/stb_image.h"
 
 #include <glm/gtc/type_ptr.hpp>
+#include <glm/geometric.hpp>
+#include <utility>
 
 namespace {
 bool fail(std::string* err, const char* msg) {
@@ -125,6 +127,23 @@ bool loadSkinnedGlb(const uint8_t* bytes, size_t size, GltfSkinnedModel& out, st
             for (size_t i = 0; i < pos->count; ++i) out.indices.push_back(base + (uint32_t)i);
         }
         gp.indexCount = (uint32_t)out.indices.size() - gp.firstIndex;
+        // Some exports wind triangles opposite to their normals (this gorilla's fur and face do, while its chest
+        // patch does not), which back-face culling turns into "see the inside of the body". Reverse every
+        // triangle whose winding disagrees with its own vertex normals.
+        {
+            uint32_t flipped = 0;
+            for (uint32_t i = gp.firstIndex; i + 2 < gp.firstIndex + gp.indexCount; i += 3) {
+                const SkinVertex &a = out.vertices[out.indices[i]], &b = out.vertices[out.indices[i + 1]],
+                                 &c = out.vertices[out.indices[i + 2]];
+                glm::vec3 gn = glm::cross(b.pos - a.pos, c.pos - a.pos);
+                if (glm::dot(gn, gn) < 1e-16f) continue;  // degenerate
+                if (glm::dot(gn, a.normal + b.normal + c.normal) < 0) {
+                    std::swap(out.indices[i + 1], out.indices[i + 2]);
+                    ++flipped;
+                }
+            }
+            gp.flippedTriangles = flipped;
+        }
         out.primitives.push_back(gp);
     }
     return true;

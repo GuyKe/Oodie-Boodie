@@ -80,7 +80,8 @@ void App::tick() {
         AvatarDraw avatarDraw;
         if (avatarOn_) {
             glm::vec3 handsW[2] = {loco_.handWorld(0), loco_.handWorld(1)};
-            avatar_.pose(loco_.headWorld(), headForward, handsW, avatarDraw);
+            glm::quat handsRot[2] = {frame.hands[0].rot, frame.hands[1].rot};
+            avatar_.pose(loco_.headWorld(), headForward, handsW, avatarDraw, nullptr, handsRot);
         }
         uint32_t idx;
         if (xr_.acquireImage(idx)) {

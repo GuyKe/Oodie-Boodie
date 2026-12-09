@@ -28,6 +28,7 @@ struct GltfPrimitive {
     std::string materialName;
     uint32_t firstIndex = 0, indexCount = 0;
     int material = -1;
+    uint32_t flippedTriangles = 0;  // triangles the loader reversed to agree with the normals
 };
 struct GltfNode {
     std::string name;

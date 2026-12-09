@@ -75,8 +75,9 @@ vendored `cgltf`/`stb_image` (`third_party/`).
 faces, and each arm is a two-bone IK chain that always reaches your hand. The model is 1.9 m tall but you rest
 0.35 m off the ground with 1.5 m arms, so it is drawn at `Params::scale` = 0.6 and the arms **stretch along their
 length** when you reach beyond their natural length (up to `maxStretch` = 5x). The head is hidden in first person
-(the camera is inside it). Not done: the normal map is ignored, no leg/torso animation, no hand rotation from the
-controller, no body lean, and other players cannot see you yet (no networking).
+(the camera is inside it). Hands turn with your controllers (the forearm takes half the twist). The loader
+reverses any triangle wound against its normals, because this model's fur/face are wound inside-out and back-face
+culling would otherwise show the inside of the arms. Not done: the normal map is ignored, no leg/torso animation, no body lean, and other players cannot see you yet (no networking).
 
 ## Layout
 

@@ -51,6 +51,21 @@ int runAvatarTest() {
     bool triOk = true;
     for (uint32_t i : model.indices) triOk &= i < model.vertices.size();
     check(triOk, "indices in range");
+    {
+        // After loading, triangle winding must agree with the vertex normals (else back-face culling shows the inside).
+        for (const GltfPrimitive& pr : model.primitives) {
+            size_t agree = 0, total = 0;
+            for (uint32_t i = pr.firstIndex; i + 2 < pr.firstIndex + pr.indexCount; i += 3) {
+                const SkinVertex &a = model.vertices[model.indices[i]], &b = model.vertices[model.indices[i + 1]], &c = model.vertices[model.indices[i + 2]];
+                glm::vec3 gn = glm::cross(b.pos - a.pos, c.pos - a.pos);
+                if (glm::dot(gn, gn) < 1e-16f) continue;
+                ++total;
+                agree += glm::dot(gn, a.normal + b.normal + c.normal) >= 0;
+            }
+            std::string msg = "winding agrees with normals: " + pr.materialName;
+            check(total && agree * 100 >= total * 99, msg.c_str(), (double)agree, (double)total);
+        }
+    }
 
     GorillaAvatar av;
     check(av.init(&model), "avatar finds the head and arm bones");
@@ -131,6 +146,43 @@ int runAvatarTest() {
         glm::vec3 eL = info.elbowWorld[0] - head, eR = info.elbowWorld[1] - head;
         check(std::abs(eL.x + eR.x) < 1e-3f && std::abs(eL.y - eR.y) < 1e-3f && std::abs(eL.z - eR.z) < 1e-3f, "mirrored targets give mirrored elbows", eL.x + eR.x, eL.y - eR.y);
         check(eL.x < 0 && eR.x > 0, "left elbow is on the player's left");
+    }
+
+    std::printf("D2. Hands turn with the controllers\n");
+    {
+        // Rest hand: fingers along -Y, thumb toward +Z. Joint matrices act on rest-world points, so a vector
+        // through W*inverse(rest) shows where the bone's axes point after posing (body faces -Z).
+        auto axes = [&](glm::quat rl, glm::quat rr, glm::vec3& fingers, glm::vec3& thumb, glm::vec3& fingersR) {
+            glm::vec3 hands[2] = {head + glm::vec3(-0.25f, -0.1f, -0.45f), head + glm::vec3(0.25f, -0.1f, -0.45f)};
+            glm::quat rots[2] = {rl, rr};
+            AvatarDraw d;
+            av.pose(head, fwd, hands, d, nullptr, rots);
+            int node = model.findNode("Hand_L"), j = 0;
+            for (size_t i = 0; i < model.joints.size(); ++i)
+                if (model.joints[i] == node) j = (int)i;
+            glm::mat3 M = glm::mat3(d.model * d.joints[j]);  // rest-world directions -> world (rotation part; uniform scale k)
+            fingers = glm::normalize(M * glm::vec3(0, -1, 0));
+            thumb = glm::normalize(M * glm::vec3(0, 0, 1));
+            node = model.findNode("Hand_R");
+            for (size_t i = 0; i < model.joints.size(); ++i)
+                if (model.joints[i] == node) j = (int)i;
+            fingersR = glm::normalize(glm::mat3(d.model * d.joints[j]) * glm::vec3(0, -1, 0));
+        };
+        glm::vec3 f, t, fr;
+        axes(glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0), f, t, fr);
+        check(f.z < -0.99f, "neutral grip: fingers point forward (-Z)", f.z);
+        check(t.y > 0.99f, "neutral grip: thumb points up", t.y);
+        check(fr.z < -0.99f, "neutral grip: right fingers point forward too", fr.z);
+        glm::quat roll = glm::angleAxis(glm::radians(90.0f), glm::vec3(0, 0, -1));  // roll about the pointing axis
+        axes(roll, glm::quat(1, 0, 0, 0), f, t, fr);
+        check(f.z < -0.99f, "rolled controller: fingers still forward", f.z);
+        check(std::abs(t.y) < 0.05f && std::abs(t.x) > 0.99f, "rolled controller: thumb turns sideways", t.x, t.y);
+        glm::quat pitch = glm::angleAxis(glm::radians(60.0f), glm::vec3(1, 0, 0));  // tip the controller up
+        axes(pitch, glm::quat(1, 0, 0, 0), f, t, fr);
+        check(f.y > 0.85f && f.z < -0.45f, "pitched controller: fingers rise", f.y, f.z);
+        // a hand rolled a full half-turn must still give finite, unsheared skinning
+        axes(glm::angleAxis(glm::radians(170.0f), glm::vec3(0, 0, -1)), glm::angleAxis(glm::radians(-170.0f), glm::vec3(0, 0, -1)), f, t, fr);
+        check(std::isfinite(f.x + f.y + f.z + t.x), "extreme roll stays finite");
     }
 
     std::printf("E. Whole mesh stays sane under a wild pose\n");

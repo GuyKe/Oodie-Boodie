@@ -47,7 +47,7 @@ bool GorillaAvatar::init(const GltfSkinnedModel* m, const Params& p) {
     return true;
 }
 
-void GorillaAvatar::pose(const vec3& headWorld, const vec3& forward, const vec3 handsWorld[2], AvatarDraw& out, PoseInfo* info) const {
+void GorillaAvatar::pose(const vec3& headWorld, const vec3& forward, const vec3 handsWorld[2], AvatarDraw& out, PoseInfo* info, const glm::quat* handRot) const {
     const GltfSkinnedModel& m = *m_;
     const float k = p_.scale;
 
@@ -55,6 +55,7 @@ void GorillaAvatar::pose(const vec3& headWorld, const vec3& forward, const vec3 
     vec3 f = safeNormalize(vec3(forward.x, 0, forward.z), vec3(0, 0, -1));
     float theta = std::atan2(f.x, f.z);  // the model faces +Z
     mat4 R = glm::rotate(mat4(1.0f), theta, vec3(0, 1, 0));
+    const glm::quat bodyYaw = glm::angleAxis(theta, vec3(0, 1, 0));
     vec3 headRest = vec3(rest_[head_][3]);
     vec3 O = headWorld - vec3(R * glm::vec4(headRest * k, 0.0f)) - f * p_.backOffset;
     mat4 B = glm::translate(mat4(1.0f), O) * R * glm::scale(mat4(1.0f), vec3(k));
@@ -104,10 +105,23 @@ void GorillaAvatar::pose(const vec3& headWorld, const vec3& forward, const vec3 
 
         glm::quat Ru = glm::rotation(glm::normalize(segU(s)), safeNormalize(E - S, vec3(0, -1, 0)));
         glm::quat Rl = glm::rotation(glm::normalize(segL(s)), safeNormalize(Tc - E, vec3(0, -1, 0)));
+        glm::quat Rh = Rl;  // hand orientation (model space); without a controller it just follows the forearm
+        if (handRot) {
+            // The rest hand hangs along -Y with the thumb toward +Z; a neutral grip points -Z with the thumb up (+Y).
+            const glm::quat restToGrip = glm::quat_cast(glm::mat3(vec3(-1, 0, 0), vec3(0, 0, 1), vec3(0, 1, 0)));
+            Rh = glm::normalize(glm::inverse(bodyYaw) * handRot[side] * glm::inverse(restToGrip));
+            // twist of the hand relative to the forearm about the bone axis; the forearm takes half of it
+            glm::quat rel = glm::inverse(Rl) * Rh;
+            vec3 axis = glm::normalize(segL(1.0f));
+            float proj = glm::dot(vec3(rel.x, rel.y, rel.z), axis);
+            glm::quat tw = glm::normalize(glm::quat(rel.w, axis * proj));
+            if (tw.w < 0) tw = -tw;
+            Rl = Rl * glm::slerp(glm::quat(1, 0, 0, 0), tw, 0.5f);
+        }
         mat4 Sc = glm::scale(mat4(1.0f), vec3(1.0f, s, 1.0f));
         W[upper_[side]] = glm::translate(mat4(1.0f), S) * glm::mat4_cast(Ru) * Sc;
         W[lower_[side]] = glm::translate(mat4(1.0f), E) * glm::mat4_cast(Rl) * Sc;
-        W[hand_[side]] = glm::translate(mat4(1.0f), Tc) * glm::mat4_cast(Rl);  // hand and fingers keep their size
+        W[hand_[side]] = glm::translate(mat4(1.0f), Tc) * glm::mat4_cast(Rh);  // hand and fingers keep their size
         have[upper_[side]] = have[lower_[side]] = have[hand_[side]] = 1;
 
         if (info) {

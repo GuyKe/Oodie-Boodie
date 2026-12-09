@@ -1,5 +1,6 @@
 #pragma once
 #include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
 #include <vector>
 
 #include "render/avatar_draw.h"
@@ -30,7 +31,10 @@ public:
     Params& params() { return p_; }
 
     // forward: direction the head faces (only its horizontal part is used). Hand 0 = left, 1 = right.
-    void pose(const glm::vec3& headWorld, const glm::vec3& forward, const glm::vec3 handsWorld[2], AvatarDraw& out, PoseInfo* info = nullptr) const;
+    // handRot (optional, 2 entries): controller grip orientations in world space. The hand turns with them and the
+    // forearm takes half of the twist so the wrist does not wring the skin.
+    void pose(const glm::vec3& headWorld, const glm::vec3& forward, const glm::vec3 handsWorld[2], AvatarDraw& out,
+              PoseInfo* info = nullptr, const glm::quat* handRot = nullptr) const;
 
 private:
     glm::mat4 restWorld(int node) const;
