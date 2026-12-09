@@ -1,0 +1,14 @@
+build/
+build-*/
+.cache/
+.vscode/
+.idea/
+*.spv
+# Android
+android/.gradle/
+android/build/
+android/app/build/
+android/app/.cxx/
+android/local.properties
+*.apk
+*.aab

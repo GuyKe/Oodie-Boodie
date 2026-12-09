@@ -1,0 +1,124 @@
+#include "render_test.h"
+
+#include <cstdio>
+#include <cstring>
+#include <vector>
+
+#include "common/log.h"
+#include "render/renderer.h"
+#include "render/xr_math.h"
+#include "scene.h"
+
+int runRenderTest(const char* outPath) {
+    VkContext vk;
+    if (!vk.createStandalone()) return 1;
+    const VkFormat fmt = VK_FORMAT_R8G8B8A8_SRGB;
+    const VkExtent2D ext{640, 640};
+
+    VkImageCreateInfo ici{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    ici.imageType = VK_IMAGE_TYPE_2D;
+    ici.format = fmt;
+    ici.extent = {ext.width, ext.height, 1};
+    ici.mipLevels = 1;
+    ici.arrayLayers = 2;
+    ici.samples = VK_SAMPLE_COUNT_1_BIT;
+    ici.tiling = VK_IMAGE_TILING_OPTIMAL;
+    ici.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    VkImage image;
+    vkCreateImage(vk.device, &ici, nullptr, &image);
+    VkMemoryRequirements mr;
+    vkGetImageMemoryRequirements(vk.device, image, &mr);
+    VkMemoryAllocateInfo mai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    mai.allocationSize = mr.size;
+    mai.memoryTypeIndex = vk.findMemoryType(mr.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    VkDeviceMemory mem;
+    vkAllocateMemory(vk.device, &mai, nullptr, &mem);
+    vkBindImageMemory(vk.device, image, mem, 0);
+
+    Renderer r;
+    if (!r.init(&vk, fmt, ext, {image})) return 1;
+
+    // Fake headset: standing at (0, 1.6, 1) looking down -Z, eyes 64 mm apart, 90 degree FOV, one hand out front.
+    XrFrame f;
+    const float half = 0.7853982f;
+    for (int e = 0; e < 2; ++e) {
+        glm::vec3 eye(e == 0 ? -0.032f : 0.032f, 1.6f, 1.0f);
+        f.eyes[e].view = viewFromPose(eye, glm::quat(1, 0, 0, 0));
+        f.eyes[e].proj = projectionFromFov(-half, half, half, -half, 0.05f, 200.0f);
+    }
+    f.hands[HAND_LEFT] = {true, {-0.25f, 1.2f, 0.4f}, glm::quat(1, 0, 0, 0), 0.0f, 0.0f};
+    f.hands[HAND_RIGHT] = {true, {0.25f, 1.3f, 0.3f}, glm::quat(1, 0, 0, 0), 1.0f, 0.5f};
+    SceneFrame scene;
+    buildScene(scene, f);
+    r.render(0, scene);
+    vkQueueWaitIdle(vk.queue);
+
+    // Copy both layers to a host buffer.
+    const VkDeviceSize layerBytes = (VkDeviceSize)ext.width * ext.height * 4;
+    VkContext::Buffer buf;
+    vk.createHostBuffer(layerBytes * 2, VK_BUFFER_USAGE_TRANSFER_DST_BIT, buf);
+    VkCommandPoolCreateInfo cpi{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+    cpi.queueFamilyIndex = vk.queueFamily;
+    VkCommandPool pool;
+    vkCreateCommandPool(vk.device, &cpi, nullptr, &pool);
+    VkCommandBufferAllocateInfo cai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+    cai.commandPool = pool;
+    cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    cai.commandBufferCount = 1;
+    VkCommandBuffer cmd;
+    vkAllocateCommandBuffers(vk.device, &cai, &cmd);
+    VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    vkBeginCommandBuffer(cmd, &bi);
+    VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+    b.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    b.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    b.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    b.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    b.image = image;
+    b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 2};
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &b);
+    VkBufferImageCopy regions[2]{};
+    for (uint32_t l = 0; l < 2; ++l) {
+        regions[l].bufferOffset = layerBytes * l;
+        regions[l].imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, l, 1};
+        regions[l].imageExtent = {ext.width, ext.height, 1};
+    }
+    vkCmdCopyImageToBuffer(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, buf.buffer, 2, regions);
+    vkEndCommandBuffer(cmd);
+    VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    si.commandBufferCount = 1;
+    si.pCommandBuffers = &cmd;
+    vkQueueSubmit(vk.queue, 1, &si, VK_NULL_HANDLE);
+    vkQueueWaitIdle(vk.queue);
+
+    // Write side-by-side PPM (left eye | right eye).
+    FILE* fp = std::fopen(outPath, "wb");
+    if (!fp) {
+        LOGE("Cannot write %s", outPath);
+        return 1;
+    }
+    std::fprintf(fp, "P6\n%u %u\n255\n", ext.width * 2, ext.height);
+    const uint8_t* px = (const uint8_t*)buf.mapped;
+    std::vector<uint8_t> row(ext.width * 2 * 3);
+    for (uint32_t y = 0; y < ext.height; ++y) {
+        for (uint32_t eye = 0; eye < 2; ++eye)
+            for (uint32_t x = 0; x < ext.width; ++x) {
+                const uint8_t* s = px + layerBytes * eye + ((size_t)y * ext.width + x) * 4;
+                uint8_t* d = &row[(eye * ext.width + x) * 3];
+                d[0] = s[0], d[1] = s[1], d[2] = s[2];
+            }
+        std::fwrite(row.data(), 1, row.size(), fp);
+    }
+    std::fclose(fp);
+    LOGI("Wrote %s (%ux%u, left|right eye)", outPath, ext.width * 2, ext.height);
+
+    vkDestroyCommandPool(vk.device, pool, nullptr);
+    vk.destroyBuffer(buf);
+    r.shutdown();
+    vkDestroyImage(vk.device, image, nullptr);
+    vkFreeMemory(vk.device, mem, nullptr);
+    vk.destroy();
+    return 0;
+}
