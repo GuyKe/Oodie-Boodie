@@ -43,10 +43,11 @@ endif()
 set(SHADER_GEN_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
 file(MAKE_DIRECTORY ${SHADER_GEN_DIR})
 set(SHADER_HEADERS)
+foreach(shader scene skin)
 foreach(stage vert frag)
-  set(src ${CMAKE_CURRENT_SOURCE_DIR}/src/render/shaders/scene.${stage})
-  set(spv ${SHADER_GEN_DIR}/scene.${stage}.spv)
-  set(hdr ${SHADER_GEN_DIR}/scene_${stage}_spv.h)
+  set(src ${CMAKE_CURRENT_SOURCE_DIR}/src/render/shaders/${shader}.${stage})
+  set(spv ${SHADER_GEN_DIR}/${shader}.${stage}.spv)
+  set(hdr ${SHADER_GEN_DIR}/${shader}_${stage}_spv.h)
   if(GLSLC)
     set(compile ${GLSLC} --target-env=vulkan1.1 -O -o ${spv} ${src})
   else()
@@ -54,17 +55,31 @@ foreach(stage vert frag)
   endif()
   add_custom_command(OUTPUT ${hdr}
     COMMAND ${compile}
-    COMMAND ${CMAKE_COMMAND} -DINPUT=${spv} -DOUTPUT=${hdr} -DNAME=scene_${stage}_spv -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedSpirv.cmake
+    COMMAND ${CMAKE_COMMAND} -DINPUT=${spv} -DOUTPUT=${hdr} -DNAME=${shader}_${stage}_spv -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedSpirv.cmake
     DEPENDS ${src} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedSpirv.cmake
-    COMMENT "Compiling shader scene.${stage}")
+    COMMENT "Compiling shader ${shader}.${stage}")
   list(APPEND SHADER_HEADERS ${hdr})
 endforeach()
+endforeach()
 add_custom_target(shaders DEPENDS ${SHADER_HEADERS})
+
+# ---- embedded avatar model (assets/gorilla.glb -> byte array) ----
+set(GLB_HDR ${SHADER_GEN_DIR}/gorilla_glb.h)
+add_custom_command(OUTPUT ${GLB_HDR}
+  COMMAND ${CMAKE_COMMAND} -DINPUT=${CMAKE_CURRENT_SOURCE_DIR}/assets/gorilla.glb -DOUTPUT=${GLB_HDR} -DNAME=gorilla_glb
+          -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedSpirv.cmake
+  DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/assets/gorilla.glb ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedSpirv.cmake
+  COMMENT "Embedding gorilla.glb")
+add_custom_target(embedded_assets DEPENDS ${GLB_HDR})
 
 # ---- game core (platform independent) ----
 add_library(oodie_core STATIC
   src/render/vk_context.cpp
   src/render/renderer.cpp
+  src/render/gltf_model.cpp
+  src/avatar/gorilla_avatar.cpp
+  src/avatar/avatar_asset.cpp
+  src/app/avatar_test.cpp
   src/platform/xr_runtime.cpp
   src/app/app.cpp
   src/app/scene.cpp
@@ -73,8 +88,9 @@ add_library(oodie_core STATIC
   src/locomotion/collision_world.cpp
   src/locomotion/arm_locomotion.cpp
   src/app/render_test.cpp)
-add_dependencies(oodie_core shaders)
+add_dependencies(oodie_core shaders embedded_assets)
 target_include_directories(oodie_core PUBLIC src ${SHADER_GEN_DIR})
+target_include_directories(oodie_core SYSTEM PRIVATE third_party)
 target_compile_definitions(oodie_core PUBLIC XR_USE_GRAPHICS_API_VULKAN GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_ENABLE_EXPERIMENTAL)
 target_link_libraries(oodie_core PUBLIC openxr_loader glm::glm)
 if(ANDROID)

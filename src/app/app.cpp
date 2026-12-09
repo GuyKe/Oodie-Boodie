@@ -4,7 +4,9 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
+#include <string>
 
+#include "avatar/avatar_asset.h"
 #include "level.h"
 #include "scene.h"
 
@@ -15,6 +17,16 @@ bool App::init(const PlatformInfo& platform) {
         return false;
     }
     buildLevelCollision(world_);
+    {   // the player model is optional: if anything about it fails the game still runs with hand markers
+        std::string err;
+        auto t0 = std::chrono::steady_clock::now();
+        if (loadSkinnedGlb(gorillaGlbData(), gorillaGlbSize(), avatarModel_, &err) && avatar_.init(&avatarModel_) && renderer_.initAvatar(avatarModel_)) {
+            avatarOn_ = true;
+            LOGI("Gorilla avatar ready in %.0f ms", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+        } else {
+            LOGW("Gorilla avatar unavailable (%s); using hand markers", err.c_str());
+        }
+    }
     statsStart_ = std::chrono::steady_clock::now();
     LOGI("Initialised. Waiting for the session to become ready...");
     return true;
@@ -56,16 +68,25 @@ void App::tick() {
             prevTouch_[h] = touch;
         }
 
+        // Which way the head faces (horizontal part is used to turn the body), taken before the world shift.
+        glm::vec3 headForward = -glm::vec3(glm::inverse(frame.eyes[0].view)[2]);
+
         // Render in world space: shift the cameras by the rig, and draw hands where they are pinned.
         glm::mat4 toWorld = glm::translate(glm::mat4(1.0f), -loco_.rig());
         for (int e = 0; e < 2; ++e) frame.eyes[e].view = frame.eyes[e].view * toWorld;
         for (int h = 0; h < 2; ++h)
             if (frame.hands[h].active) frame.hands[h].pos = loco_.handWorld(h);
 
+        AvatarDraw avatarDraw;
+        if (avatarOn_) {
+            glm::vec3 handsW[2] = {loco_.handWorld(0), loco_.handWorld(1)};
+            avatar_.pose(loco_.headWorld(), headForward, handsW, avatarDraw);
+        }
         uint32_t idx;
         if (xr_.acquireImage(idx)) {
             SceneFrame scene;
-            buildScene(scene, frame);
+            buildScene(scene, frame, !avatarOn_);
+            scene.avatar = avatarDraw;
             renderer_.render(idx, scene);
             xr_.releaseImage();
             submitted = true;

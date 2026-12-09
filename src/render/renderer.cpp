@@ -6,6 +6,10 @@
 #include "common/log.h"
 #include "scene_frag_spv.h"
 #include "scene_vert_spv.h"
+#include "skin_frag_spv.h"
+#include "skin_vert_spv.h"
+
+#include <algorithm>
 
 namespace {
 struct FrameUbo {
@@ -29,6 +33,57 @@ VkShaderModule Renderer::makeShader(const uint8_t* code, size_t size) {
     VkShaderModule m = VK_NULL_HANDLE;
     vkCreateShaderModule(ctx_->device, &ci, nullptr, &m);
     return m;
+}
+
+VkPipeline Renderer::makePipeline(VkShaderModule vs, VkShaderModule fs, const VkPipelineVertexInputStateCreateInfo& vi, VkPipelineLayout layout) {
+    VkPipelineShaderStageCreateInfo stages[2]{};
+    stages[0] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, vs, "main", nullptr};
+    stages[1] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, fs, "main", nullptr};
+    VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
+    ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    VkPipelineViewportStateCreateInfo vp{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
+    vp.viewportCount = 1;
+    vp.scissorCount = 1;
+    VkPipelineRasterizationStateCreateInfo rs{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
+    rs.polygonMode = VK_POLYGON_MODE_FILL;
+    rs.cullMode = VK_CULL_MODE_BACK_BIT;
+    rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;  // XR projection already y-flips for Vulkan
+    rs.lineWidth = 1.0f;
+    VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
+    ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    VkPipelineDepthStencilStateCreateInfo ds{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
+    ds.depthTestEnable = VK_TRUE;
+    ds.depthWriteEnable = VK_TRUE;
+    ds.depthCompareOp = VK_COMPARE_OP_LESS;
+    VkPipelineColorBlendAttachmentState cba{};
+    cba.colorWriteMask = 0xF;
+    VkPipelineColorBlendStateCreateInfo cb{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
+    cb.attachmentCount = 1;
+    cb.pAttachments = &cba;
+    VkDynamicState dyn[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    VkPipelineDynamicStateCreateInfo dsi{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
+    dsi.dynamicStateCount = 2;
+    dsi.pDynamicStates = dyn;
+    VkGraphicsPipelineCreateInfo gp{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
+    gp.stageCount = 2;
+    gp.pStages = stages;
+    gp.pVertexInputState = &vi;
+    gp.pInputAssemblyState = &ia;
+    gp.pViewportState = &vp;
+    gp.pRasterizationState = &rs;
+    gp.pMultisampleState = &ms;
+    gp.pDepthStencilState = &ds;
+    gp.pColorBlendState = &cb;
+    gp.pDynamicState = &dsi;
+    gp.layout = layout;
+    gp.renderPass = renderPass_;
+    VkPipeline pipeline = VK_NULL_HANDLE;
+    VkResult pr = vkCreateGraphicsPipelines(ctx_->device, VK_NULL_HANDLE, 1, &gp, nullptr, &pipeline);
+    if (pr != VK_SUCCESS) {
+        LOGE("Pipeline creation failed (%d)", (int)pr);
+        return VK_NULL_HANDLE;
+    }
+    return pipeline;
 }
 
 bool Renderer::createMeshes() {
@@ -196,14 +251,18 @@ bool Renderer::init(VkContext* ctx, VkFormat colorFormat, VkExtent2D extent, con
         framebuffers_.push_back(fb);
     }
 
-    // ---- descriptors / uniform buffer ----
+    // ---- descriptors / uniform buffers (set 0: per-frame data + skinning joint matrices) ----
     if (!ctx_->createHostBuffer(sizeof(FrameUbo), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, uniformBuf_)) return false;
-    VkDescriptorSetLayoutBinding b{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+    if (!ctx_->createHostBuffer(sizeof(glm::mat4) * kMaxJoints, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, jointBuf_)) return false;
+    std::memset(jointBuf_.mapped, 0, sizeof(glm::mat4) * kMaxJoints);
+    VkDescriptorSetLayoutBinding b[2] = {
+        {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+        {1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr}};
     VkDescriptorSetLayoutCreateInfo dsl{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    dsl.bindingCount = 1;
-    dsl.pBindings = &b;
+    dsl.bindingCount = 2;
+    dsl.pBindings = b;
     vkCreateDescriptorSetLayout(dev, &dsl, nullptr, &setLayout_);
-    VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1};
+    VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2};
     VkDescriptorPoolCreateInfo dpi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     dpi.maxSets = 1;
     dpi.poolSizeCount = 1;
@@ -214,15 +273,19 @@ bool Renderer::init(VkContext* ctx, VkFormat colorFormat, VkExtent2D extent, con
     dsa.descriptorSetCount = 1;
     dsa.pSetLayouts = &setLayout_;
     vkAllocateDescriptorSets(dev, &dsa, &descSet_);
-    VkDescriptorBufferInfo dbi{uniformBuf_.buffer, 0, sizeof(FrameUbo)};
-    VkWriteDescriptorSet wr{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-    wr.dstSet = descSet_;
-    wr.descriptorCount = 1;
-    wr.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    wr.pBufferInfo = &dbi;
-    vkUpdateDescriptorSets(dev, 1, &wr, 0, nullptr);
+    VkDescriptorBufferInfo dbi[2] = {{uniformBuf_.buffer, 0, sizeof(FrameUbo)}, {jointBuf_.buffer, 0, sizeof(glm::mat4) * kMaxJoints}};
+    VkWriteDescriptorSet wr[2]{};
+    for (int i = 0; i < 2; ++i) {
+        wr[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        wr[i].dstSet = descSet_;
+        wr[i].dstBinding = (uint32_t)i;
+        wr[i].descriptorCount = 1;
+        wr[i].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        wr[i].pBufferInfo = &dbi[i];
+    }
+    vkUpdateDescriptorSets(dev, 2, wr, 0, nullptr);
 
-    // ---- pipeline ----
+    // ---- static-geometry pipeline ----
     VkPushConstantRange pcr{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(Push)};
     VkPipelineLayoutCreateInfo pli{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
     pli.setLayoutCount = 1;
@@ -233,9 +296,6 @@ bool Renderer::init(VkContext* ctx, VkFormat colorFormat, VkExtent2D extent, con
 
     VkShaderModule vs = makeShader(scene_vert_spv, scene_vert_spv_size);
     VkShaderModule fs = makeShader(scene_frag_spv, scene_frag_spv_size);
-    VkPipelineShaderStageCreateInfo stages[2]{};
-    stages[0] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, vs, "main", nullptr};
-    stages[1] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, fs, "main", nullptr};
     VkVertexInputBindingDescription vb{0, sizeof(Vertex), VK_VERTEX_INPUT_RATE_VERTEX};
     VkVertexInputAttributeDescription va[2] = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, pos)},
                                                {1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, normal)}};
@@ -244,51 +304,10 @@ bool Renderer::init(VkContext* ctx, VkFormat colorFormat, VkExtent2D extent, con
     vi.pVertexBindingDescriptions = &vb;
     vi.vertexAttributeDescriptionCount = 2;
     vi.pVertexAttributeDescriptions = va;
-    VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
-    ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-    VkPipelineViewportStateCreateInfo vp{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
-    vp.viewportCount = 1;
-    vp.scissorCount = 1;
-    VkPipelineRasterizationStateCreateInfo rs{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
-    rs.polygonMode = VK_POLYGON_MODE_FILL;
-    rs.cullMode = VK_CULL_MODE_BACK_BIT;
-    rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;  // XR projection already y-flips for Vulkan
-    rs.lineWidth = 1.0f;
-    VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
-    ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
-    VkPipelineDepthStencilStateCreateInfo ds{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
-    ds.depthTestEnable = VK_TRUE;
-    ds.depthWriteEnable = VK_TRUE;
-    ds.depthCompareOp = VK_COMPARE_OP_LESS;
-    VkPipelineColorBlendAttachmentState cba{};
-    cba.colorWriteMask = 0xF;
-    VkPipelineColorBlendStateCreateInfo cb{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
-    cb.attachmentCount = 1;
-    cb.pAttachments = &cba;
-    VkDynamicState dyn[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
-    VkPipelineDynamicStateCreateInfo dsi{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
-    dsi.dynamicStateCount = 2;
-    dsi.pDynamicStates = dyn;
-    VkGraphicsPipelineCreateInfo gp{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
-    gp.stageCount = 2;
-    gp.pStages = stages;
-    gp.pVertexInputState = &vi;
-    gp.pInputAssemblyState = &ia;
-    gp.pViewportState = &vp;
-    gp.pRasterizationState = &rs;
-    gp.pMultisampleState = &ms;
-    gp.pDepthStencilState = &ds;
-    gp.pColorBlendState = &cb;
-    gp.pDynamicState = &dsi;
-    gp.layout = pipelineLayout_;
-    gp.renderPass = renderPass_;
-    VkResult pr = vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &gp, nullptr, &pipeline_);
+    pipeline_ = makePipeline(vs, fs, vi, pipelineLayout_);
     vkDestroyShaderModule(dev, vs, nullptr);
     vkDestroyShaderModule(dev, fs, nullptr);
-    if (pr != VK_SUCCESS) {
-        LOGE("Pipeline creation failed (%d)", (int)pr);
-        return false;
-    }
+    if (!pipeline_) return false;
 
     // ---- commands + sync ----
     VkCommandPoolCreateInfo cpi{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
@@ -350,6 +369,21 @@ void Renderer::render(uint32_t imageIndex, const SceneFrame& scene) {
         const Mesh& m = meshes_[d.mesh];
         vkCmdDrawIndexed(cmd_, m.indexCount, 1, m.firstIndex, m.vertexOffset, 0);
     }
+    if (scene.avatar.visible && avatarReady_) {
+        std::memcpy(jointBuf_.mapped, scene.avatar.joints.data(), sizeof(glm::mat4) * kMaxJoints);
+        vkCmdBindPipeline(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, skinPipeline_);
+        vkCmdBindDescriptorSets(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, skinLayout_, 0, 1, &descSet_, 0, nullptr);
+        VkDeviceSize zero = 0;
+        vkCmdBindVertexBuffers(cmd_, 0, 1, &avVertexBuf_.buffer, &zero);
+        vkCmdBindIndexBuffer(cmd_, avIndexBuf_.buffer, 0, VK_INDEX_TYPE_UINT32);
+        Push p{scene.avatar.model, glm::vec4(1.0f), glm::vec4(0.0f)};
+        vkCmdPushConstants(cmd_, skinLayout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(p), &p);
+        for (const AvatarPrim& prim : avPrims_) {
+            if (prim.isHead && !scene.avatar.drawHead) continue;
+            if (prim.materialSet >= 0) vkCmdBindDescriptorSets(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, skinLayout_, 1, 1, &avatarSets_[prim.materialSet], 0, nullptr);
+            vkCmdDrawIndexed(cmd_, prim.indexCount, 1, prim.firstIndex, 0, 0);
+        }
+    }
     vkCmdEndRenderPass(cmd_);
     vkEndCommandBuffer(cmd_);
 
@@ -364,6 +398,19 @@ void Renderer::shutdown() {
     if (!ctx_ || !ctx_->device) return;
     VkDevice dev = ctx_->device;
     vkDeviceWaitIdle(dev);
+    if (skinPipeline_) vkDestroyPipeline(dev, skinPipeline_, nullptr);
+    if (skinLayout_) vkDestroyPipelineLayout(dev, skinLayout_, nullptr);
+    if (texPool_) vkDestroyDescriptorPool(dev, texPool_, nullptr);
+    if (texSetLayout_) vkDestroyDescriptorSetLayout(dev, texSetLayout_, nullptr);
+    for (auto& t : avTextures_) {
+        if (t.sampler) vkDestroySampler(dev, t.sampler, nullptr);
+        if (t.view) vkDestroyImageView(dev, t.view, nullptr);
+        if (t.image) vkDestroyImage(dev, t.image, nullptr);
+        if (t.memory) vkFreeMemory(dev, t.memory, nullptr);
+    }
+    ctx_->destroyBuffer(avVertexBuf_);
+    ctx_->destroyBuffer(avIndexBuf_);
+    ctx_->destroyBuffer(jointBuf_);
     if (fence_) vkDestroyFence(dev, fence_, nullptr);
     if (cmdPool_) vkDestroyCommandPool(dev, cmdPool_, nullptr);
     if (pipeline_) vkDestroyPipeline(dev, pipeline_, nullptr);
@@ -380,4 +427,193 @@ void Renderer::shutdown() {
     ctx_->destroyBuffer(indexBuf_);
     ctx_->destroyBuffer(uniformBuf_);
     *this = Renderer();
+}
+
+// ---------------------------------------------------------------------------------------------
+// Skinned avatar
+// ---------------------------------------------------------------------------------------------
+bool Renderer::createTexture(const GltfImage& img, bool clampToEdge, GpuTexture& out) {
+    VkDevice dev = ctx_->device;
+    const uint32_t w = (uint32_t)img.width, h = (uint32_t)img.height;
+    uint32_t mips = 1;
+    for (uint32_t m = std::max(w, h); m > 1; m >>= 1) ++mips;
+
+    VkContext::Buffer staging;
+    if (!ctx_->createHostBuffer((VkDeviceSize)w * h * 4, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, staging)) return false;
+    std::memcpy(staging.mapped, img.rgba.data(), (size_t)w * h * 4);
+
+    VkImageCreateInfo ici{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    ici.imageType = VK_IMAGE_TYPE_2D;
+    ici.format = VK_FORMAT_R8G8B8A8_SRGB;
+    ici.extent = {w, h, 1};
+    ici.mipLevels = mips;
+    ici.arrayLayers = 1;
+    ici.samples = VK_SAMPLE_COUNT_1_BIT;
+    ici.tiling = VK_IMAGE_TILING_OPTIMAL;
+    ici.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    if (vkCreateImage(dev, &ici, nullptr, &out.image) != VK_SUCCESS) return false;
+    VkMemoryRequirements mr;
+    vkGetImageMemoryRequirements(dev, out.image, &mr);
+    VkMemoryAllocateInfo mai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    mai.allocationSize = mr.size;
+    mai.memoryTypeIndex = ctx_->findMemoryType(mr.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    if (mai.memoryTypeIndex == UINT32_MAX || vkAllocateMemory(dev, &mai, nullptr, &out.memory) != VK_SUCCESS) return false;
+    vkBindImageMemory(dev, out.image, out.memory, 0);
+
+    VkCommandBufferAllocateInfo cai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+    cai.commandPool = cmdPool_;
+    cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    cai.commandBufferCount = 1;
+    VkCommandBuffer cmd;
+    vkAllocateCommandBuffers(dev, &cai, &cmd);
+    VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    vkBeginCommandBuffer(cmd, &bi);
+
+    auto barrier = [&](uint32_t baseMip, uint32_t count, VkImageLayout o, VkImageLayout n, VkAccessFlags sa, VkAccessFlags da,
+                       VkPipelineStageFlags ss, VkPipelineStageFlags ds) {
+        VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+        b.srcAccessMask = sa;
+        b.dstAccessMask = da;
+        b.oldLayout = o;
+        b.newLayout = n;
+        b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        b.image = out.image;
+        b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, baseMip, count, 0, 1};
+        vkCmdPipelineBarrier(cmd, ss, ds, 0, 0, nullptr, 0, nullptr, 1, &b);
+    };
+    barrier(0, mips, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT,
+            VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+    VkBufferImageCopy region{};
+    region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    region.imageExtent = {w, h, 1};
+    vkCmdCopyBufferToImage(cmd, staging.buffer, out.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+
+    int32_t mw = (int32_t)w, mh = (int32_t)h;
+    for (uint32_t i = 1; i < mips; ++i) {  // blit each level from the previous one
+        barrier(i - 1, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT,
+                VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+        VkImageBlit blit{};
+        blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, i - 1, 0, 1};
+        blit.srcOffsets[1] = {mw, mh, 1};
+        int32_t nw = std::max(1, mw / 2), nh = std::max(1, mh / 2);
+        blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, i, 0, 1};
+        blit.dstOffsets[1] = {nw, nh, 1};
+        vkCmdBlitImage(cmd, out.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, out.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit,
+                       VK_FILTER_LINEAR);
+        barrier(i - 1, 1, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_TRANSFER_READ_BIT,
+                VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+        mw = nw;
+        mh = nh;
+    }
+    barrier(mips - 1, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT,
+            VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+    vkEndCommandBuffer(cmd);
+    VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    si.commandBufferCount = 1;
+    si.pCommandBuffers = &cmd;
+    vkQueueSubmit(ctx_->queue, 1, &si, VK_NULL_HANDLE);
+    vkQueueWaitIdle(ctx_->queue);
+    vkFreeCommandBuffers(dev, cmdPool_, 1, &cmd);
+    ctx_->destroyBuffer(staging);
+
+    VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    vi.image = out.image;
+    vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    vi.format = VK_FORMAT_R8G8B8A8_SRGB;
+    vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, mips, 0, 1};
+    if (vkCreateImageView(dev, &vi, nullptr, &out.view) != VK_SUCCESS) return false;
+    VkSamplerCreateInfo sci{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+    sci.magFilter = sci.minFilter = VK_FILTER_LINEAR;
+    sci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+    sci.addressModeU = sci.addressModeV = sci.addressModeW = clampToEdge ? VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE : VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    sci.maxLod = (float)mips;
+    return vkCreateSampler(dev, &sci, nullptr, &out.sampler) == VK_SUCCESS;
+}
+
+bool Renderer::initAvatar(const GltfSkinnedModel& m) {
+    VkDevice dev = ctx_->device;
+    const size_t vbytes = m.vertices.size() * sizeof(SkinVertex), ibytes = m.indices.size() * sizeof(uint32_t);
+    if (!ctx_->createHostBuffer(vbytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, avVertexBuf_) ||
+        !ctx_->createHostBuffer(ibytes, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, avIndexBuf_))
+        return false;
+    std::memcpy(avVertexBuf_.mapped, m.vertices.data(), vbytes);
+    std::memcpy(avIndexBuf_.mapped, m.indices.data(), ibytes);
+
+    // One texture per material (a 1x1 white texture if a material has none).
+    GltfImage white;
+    white.width = white.height = 1;
+    white.rgba = {255, 255, 255, 255};
+    avTextures_.resize(m.materials.size());
+    for (size_t i = 0; i < m.materials.size(); ++i) {
+        const GltfMaterial& gm = m.materials[i];
+        bool has = gm.baseColorImage >= 0 && !m.images[gm.baseColorImage].rgba.empty();
+        if (!createTexture(has ? m.images[gm.baseColorImage] : white, has ? gm.clampToEdge : true, avTextures_[i])) {
+            LOGE("Avatar texture %zu failed", i);
+            return false;
+        }
+    }
+
+    VkDescriptorSetLayoutBinding tb{0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+    VkDescriptorSetLayoutCreateInfo tl{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+    tl.bindingCount = 1;
+    tl.pBindings = &tb;
+    vkCreateDescriptorSetLayout(dev, &tl, nullptr, &texSetLayout_);
+    uint32_t nmat = (uint32_t)std::max<size_t>(1, m.materials.size());
+    VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, nmat};
+    VkDescriptorPoolCreateInfo dpi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+    dpi.maxSets = nmat;
+    dpi.poolSizeCount = 1;
+    dpi.pPoolSizes = &ps;
+    vkCreateDescriptorPool(dev, &dpi, nullptr, &texPool_);
+    avatarSets_.resize(m.materials.size());
+    for (size_t i = 0; i < m.materials.size(); ++i) {
+        VkDescriptorSetAllocateInfo a{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+        a.descriptorPool = texPool_;
+        a.descriptorSetCount = 1;
+        a.pSetLayouts = &texSetLayout_;
+        vkAllocateDescriptorSets(dev, &a, &avatarSets_[i]);
+        VkDescriptorImageInfo ii{avTextures_[i].sampler, avTextures_[i].view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        w.dstSet = avatarSets_[i];
+        w.descriptorCount = 1;
+        w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        w.pImageInfo = &ii;
+        vkUpdateDescriptorSets(dev, 1, &w, 0, nullptr);
+    }
+
+    VkDescriptorSetLayout layouts[2] = {setLayout_, texSetLayout_};
+    VkPushConstantRange pcr{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(Push)};
+    VkPipelineLayoutCreateInfo pli{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+    pli.setLayoutCount = 2;
+    pli.pSetLayouts = layouts;
+    pli.pushConstantRangeCount = 1;
+    pli.pPushConstantRanges = &pcr;
+    vkCreatePipelineLayout(dev, &pli, nullptr, &skinLayout_);
+
+    VkShaderModule vs = makeShader(skin_vert_spv, skin_vert_spv_size);
+    VkShaderModule fs = makeShader(skin_frag_spv, skin_frag_spv_size);
+    VkVertexInputBindingDescription vb{0, sizeof(SkinVertex), VK_VERTEX_INPUT_RATE_VERTEX};
+    VkVertexInputAttributeDescription va[5] = {
+        {0, 0, VK_FORMAT_R32G32B32_SFLOAT, (uint32_t)offsetof(SkinVertex, pos)},
+        {1, 0, VK_FORMAT_R32G32B32_SFLOAT, (uint32_t)offsetof(SkinVertex, normal)},
+        {2, 0, VK_FORMAT_R32G32_SFLOAT, (uint32_t)offsetof(SkinVertex, uv)},
+        {3, 0, VK_FORMAT_R8G8B8A8_UINT, (uint32_t)offsetof(SkinVertex, joints)},
+        {4, 0, VK_FORMAT_R32G32B32A32_SFLOAT, (uint32_t)offsetof(SkinVertex, weights)}};
+    VkPipelineVertexInputStateCreateInfo vi{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+    vi.vertexBindingDescriptionCount = 1;
+    vi.pVertexBindingDescriptions = &vb;
+    vi.vertexAttributeDescriptionCount = 5;
+    vi.pVertexAttributeDescriptions = va;
+    skinPipeline_ = makePipeline(vs, fs, vi, skinLayout_);
+    vkDestroyShaderModule(dev, vs, nullptr);
+    vkDestroyShaderModule(dev, fs, nullptr);
+    if (!skinPipeline_) return false;
+
+    for (const GltfPrimitive& p : m.primitives)
+        avPrims_.push_back({p.firstIndex, p.indexCount, p.material, p.materialName.find("Head") != std::string::npos});
+    avatarReady_ = true;
+    LOGI("Avatar uploaded: %zu verts, %zu tris, %zu materials", m.vertices.size(), m.indices.size() / 3, m.materials.size());
+    return true;
 }

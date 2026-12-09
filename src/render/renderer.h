@@ -2,6 +2,8 @@
 #include <glm/glm.hpp>
 #include <vector>
 
+#include "avatar_draw.h"
+#include "gltf_model.h"
 #include "vk_context.h"
 
 enum MeshId { MESH_SPHERE = 0, MESH_CUBE, MESH_QUAD, MESH_COUNT };
@@ -18,12 +20,15 @@ struct SceneFrame {
     glm::vec4 clear{0.05f, 0.1f, 0.2f, 1.0f};
     glm::vec3 lightDir{0.4f, 1.0f, 0.3f};
     std::vector<DrawItem> draws;
+    AvatarDraw avatar;  // skinned character, drawn after the static geometry when visible
 };
 
 // Draws both eyes in a single pass using Vulkan multiview into a 2-layer array image.
 class Renderer {
 public:
     bool init(VkContext* ctx, VkFormat colorFormat, VkExtent2D extent, const std::vector<VkImage>& arrayImages);
+    // Upload the skinned character (mesh, skeleton data stays CPU side, textures with mipmaps). Optional.
+    bool initAvatar(const GltfSkinnedModel& model);
     // Records, submits (does not wait). The previous frame's fence is waited on first.
     void render(uint32_t imageIndex, const SceneFrame& scene);
     void shutdown();
@@ -39,7 +44,21 @@ private:
         glm::vec3 normal;
     };
 
+    struct GpuTexture {
+        VkImage image = VK_NULL_HANDLE;
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        VkImageView view = VK_NULL_HANDLE;
+        VkSampler sampler = VK_NULL_HANDLE;
+    };
+    struct AvatarPrim {
+        uint32_t firstIndex, indexCount;
+        int materialSet;  // index into avatarSets_, or -1
+        bool isHead;
+    };
+
     bool createMeshes();
+    VkPipeline makePipeline(VkShaderModule vs, VkShaderModule fs, const VkPipelineVertexInputStateCreateInfo& vi, VkPipelineLayout layout);
+    bool createTexture(const GltfImage& img, bool clampToEdge, GpuTexture& out);
     VkShaderModule makeShader(const uint8_t* code, size_t size);
 
     VkContext* ctx_ = nullptr;
@@ -62,6 +81,17 @@ private:
     std::vector<VkImageView> colorViews_;
     std::vector<VkFramebuffer> framebuffers_;
 
-    VkContext::Buffer vertexBuf_, indexBuf_, uniformBuf_;
+    VkContext::Buffer vertexBuf_, indexBuf_, uniformBuf_, jointBuf_;
+
+    // skinned avatar
+    bool avatarReady_ = false;
+    VkDescriptorSetLayout texSetLayout_ = VK_NULL_HANDLE;
+    VkDescriptorPool texPool_ = VK_NULL_HANDLE;
+    VkPipelineLayout skinLayout_ = VK_NULL_HANDLE;
+    VkPipeline skinPipeline_ = VK_NULL_HANDLE;
+    VkContext::Buffer avVertexBuf_, avIndexBuf_;
+    std::vector<GpuTexture> avTextures_;
+    std::vector<VkDescriptorSet> avatarSets_;
+    std::vector<AvatarPrim> avPrims_;
     Mesh meshes_[MESH_COUNT];
 };

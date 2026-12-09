@@ -1,15 +1,21 @@
 #include "render_test.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <string>
 #include <vector>
 
+#include <glm/gtc/matrix_transform.hpp>
+
+#include "avatar/avatar_asset.h"
+#include "avatar/gorilla_avatar.h"
 #include "common/log.h"
 #include "render/renderer.h"
 #include "render/xr_math.h"
 #include "scene.h"
 
-int runRenderTest(const char* outPath) {
+int runRenderTest(const char* outPath, bool thirdPerson) {
     VkContext vk;
     if (!vk.createStandalone()) return 1;
     const VkFormat fmt = VK_FORMAT_R8G8B8A8_SRGB;
@@ -39,18 +45,33 @@ int runRenderTest(const char* outPath) {
     Renderer r;
     if (!r.init(&vk, fmt, ext, {image})) return 1;
 
-    // Fake headset: standing at (0, 1.6, 1) looking down -Z, eyes 64 mm apart, 90 degree FOV, one hand out front.
+    // Fake player: head 0.35 m above the ground at (0, 1) facing -Z, left hand planted on the ground ahead,
+    // right hand raised and out to the side.
+    const glm::vec3 head(0, 0.35f, 1.0f), fwd(0, 0, -1);
+    const glm::vec3 hands[2] = {{-0.28f, 0.05f, 0.45f}, {0.55f, 0.55f, 0.55f}};
+    // Dev aid: OODIE_CAM="x,y,z,tx,ty,tz" overrides the third-person camera position and look-at target.
+    glm::vec3 camPos(1.5f, 0.95f, 2.7f), camAt(0.0f, 0.4f, 0.9f);
+    if (const char* c = std::getenv("OODIE_CAM")) std::sscanf(c, "%f,%f,%f,%f,%f,%f", &camPos.x, &camPos.y, &camPos.z, &camAt.x, &camAt.y, &camAt.z);
     XrFrame f;
-    const float half = 0.7853982f;
+    const float half = thirdPerson ? 0.5f : 0.7853982f;
     for (int e = 0; e < 2; ++e) {
-        glm::vec3 eye(e == 0 ? -0.032f : 0.032f, 1.6f, 1.0f);
-        f.eyes[e].view = viewFromPose(eye, glm::quat(1, 0, 0, 0));
+        glm::vec3 eye = thirdPerson ? camPos : head + glm::vec3(e == 0 ? -0.032f : 0.032f, 0.0f, 0.0f);
+        f.eyes[e].view = thirdPerson ? glm::lookAt(eye + glm::vec3(e == 0 ? -0.032f : 0.032f, 0, 0), camAt, glm::vec3(0, 1, 0))
+                                     : viewFromPose(eye, glm::quat(1, 0, 0, 0));
         f.eyes[e].proj = projectionFromFov(-half, half, half, -half, 0.05f, 200.0f);
     }
-    f.hands[HAND_LEFT] = {true, {-0.25f, 1.2f, 0.4f}, glm::quat(1, 0, 0, 0), 0.0f, 0.0f};
-    f.hands[HAND_RIGHT] = {true, {0.25f, 1.3f, 0.3f}, glm::quat(1, 0, 0, 0), 1.0f, 0.5f};
     SceneFrame scene;
-    buildScene(scene, f);
+    buildScene(scene, f, false);
+
+    GltfSkinnedModel model;
+    GorillaAvatar avatar;
+    std::string err;
+    if (!loadSkinnedGlb(gorillaGlbData(), gorillaGlbSize(), model, &err) || !avatar.init(&model) || !r.initAvatar(model)) {
+        LOGE("avatar setup failed: %s", err.c_str());
+        return 1;
+    }
+    avatar.pose(head, fwd, hands, scene.avatar);
+    scene.avatar.drawHead = thirdPerson;
     r.render(0, scene);
     vkQueueWaitIdle(vk.queue);
 

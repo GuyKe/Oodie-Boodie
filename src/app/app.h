@@ -1,6 +1,7 @@
 #pragma once
 #include <chrono>
 
+#include "avatar/gorilla_avatar.h"
 #include "locomotion/arm_locomotion.h"
 #include "platform/xr_runtime.h"
 #include "render/renderer.h"
@@ -19,6 +20,9 @@ private:
     VkContext vk_;
     XrRuntime xr_;
     Renderer renderer_;
+    GltfSkinnedModel avatarModel_;
+    GorillaAvatar avatar_;
+    bool avatarOn_ = false;
     CollisionWorld world_;
     ArmLocomotion loco_{&world_};
     bool locoReady_ = false;

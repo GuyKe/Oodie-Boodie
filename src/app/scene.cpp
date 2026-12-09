@@ -10,7 +10,7 @@ glm::mat4 xform(glm::vec3 pos, glm::vec3 scale, glm::quat rot = glm::quat(1, 0, 
 }
 }  // namespace
 
-void buildScene(SceneFrame& out, const XrFrame& frame) {
+void buildScene(SceneFrame& out, const XrFrame& frame, bool handMarkers) {
     out.draws.clear();
     out.clear = glm::vec4(0.12f, 0.30f, 0.55f, 1.0f);
     for (int e = 0; e < 2; ++e) out.viewProj[e] = frame.eyes[e].proj * frame.eyes[e].view;
@@ -23,7 +23,7 @@ void buildScene(SceneFrame& out, const XrFrame& frame) {
     // Controllers: sphere at the grip pose + a small block pointing along the hand's -Z (forward).
     for (int h = 0; h < 2; ++h) {
         const HandState& hs = frame.hands[h];
-        if (!hs.active) continue;
+        if (!handMarkers || !hs.active) continue;
         glm::vec4 col = glm::mix(glm::vec4(0.1f, 0.4f, 0.9f, 1), glm::vec4(1.0f, 0.55f, 0.05f, 1), hs.trigger);
         float r = 0.045f + 0.02f * hs.squeeze;
         out.draws.push_back({MESH_SPHERE, xform(hs.pos, glm::vec3(r)), col, false});

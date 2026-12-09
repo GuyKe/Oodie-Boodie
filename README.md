@@ -17,6 +17,7 @@ A native (no game engine) VR arm-locomotion tag game. C++20, OpenXR, Vulkan. Tar
 | Real-headset 90 Hz soak | **not done** |
 | **N1** arm locomotion (port of the supplied reference package) | ported; scripted headless tests pass (`--loco-test`); **not yet felt on a headset** |
 | Hand contact haptics (replaces the N0 trigger buzz) | code written, untested on controllers |
+| **Player model**: rigged gorilla (`assets/gorilla.glb`), skinned + textured, arms IK-posed from your hands | working in headless renders and tests; **not yet seen on a headset** |
 
 ## Build and run (desktop)
 
@@ -30,6 +31,8 @@ Needs: CMake >= 3.22, a C++20 compiler, Ninja (optional), the Vulkan loader + he
     ./build/oodie_boodie --render-test out.ppm   # no headset: renders both eyes to a PPM
 
     ./build/oodie_boodie --loco-test             # scripted check of the locomotion maths, no headset
+    ./build/oodie_boodie --avatar-test           # glTF loading + gorilla IK checks, no headset
+    ./build/oodie_boodie --render-test-3p out.ppm   # the player seen from outside (OODIE_CAM="x,y,z,tx,ty,tz" moves the camera)
 
 Set `OODIE_VALIDATION=1` to enable the Vulkan validation layer.
 
@@ -62,10 +65,25 @@ the ones from the reference prefab.
 the reference `Player.cs` and `Surface.cs` that you supplied. The package carried no licence text, so check
 you are entitled to build on it before shipping anything made from it.
 
+## Player model
+
+`assets/gorilla.glb` (supplied by the project owner) is embedded in the binary at build time. It is one skinned mesh
+in three parts (body, chest, head), 24 joints, 3 base-colour textures, about 15k triangles. Loading uses the
+vendored `cgltf`/`stb_image` (`third_party/`).
+
+`src/avatar/gorilla_avatar.cpp` poses it every frame: the body hangs under the camera facing the way your head
+faces, and each arm is a two-bone IK chain that always reaches your hand. The model is 1.9 m tall but you rest
+0.35 m off the ground with 1.5 m arms, so it is drawn at `Params::scale` = 0.6 and the arms **stretch along their
+length** when you reach beyond their natural length (up to `maxStretch` = 5x). The head is hidden in first person
+(the camera is inside it). Not done: the normal map is ignored, no leg/torso animation, no hand rotation from the
+controller, no body lean, and other players cannot see you yet (no networking).
+
 ## Layout
 
     src/platform/   xr_runtime (OpenXR), desktop_main, android_main
-    src/render/     vk_context (Vulkan via OpenXR), renderer (multiview), shaders/ (GLSL -> embedded SPIR-V)
+    src/render/     vk_context (Vulkan via OpenXR), renderer (multiview, skinning), gltf_model (loader), shaders/
+    assets/         gorilla.glb      third_party/   vendored stb_image, cgltf
+    src/avatar/     gorilla_avatar (IK posing), avatar_asset (embedded model)
     src/locomotion/ arm_locomotion (the port), collision_world (box world + exact sphere sweeps)
     src/app/        app (frame loop), scene + level (gray-box level), render_test, loco_test (headless checks)
     android/        Gradle project wrapping the CMake build
@@ -73,7 +91,8 @@ you are entitled to build on it before shipping anything made from it.
 ## Known N0 shortcuts (deliberate)
 
 - One frame in flight: the renderer waits on the previous frame's fence at the start of the next render.
-- Vertex/index/uniform buffers are host-visible; fine for this scene, revisit with real assets.
+- Vertex/index/uniform buffers are host-visible and textures are uploaded synchronously at startup; fine for one
+  character, revisit when there are many assets. CPU timings from software-rendered desktop runs mean nothing for the Quest.
 - No depth layer submitted to the compositor; no foveation yet.
 - Collision is a small built-in box world with exact sphere sweeps, not Jolt. It exposes only `sphereCast`,
   `depenetrate` and `distance`, so a physics engine can replace it when levels need more than boxes.
