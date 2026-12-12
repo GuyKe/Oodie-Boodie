@@ -18,7 +18,7 @@ A native (no game engine) VR arm-locomotion tag game. C++20, OpenXR, Vulkan. Tar
 | **N1** arm locomotion (port of the supplied reference package) | ported; scripted headless tests pass (`--loco-test`); **not yet felt on a headset** |
 | Hand contact haptics (replaces the N0 trigger buzz) | code written, untested on controllers |
 | **Map**: the mine cave (`assets/map.glb`, 203k triangles, 4096² texture, emissive crystals) drawn and used for collision; the player spawns on its floor | working in headless renders and tests; **not yet seen on a headset** |
-| **Player model**: rigged gorilla (`assets/gorilla.glb`), skinned + textured, arms IK-posed from your hands | working in headless renders and tests; **not yet seen on a headset** |
+| **Player model**: rigged gorilla (`assets/playermodel.glb`), skinned + textured, arms IK-posed from your hands | working in headless renders and tests; **not yet seen on a headset** |
 
 ## Build and run (desktop)
 
@@ -70,12 +70,13 @@ you are entitled to build on it before shipping anything made from it.
 
 ## Player model
 
-`assets/gorilla.glb` (supplied by the project owner) is embedded in the binary at build time. It is one skinned mesh
-in three parts (body, chest, head), 24 joints, 3 base-colour textures, about 15k triangles. Loading uses the
+`assets/playermodel.glb` is embedded in the binary at build time. It is a rig of `assets/source/playermodel1.1_rigged.blend`
+(the supplied blockout, re-rigged: 12 identity-rotation bones, shoulders, flat-colour textures, head in its own
+`Head_*` primitives so it can be hidden in first person), about 8k triangles. The previous model, `assets/gorilla.glb`, is no longer built in. Loading uses the
 vendored `cgltf`/`stb_image` (`third_party/`).
 
 `src/avatar/gorilla_avatar.cpp` poses it every frame: the body hangs under the camera facing the way your head
-faces, and each arm is a two-bone IK chain that always reaches your hand. The model is 1.9 m tall but you rest
+faces, and each arm is a two-bone IK chain that always reaches your hand. The model is 1.9 m tall (arms 1.1 m, shoulder to fingertip) but you rest
 0.35 m off the ground with 1.5 m arms, so it is drawn at `Params::scale` = 0.6 and the arms **stretch along their
 length** when you reach beyond their natural length (up to `maxStretch` = 5x). The head is hidden in first person
 (the camera is inside it). Hands turn with your controllers (the forearm takes half the twist). The loader
@@ -86,7 +87,7 @@ culling would otherwise show the inside of the arms. Not done: the normal map is
 
     src/platform/   xr_runtime (OpenXR), desktop_main, android_main
     src/render/     vk_context (Vulkan via OpenXR), renderer (multiview, skinning), gltf_model (loader), shaders/
-    assets/         gorilla.glb, map.glb      third_party/   vendored stb_image, cgltf
+    assets/         playermodel.glb, map.glb      third_party/   vendored stb_image, cgltf
     src/avatar/     gorilla_avatar (IK posing), avatar_asset (embedded model)
     src/locomotion/ arm_locomotion (the port), collision_world (boxes + a triangle-mesh BVH, exact sphere sweeps)
     src/app/        app (frame loop), scene + level (gray-box level and the cave map), map_asset (.incbin), render_test, loco/avatar/map tests

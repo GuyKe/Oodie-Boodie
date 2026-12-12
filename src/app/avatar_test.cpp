@@ -31,15 +31,20 @@ int runAvatarTest() {
     bool loaded = loadSkinnedGlb(gorillaGlbData(), gorillaGlbSize(), model, &err);
     check(loaded, ("model loads" + (loaded ? std::string() : " : " + err)).c_str());
     if (!loaded) return 1;
-    check(model.joints.size() == 24, "24 joints", (double)model.joints.size());
-    check(model.primitives.size() == 3 && model.materials.size() == 3, "3 primitives, 3 materials", (double)model.primitives.size());
-    check(model.vertices.size() == 7143 + 363 + 6720, "vertex count matches the file", (double)model.vertices.size());
-    check(model.indices.size() == 37704 + 1920 + 6720, "index count matches the file", (double)model.indices.size());
+    check(model.joints.size() == 12, "12 joints", (double)model.joints.size());
+    check(!model.primitives.empty() && model.primitives.size() == model.materials.size(), "one primitive per material", (double)model.primitives.size());
+    check(!model.vertices.empty() && !model.indices.empty() && model.indices.size() % 3 == 0, "mesh has vertices and whole triangles", (double)model.vertices.size(), (double)model.indices.size());
     bool texOk = true;
     for (auto& mt : model.materials) texOk &= mt.baseColorImage >= 0 && !model.images[mt.baseColorImage].rgba.empty();
     check(texOk, "every material has a decoded base-colour texture");
-    int headImg = model.materials.size() > 2 ? model.materials[2].baseColorImage : -1;
-    check(headImg >= 0 && model.images[headImg].width == 2048 && model.images[headImg].height == 1024, "head atlas is 2048x1024");
+    {   // the arm IK assumes identity rest rotations: every bone is a pure translation from its parent
+        bool ident = true;
+        for (const char* n : {"Root", "Hips", "Spine", "Head", "Shoulder_L", "UpperArm_L", "LowerArm_L", "Hand_L", "Shoulder_R", "UpperArm_R", "LowerArm_R", "Hand_R"}) {
+            int i = model.findNode(n);
+            ident &= i >= 0 && std::abs(model.nodes[i].r.w) > 0.9999f;
+        }
+        check(ident, "all bones present with identity rest rotation");
+    }
     bool wOk = true, idxOk = true;
     for (auto& v : model.vertices) {
         float s = v.weights[0] + v.weights[1] + v.weights[2] + v.weights[3];

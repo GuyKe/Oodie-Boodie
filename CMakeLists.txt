@@ -63,13 +63,13 @@ endforeach()
 endforeach()
 add_custom_target(shaders DEPENDS ${SHADER_HEADERS})
 
-# ---- embedded avatar model (assets/gorilla.glb -> byte array) ----
+# ---- embedded avatar model (assets/playermodel.glb -> byte array) ----
 set(GLB_HDR ${SHADER_GEN_DIR}/gorilla_glb.h)
 add_custom_command(OUTPUT ${GLB_HDR}
-  COMMAND ${CMAKE_COMMAND} -DINPUT=${CMAKE_CURRENT_SOURCE_DIR}/assets/gorilla.glb -DOUTPUT=${GLB_HDR} -DNAME=gorilla_glb
+  COMMAND ${CMAKE_COMMAND} -DINPUT=${CMAKE_CURRENT_SOURCE_DIR}/assets/playermodel.glb -DOUTPUT=${GLB_HDR} -DNAME=gorilla_glb
           -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedSpirv.cmake
-  DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/assets/gorilla.glb ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedSpirv.cmake
-  COMMENT "Embedding gorilla.glb")
+  DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/assets/playermodel.glb ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedSpirv.cmake
+  COMMENT "Embedding playermodel.glb")
 add_custom_target(embedded_assets DEPENDS ${GLB_HDR})
 
 # ---- the map is linked with .incbin (see src/app/map_asset.cpp) rather than turned into a C array ----
