@@ -4,6 +4,8 @@
 #include <cstring>
 
 #include "common/log.h"
+#include "level_frag_spv.h"
+#include "level_vert_spv.h"
 #include "scene_frag_spv.h"
 #include "scene_vert_spv.h"
 #include "skin_frag_spv.h"
@@ -35,7 +37,8 @@ VkShaderModule Renderer::makeShader(const uint8_t* code, size_t size) {
     return m;
 }
 
-VkPipeline Renderer::makePipeline(VkShaderModule vs, VkShaderModule fs, const VkPipelineVertexInputStateCreateInfo& vi, VkPipelineLayout layout) {
+VkPipeline Renderer::makePipeline(VkShaderModule vs, VkShaderModule fs, const VkPipelineVertexInputStateCreateInfo& vi, VkPipelineLayout layout,
+                                  VkCullModeFlags cull) {
     VkPipelineShaderStageCreateInfo stages[2]{};
     stages[0] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, vs, "main", nullptr};
     stages[1] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, fs, "main", nullptr};
@@ -46,7 +49,7 @@ VkPipeline Renderer::makePipeline(VkShaderModule vs, VkShaderModule fs, const Vk
     vp.scissorCount = 1;
     VkPipelineRasterizationStateCreateInfo rs{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
     rs.polygonMode = VK_POLYGON_MODE_FILL;
-    rs.cullMode = VK_CULL_MODE_BACK_BIT;
+    rs.cullMode = cull;
     rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;  // XR projection already y-flips for Vulkan
     rs.lineWidth = 1.0f;
     VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
@@ -369,6 +372,19 @@ void Renderer::render(uint32_t imageIndex, const SceneFrame& scene) {
         const Mesh& m = meshes_[d.mesh];
         vkCmdDrawIndexed(cmd_, m.indexCount, 1, m.firstIndex, m.vertexOffset, 0);
     }
+    if (scene.drawLevel && levelReady_) {
+        vkCmdBindPipeline(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, levelPipeline_);
+        vkCmdBindDescriptorSets(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, skinLayout_, 0, 1, &descSet_, 0, nullptr);
+        VkDeviceSize zero = 0;
+        vkCmdBindVertexBuffers(cmd_, 0, 1, &lvVertexBuf_.buffer, &zero);
+        vkCmdBindIndexBuffer(cmd_, lvIndexBuf_.buffer, 0, VK_INDEX_TYPE_UINT32);
+        for (const LevelPrim& prim : lvPrims_) {
+            Push p{glm::mat4(1.0f), prim.color, glm::vec4(prim.emissive, 0.0f)};
+            vkCmdPushConstants(cmd_, skinLayout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(p), &p);
+            vkCmdBindDescriptorSets(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, skinLayout_, 1, 1, &levelSets_[prim.materialSet], 0, nullptr);
+            vkCmdDrawIndexed(cmd_, prim.indexCount, 1, prim.firstIndex, 0, 0);
+        }
+    }
     if (scene.avatar.visible && avatarReady_) {
         std::memcpy(jointBuf_.mapped, scene.avatar.joints.data(), sizeof(glm::mat4) * kMaxJoints);
         vkCmdBindPipeline(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, skinPipeline_);
@@ -398,6 +414,16 @@ void Renderer::shutdown() {
     if (!ctx_ || !ctx_->device) return;
     VkDevice dev = ctx_->device;
     vkDeviceWaitIdle(dev);
+    if (levelPipeline_) vkDestroyPipeline(dev, levelPipeline_, nullptr);
+    if (levelPool_) vkDestroyDescriptorPool(dev, levelPool_, nullptr);
+    for (auto& t : lvTextures_) {
+        if (t.sampler) vkDestroySampler(dev, t.sampler, nullptr);
+        if (t.view) vkDestroyImageView(dev, t.view, nullptr);
+        if (t.image) vkDestroyImage(dev, t.image, nullptr);
+        if (t.memory) vkFreeMemory(dev, t.memory, nullptr);
+    }
+    ctx_->destroyBuffer(lvVertexBuf_);
+    ctx_->destroyBuffer(lvIndexBuf_);
     if (skinPipeline_) vkDestroyPipeline(dev, skinPipeline_, nullptr);
     if (skinLayout_) vkDestroyPipelineLayout(dev, skinLayout_, nullptr);
     if (texPool_) vkDestroyDescriptorPool(dev, texPool_, nullptr);
@@ -532,6 +558,24 @@ bool Renderer::createTexture(const GltfImage& img, bool clampToEdge, GpuTexture&
     return vkCreateSampler(dev, &sci, nullptr, &out.sampler) == VK_SUCCESS;
 }
 
+bool Renderer::ensureTexturedLayout() {
+    if (skinLayout_) return true;
+    VkDevice dev = ctx_->device;
+    VkDescriptorSetLayoutBinding tb{0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+    VkDescriptorSetLayoutCreateInfo tl{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+    tl.bindingCount = 1;
+    tl.pBindings = &tb;
+    if (vkCreateDescriptorSetLayout(dev, &tl, nullptr, &texSetLayout_) != VK_SUCCESS) return false;
+    VkDescriptorSetLayout layouts[2] = {setLayout_, texSetLayout_};
+    VkPushConstantRange pcr{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(Push)};
+    VkPipelineLayoutCreateInfo pli{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+    pli.setLayoutCount = 2;
+    pli.pSetLayouts = layouts;
+    pli.pushConstantRangeCount = 1;
+    pli.pPushConstantRanges = &pcr;
+    return vkCreatePipelineLayout(dev, &pli, nullptr, &skinLayout_) == VK_SUCCESS;
+}
+
 bool Renderer::initAvatar(const GltfSkinnedModel& m) {
     VkDevice dev = ctx_->device;
     const size_t vbytes = m.vertices.size() * sizeof(SkinVertex), ibytes = m.indices.size() * sizeof(uint32_t);
@@ -555,11 +599,7 @@ bool Renderer::initAvatar(const GltfSkinnedModel& m) {
         }
     }
 
-    VkDescriptorSetLayoutBinding tb{0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
-    VkDescriptorSetLayoutCreateInfo tl{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    tl.bindingCount = 1;
-    tl.pBindings = &tb;
-    vkCreateDescriptorSetLayout(dev, &tl, nullptr, &texSetLayout_);
+    if (!ensureTexturedLayout()) return false;
     uint32_t nmat = (uint32_t)std::max<size_t>(1, m.materials.size());
     VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, nmat};
     VkDescriptorPoolCreateInfo dpi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
@@ -582,15 +622,6 @@ bool Renderer::initAvatar(const GltfSkinnedModel& m) {
         w.pImageInfo = &ii;
         vkUpdateDescriptorSets(dev, 1, &w, 0, nullptr);
     }
-
-    VkDescriptorSetLayout layouts[2] = {setLayout_, texSetLayout_};
-    VkPushConstantRange pcr{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(Push)};
-    VkPipelineLayoutCreateInfo pli{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-    pli.setLayoutCount = 2;
-    pli.pSetLayouts = layouts;
-    pli.pushConstantRangeCount = 1;
-    pli.pPushConstantRanges = &pcr;
-    vkCreatePipelineLayout(dev, &pli, nullptr, &skinLayout_);
 
     VkShaderModule vs = makeShader(skin_vert_spv, skin_vert_spv_size);
     VkShaderModule fs = makeShader(skin_frag_spv, skin_frag_spv_size);
@@ -615,5 +646,87 @@ bool Renderer::initAvatar(const GltfSkinnedModel& m) {
         avPrims_.push_back({p.firstIndex, p.indexCount, p.material, p.materialName.find("Head") != std::string::npos});
     avatarReady_ = true;
     LOGI("Avatar uploaded: %zu verts, %zu tris, %zu materials", m.vertices.size(), m.indices.size() / 3, m.materials.size());
+    return true;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Static level (the cave map)
+// ---------------------------------------------------------------------------------------------
+bool Renderer::initLevel(const GltfStaticModel& m) {
+    VkDevice dev = ctx_->device;
+    if (!ensureTexturedLayout()) return false;
+    const size_t vbytes = m.vertices.size() * sizeof(StaticVertex), ibytes = m.indices.size() * sizeof(uint32_t);
+    if (!ctx_->createHostBuffer(vbytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, lvVertexBuf_) ||
+        !ctx_->createHostBuffer(ibytes, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, lvIndexBuf_))
+        return false;
+    std::memcpy(lvVertexBuf_.mapped, m.vertices.data(), vbytes);
+    std::memcpy(lvIndexBuf_.mapped, m.indices.data(), ibytes);
+
+    // One texture per used image, plus one shared 1x1 white for untextured materials (slot images.size()).
+    GltfImage white;
+    white.width = white.height = 1;
+    white.rgba = {255, 255, 255, 255};
+    lvTextures_.resize(m.images.size() + 1);
+    for (size_t i = 0; i < m.images.size(); ++i) {
+        if (m.images[i].rgba.empty()) continue;
+        if (!createTexture(m.images[i], false, lvTextures_[i])) {
+            LOGE("Level texture %zu failed", i);
+            return false;
+        }
+    }
+    if (!createTexture(white, true, lvTextures_.back())) return false;
+
+    const uint32_t nsets = (uint32_t)lvTextures_.size();
+    VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, nsets};
+    VkDescriptorPoolCreateInfo dpi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+    dpi.maxSets = nsets;
+    dpi.poolSizeCount = 1;
+    dpi.pPoolSizes = &ps;
+    vkCreateDescriptorPool(dev, &dpi, nullptr, &levelPool_);
+    levelSets_.resize(nsets);
+    for (uint32_t i = 0; i < nsets; ++i) {
+        if (!lvTextures_[i].view) continue;
+        VkDescriptorSetAllocateInfo a{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+        a.descriptorPool = levelPool_;
+        a.descriptorSetCount = 1;
+        a.pSetLayouts = &texSetLayout_;
+        vkAllocateDescriptorSets(dev, &a, &levelSets_[i]);
+        VkDescriptorImageInfo ii{lvTextures_[i].sampler, lvTextures_[i].view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        w.dstSet = levelSets_[i];
+        w.descriptorCount = 1;
+        w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        w.pImageInfo = &ii;
+        vkUpdateDescriptorSets(dev, 1, &w, 0, nullptr);
+    }
+
+    VkShaderModule vs = makeShader(level_vert_spv, level_vert_spv_size);
+    VkShaderModule fs = makeShader(level_frag_spv, level_frag_spv_size);
+    VkVertexInputBindingDescription vb{0, sizeof(StaticVertex), VK_VERTEX_INPUT_RATE_VERTEX};
+    VkVertexInputAttributeDescription va[3] = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, (uint32_t)offsetof(StaticVertex, pos)},
+                                               {1, 0, VK_FORMAT_R32G32B32_SFLOAT, (uint32_t)offsetof(StaticVertex, normal)},
+                                               {2, 0, VK_FORMAT_R32G32_SFLOAT, (uint32_t)offsetof(StaticVertex, uv)}};
+    VkPipelineVertexInputStateCreateInfo vi{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+    vi.vertexBindingDescriptionCount = 1;
+    vi.pVertexBindingDescriptions = &vb;
+    vi.vertexAttributeDescriptionCount = 3;
+    vi.pVertexAttributeDescriptions = va;
+    levelPipeline_ = makePipeline(vs, fs, vi, skinLayout_, VK_CULL_MODE_NONE);  // the cave is authored double-sided
+    vkDestroyShaderModule(dev, vs, nullptr);
+    vkDestroyShaderModule(dev, fs, nullptr);
+    if (!levelPipeline_) return false;
+
+    for (const GltfPrimitive& p : m.primitives) {
+        LevelPrim lp{p.firstIndex, p.indexCount, (int)m.images.size(), glm::vec4(1.0f), glm::vec3(0.0f)};
+        if (p.material >= 0) {
+            const GltfMaterial& gm = m.materials[p.material];
+            lp.color = gm.baseColor;
+            lp.emissive = gm.emissive;
+            if (gm.baseColorImage >= 0 && !m.images[gm.baseColorImage].rgba.empty()) lp.materialSet = gm.baseColorImage;
+        }
+        lvPrims_.push_back(lp);
+    }
+    levelReady_ = true;
+    LOGI("Level uploaded: %zu verts, %zu tris, %zu draws, %zu textures", m.vertices.size(), m.indices.size() / 3, m.primitives.size(), m.images.size());
     return true;
 }

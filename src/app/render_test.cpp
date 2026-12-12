@@ -13,9 +13,10 @@
 #include "common/log.h"
 #include "render/renderer.h"
 #include "render/xr_math.h"
+#include "level.h"
 #include "scene.h"
 
-int runRenderTest(const char* outPath, bool thirdPerson) {
+int runRenderTest(const char* outPath, bool thirdPerson, bool map) {
     VkContext vk;
     if (!vk.createStandalone()) return 1;
     const VkFormat fmt = VK_FORMAT_R8G8B8A8_SRGB;
@@ -47,10 +48,28 @@ int runRenderTest(const char* outPath, bool thirdPerson) {
 
     // Fake player: head 0.35 m above the ground at (0, 1) facing -Z, left hand planted on the ground ahead,
     // right hand raised and out to the side.
-    const glm::vec3 head(0, 0.35f, 1.0f), fwd(0, 0, -1);
-    const glm::vec3 hands[2] = {{-0.28f, 0.05f, 0.45f}, {0.55f, 0.55f, 0.55f}};
+    glm::vec3 head(0, 0.35f, 1.0f);
+    const glm::vec3 fwd(0, 0, -1);
+    if (map) {
+        GltfStaticModel level;
+        std::string merr;
+        CollisionWorld cw;
+        glm::vec3 spawn;
+        if (!loadMapModel(level, &merr) || !r.initLevel(level)) {
+            LOGE("map setup failed: %s", merr.c_str());
+            return 1;
+        }
+        buildMapCollision(level, cw);
+        if (!findMapSpawn(cw, spawn)) {
+            LOGE("no spawn point");
+            return 1;
+        }
+        head = spawn + glm::vec3(0, 0.35f, 0);
+    }
+    const glm::vec3 base = head - glm::vec3(0, 0.35f, 1.0f);  // the default scene shifted to where the player stands
+    const glm::vec3 hands[2] = {base + glm::vec3(-0.28f, 0.05f, 0.45f), base + glm::vec3(0.55f, 0.55f, 0.55f)};
     // Dev aid: OODIE_CAM="x,y,z,tx,ty,tz" overrides the third-person camera position and look-at target.
-    glm::vec3 camPos(1.5f, 0.95f, 2.7f), camAt(0.0f, 0.4f, 0.9f);
+    glm::vec3 camPos = base + glm::vec3(1.5f, 0.95f, 2.7f), camAt = base + glm::vec3(0.0f, 0.4f, 0.9f);
     if (const char* c = std::getenv("OODIE_CAM")) std::sscanf(c, "%f,%f,%f,%f,%f,%f", &camPos.x, &camPos.y, &camPos.z, &camAt.x, &camAt.y, &camAt.z);
     XrFrame f;
     const float half = thirdPerson ? 0.5f : 0.7853982f;
@@ -61,7 +80,7 @@ int runRenderTest(const char* outPath, bool thirdPerson) {
         f.eyes[e].proj = projectionFromFov(-half, half, half, -half, 0.05f, 200.0f);
     }
     SceneFrame scene;
-    buildScene(scene, f, false);
+    buildScene(scene, f, false, map);
 
     GltfSkinnedModel model;
     GorillaAvatar avatar;

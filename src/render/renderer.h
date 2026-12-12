@@ -20,7 +20,8 @@ struct SceneFrame {
     glm::vec4 clear{0.05f, 0.1f, 0.2f, 1.0f};
     glm::vec3 lightDir{0.4f, 1.0f, 0.3f};
     std::vector<DrawItem> draws;
-    AvatarDraw avatar;  // skinned character, drawn after the static geometry when visible
+    bool drawLevel = false;  // draw the map uploaded with Renderer::initLevel (replaces the gray-box floor/boxes)
+    AvatarDraw avatar;       // skinned character, drawn after the static geometry when visible
 };
 
 // Draws both eyes in a single pass using Vulkan multiview into a 2-layer array image.
@@ -29,6 +30,8 @@ public:
     bool init(VkContext* ctx, VkFormat colorFormat, VkExtent2D extent, const std::vector<VkImage>& arrayImages);
     // Upload the skinned character (mesh, skeleton data stays CPU side, textures with mipmaps). Optional.
     bool initAvatar(const GltfSkinnedModel& model);
+    // Upload the static map (one draw per primitive, textures with mipmaps). Optional; drawn when SceneFrame::drawLevel.
+    bool initLevel(const GltfStaticModel& model);
     // Records, submits (does not wait). The previous frame's fence is waited on first.
     void render(uint32_t imageIndex, const SceneFrame& scene);
     void shutdown();
@@ -57,7 +60,9 @@ private:
     };
 
     bool createMeshes();
-    VkPipeline makePipeline(VkShaderModule vs, VkShaderModule fs, const VkPipelineVertexInputStateCreateInfo& vi, VkPipelineLayout layout);
+    VkPipeline makePipeline(VkShaderModule vs, VkShaderModule fs, const VkPipelineVertexInputStateCreateInfo& vi, VkPipelineLayout layout,
+                            VkCullModeFlags cull = VK_CULL_MODE_BACK_BIT);
+    bool ensureTexturedLayout();  // set 1 (one sampled texture) + pipeline layout shared by the avatar and the level
     bool createTexture(const GltfImage& img, bool clampToEdge, GpuTexture& out);
     VkShaderModule makeShader(const uint8_t* code, size_t size);
 
@@ -93,5 +98,19 @@ private:
     std::vector<GpuTexture> avTextures_;
     std::vector<VkDescriptorSet> avatarSets_;
     std::vector<AvatarPrim> avPrims_;
+    // static level
+    struct LevelPrim {
+        uint32_t firstIndex, indexCount;
+        int materialSet;
+        glm::vec4 color;
+        glm::vec3 emissive;
+    };
+    bool levelReady_ = false;
+    VkDescriptorPool levelPool_ = VK_NULL_HANDLE;
+    VkPipeline levelPipeline_ = VK_NULL_HANDLE;
+    VkContext::Buffer lvVertexBuf_, lvIndexBuf_;
+    std::vector<GpuTexture> lvTextures_;
+    std::vector<VkDescriptorSet> levelSets_;
+    std::vector<LevelPrim> lvPrims_;
     Mesh meshes_[MESH_COUNT];
 };

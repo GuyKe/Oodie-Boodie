@@ -1,5 +1,7 @@
 #pragma once
 #include <glm/glm.hpp>
+#include <cstdint>
+#include <memory>
 #include <vector>
 
 // Static world made of axis-aligned boxes, with exact sphere sweeps (Unity's Physics.SphereCast
@@ -18,8 +20,45 @@ struct CastHit {
     int box = -1;
 };
 
+// Static triangle soup with a bounding-volume hierarchy. Triangles are two-sided: a sphere is blocked by a
+// triangle from whichever side it approaches. Used for the cave map (hundreds of thousands of triangles).
+class TriangleMesh {
+public:
+    void build(const std::vector<glm::vec3>& positions, const std::vector<uint32_t>& indices);
+    size_t triangleCount() const { return tris_.size(); }
+    bool empty() const { return tris_.empty(); }
+
+    // Exact sweep of a sphere along unit `dir` for at most maxDist. Triangles the sphere already overlaps at the
+    // start are ignored (like Unity ignores a collider you start inside of); only surfaces moved *into* count.
+    bool sphereCast(const glm::vec3& origin, float radius, const glm::vec3& dir, float maxDist, float& tHit, glm::vec3& normal, glm::vec3& point) const;
+    // Deepest overlap of a sphere with any triangle: push = shortest move that separates it from that triangle.
+    bool depenetrate(const glm::vec3& center, float radius, glm::vec3& push) const;
+    // Distance from p to the nearest triangle, up to `cap` (returns cap if nothing is closer).
+    float distance(const glm::vec3& p, float cap) const;
+
+private:
+    struct Tri {
+        glm::vec3 a, b, c;
+    };
+    struct Node {
+        glm::vec3 lo, hi;
+        uint32_t left;   // first triangle (leaf) or first child index (inner: children are left and left + 1)
+        uint16_t count;  // > 0: leaf with `count` triangles
+    };
+    void buildRec(uint32_t node, uint32_t begin, uint32_t end);
+    template <typename F>
+    void query(const glm::vec3& lo, const glm::vec3& hi, F&& visit) const;
+
+    std::vector<Tri> tris_;
+    std::vector<Node> nodes_;
+};
+
 class CollisionWorld {
 public:
+    // Attach a triangle mesh (the level geometry). Boxes and the mesh can coexist.
+    void setMesh(const std::vector<glm::vec3>& positions, const std::vector<uint32_t>& indices) { mesh_.build(positions, indices); }
+    const TriangleMesh& mesh() const { return mesh_; }
+
     int addBox(const CollisionBox& b) {
         boxes_.push_back(b);
         return (int)boxes_.size() - 1;
@@ -36,4 +75,5 @@ public:
 
 private:
     std::vector<CollisionBox> boxes_;
+    TriangleMesh mesh_;
 };

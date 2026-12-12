@@ -31,7 +31,8 @@ public:
     ArmLocomotion(const CollisionWorld* world, LocoParams p = {}) : world_(world), p_(p) {}
 
     // Place the rig so the body rests on the ground under the head; call once with the first tracked pose.
-    void reset(const glm::vec3& headLocal, const glm::vec3 handLocal[2]);
+    // origin: the world-space floor point to start standing on (x/z of the head, y of the ground).
+    void reset(const glm::vec3& headLocal, const glm::vec3 handLocal[2], const glm::vec3& origin = glm::vec3(0));
     void update(float dt, const glm::vec3& headLocal, const glm::vec3 handLocal[2], bool movementEnabled = true);
 
     const glm::vec3& rig() const { return rig_; }

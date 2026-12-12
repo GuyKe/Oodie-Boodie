@@ -43,7 +43,7 @@ endif()
 set(SHADER_GEN_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
 file(MAKE_DIRECTORY ${SHADER_GEN_DIR})
 set(SHADER_HEADERS)
-foreach(shader scene skin)
+foreach(shader scene skin level)
 foreach(stage vert frag)
   set(src ${CMAKE_CURRENT_SOURCE_DIR}/src/render/shaders/${shader}.${stage})
   set(spv ${SHADER_GEN_DIR}/${shader}.${stage}.spv)
@@ -72,6 +72,11 @@ add_custom_command(OUTPUT ${GLB_HDR}
   COMMENT "Embedding gorilla.glb")
 add_custom_target(embedded_assets DEPENDS ${GLB_HDR})
 
+# ---- the map is linked with .incbin (see src/app/map_asset.cpp) rather than turned into a C array ----
+set_source_files_properties(src/app/map_asset.cpp PROPERTIES
+  COMPILE_DEFINITIONS "OODIE_MAP_GLB_PATH=\"${CMAKE_CURRENT_SOURCE_DIR}/assets/map.glb\""
+  OBJECT_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/assets/map.glb)
+
 # ---- game core (platform independent) ----
 add_library(oodie_core STATIC
   src/render/vk_context.cpp
@@ -84,6 +89,8 @@ add_library(oodie_core STATIC
   src/app/app.cpp
   src/app/scene.cpp
   src/app/level.cpp
+  src/app/map_asset.cpp
+  src/app/map_test.cpp
   src/app/loco_test.cpp
   src/locomotion/collision_world.cpp
   src/locomotion/arm_locomotion.cpp

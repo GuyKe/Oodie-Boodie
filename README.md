@@ -17,6 +17,7 @@ A native (no game engine) VR arm-locomotion tag game. C++20, OpenXR, Vulkan. Tar
 | Real-headset 90 Hz soak | **not done** |
 | **N1** arm locomotion (port of the supplied reference package) | ported; scripted headless tests pass (`--loco-test`); **not yet felt on a headset** |
 | Hand contact haptics (replaces the N0 trigger buzz) | code written, untested on controllers |
+| **Map**: the mine cave (`assets/map.glb`, 203k triangles, 4096² texture, emissive crystals) drawn and used for collision; the player spawns on its floor | working in headless renders and tests; **not yet seen on a headset** |
 | **Player model**: rigged gorilla (`assets/gorilla.glb`), skinned + textured, arms IK-posed from your hands | working in headless renders and tests; **not yet seen on a headset** |
 
 ## Build and run (desktop)
@@ -32,6 +33,8 @@ Needs: CMake >= 3.22, a C++20 compiler, Ninja (optional), the Vulkan loader + he
 
     ./build/oodie_boodie --loco-test             # scripted check of the locomotion maths, no headset
     ./build/oodie_boodie --avatar-test           # glTF loading + gorilla IK checks, no headset
+    ./build/oodie_boodie --map-test              # cave map: loading, exact triangle collision vs brute force, locomotion on it
+    ./build/oodie_boodie --render-map out.ppm    # the cave with the player standing in it (also --render-map-1p)
     ./build/oodie_boodie --render-test-3p out.ppm   # the player seen from outside (OODIE_CAM="x,y,z,tx,ty,tz" moves the camera)
 
 Set `OODIE_VALIDATION=1` to enable the Vulkan validation layer.
@@ -83,10 +86,10 @@ culling would otherwise show the inside of the arms. Not done: the normal map is
 
     src/platform/   xr_runtime (OpenXR), desktop_main, android_main
     src/render/     vk_context (Vulkan via OpenXR), renderer (multiview, skinning), gltf_model (loader), shaders/
-    assets/         gorilla.glb      third_party/   vendored stb_image, cgltf
+    assets/         gorilla.glb, map.glb      third_party/   vendored stb_image, cgltf
     src/avatar/     gorilla_avatar (IK posing), avatar_asset (embedded model)
-    src/locomotion/ arm_locomotion (the port), collision_world (box world + exact sphere sweeps)
-    src/app/        app (frame loop), scene + level (gray-box level), render_test, loco_test (headless checks)
+    src/locomotion/ arm_locomotion (the port), collision_world (boxes + a triangle-mesh BVH, exact sphere sweeps)
+    src/app/        app (frame loop), scene + level (gray-box level and the cave map), map_asset (.incbin), render_test, loco/avatar/map tests
     android/        Gradle project wrapping the CMake build
 
 ## Known N0 shortcuts (deliberate)
@@ -95,8 +98,12 @@ culling would otherwise show the inside of the arms. Not done: the normal map is
 - Vertex/index/uniform buffers are host-visible and textures are uploaded synchronously at startup; fine for one
   character, revisit when there are many assets. CPU timings from software-rendered desktop runs mean nothing for the Quest.
 - No depth layer submitted to the compositor; no foveation yet.
-- Collision is a small built-in box world with exact sphere sweeps, not Jolt. It exposes only `sphereCast`,
-  `depenetrate` and `distance`, so a physics engine can replace it when levels need more than boxes.
+- Collision is a small built-in world (boxes plus a two-sided triangle mesh with a BVH) with exact sphere sweeps,
+  not Jolt. It exposes only `sphereCast`, `depenetrate` and `distance`, so a physics engine can replace it.
+  The whole map, props and crystals included, is collision; nothing is grabbable-vs-solid yet and surfaces have
+  no per-material slipperiness. The 14 MB map is linked with `.incbin` (ELF only: Linux and Android).
+- The map is drawn two-sided with one directional light plus ambient and no shadows; crystals just add their
+  emissive colour (no bloom). There is no miner's lamp, so the lit look is flat.
 - The reference used a Unity Rigidbody for free flight. Here that is `moveBody()` (head + one body sphere,
   slide on contact, simple horizontal friction) plus a depenetration step. Its feel is unproven.
 - Turning (`Turn()` in the reference) is not ported; there is no thumbstick action yet.

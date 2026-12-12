@@ -13,3 +13,13 @@ struct LevelBox {
 
 const std::vector<LevelBox>& levelBoxes();
 void buildLevelCollision(CollisionWorld& world);  // floor + every LevelBox
+
+// ---- the cave map (assets/map.glb): one GLB for both drawing and collision ----
+#include <string>
+
+#include "render/gltf_model.h"
+
+bool loadMapModel(GltfStaticModel& out, std::string* err);                      // decode the embedded GLB
+void buildMapCollision(const GltfStaticModel& model, CollisionWorld& world);    // every triangle becomes collision
+// A spot on open floor near the middle of the map, found by probing the collision world. Returns the floor point.
+bool findMapSpawn(const CollisionWorld& world, glm::vec3& floorPoint);

@@ -16,7 +16,27 @@ bool App::init(const PlatformInfo& platform) {
         LOGE("Renderer init failed");
         return false;
     }
-    buildLevelCollision(world_);
+    {   // the cave map; if anything about it fails, fall back to the gray-box level
+        std::string err;
+        auto t0 = std::chrono::steady_clock::now();
+        GltfStaticModel map;
+        if (loadMapModel(map, &err) && renderer_.initLevel(map)) {
+            buildMapCollision(map, world_);
+            if (findMapSpawn(world_, spawn_)) {
+                mapOn_ = true;
+                LOGI("Map ready in %.0f ms: %zu triangles, spawn (%.1f, %.1f, %.1f)", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(),
+                     map.indices.size() / 3, spawn_.x, spawn_.y, spawn_.z);
+            } else {
+                LOGW("Map has no spawn point; using the gray-box level");
+            }
+        } else {
+            LOGW("Map unavailable (%s); using the gray-box level", err.c_str());
+        }
+        if (!mapOn_) {
+            world_ = CollisionWorld();
+            buildLevelCollision(world_);
+        }
+    }
     {   // the player model is optional: if anything about it fails the game still runs with hand markers
         std::string err;
         auto t0 = std::chrono::steady_clock::now();
@@ -55,7 +75,7 @@ void App::tick() {
         for (int h = 0; h < 2; ++h)
             handLocal[h] = frame.hands[h].active ? frame.hands[h].pos : frame.head + glm::vec3(h == 0 ? -0.2f : 0.2f, -0.2f, -0.3f);
         if (!locoReady_) {
-            loco_.reset(frame.head, handLocal);
+            loco_.reset(frame.head, handLocal, mapOn_ ? spawn_ : glm::vec3(0));
             locoReady_ = true;
         }
         loco_.update(dt, frame.head, handLocal);
@@ -86,7 +106,7 @@ void App::tick() {
         uint32_t idx;
         if (xr_.acquireImage(idx)) {
             SceneFrame scene;
-            buildScene(scene, frame, !avatarOn_);
+            buildScene(scene, frame, !avatarOn_, mapOn_);
             scene.avatar = avatarDraw;
             renderer_.render(idx, scene);
             xr_.releaseImage();

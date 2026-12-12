@@ -23,6 +23,8 @@ private:
     GltfSkinnedModel avatarModel_;
     GorillaAvatar avatar_;
     bool avatarOn_ = false;
+    bool mapOn_ = false;           // the cave map is loaded (otherwise the gray-box level)
+    glm::vec3 spawn_{0};           // world floor point the player starts on
     CollisionWorld world_;
     ArmLocomotion loco_{&world_};
     bool locoReady_ = false;

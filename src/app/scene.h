@@ -4,4 +4,5 @@
 
 // Gray-box test level + controller markers. Pure function of the frame state so the
 // headless --render-test path draws exactly what the headset does.
-void buildScene(SceneFrame& out, const XrFrame& frame, bool handMarkers = true);
+// mapLevel: draw the uploaded cave map (Renderer::initLevel) instead of the gray-box floor and blocks.
+void buildScene(SceneFrame& out, const XrFrame& frame, bool handMarkers = true, bool mapLevel = false);

@@ -10,15 +10,19 @@ glm::mat4 xform(glm::vec3 pos, glm::vec3 scale, glm::quat rot = glm::quat(1, 0, 
 }
 }  // namespace
 
-void buildScene(SceneFrame& out, const XrFrame& frame, bool handMarkers) {
+void buildScene(SceneFrame& out, const XrFrame& frame, bool handMarkers, bool mapLevel) {
     out.draws.clear();
     out.clear = glm::vec4(0.12f, 0.30f, 0.55f, 1.0f);
     for (int e = 0; e < 2; ++e) out.viewProj[e] = frame.eyes[e].proj * frame.eyes[e].view;
 
-    // Floor: 40 m square with a 1 m grid. y = 0 is the real floor (STAGE space).
-    out.draws.push_back({MESH_QUAD, xform({0, 0, 0}, {40, 1, 40}), {0.08f, 0.2f, 0.1f, 1}, true});
-
-    for (const LevelBox& b : levelBoxes()) out.draws.push_back({MESH_CUBE, xform(b.pos, b.size), b.color, false});
+    if (mapLevel) {
+        out.drawLevel = true;
+        out.clear = glm::vec4(0.01f, 0.01f, 0.015f, 1.0f);  // underground: no sky
+    } else {
+        // Floor: 40 m square with a 1 m grid. y = 0 is the real floor (STAGE space).
+        out.draws.push_back({MESH_QUAD, xform({0, 0, 0}, {40, 1, 40}), {0.08f, 0.2f, 0.1f, 1}, true});
+        for (const LevelBox& b : levelBoxes()) out.draws.push_back({MESH_CUBE, xform(b.pos, b.size), b.color, false});
+    }
 
     // Controllers: sphere at the grip pose + a small block pointing along the hand's -Z (forward).
     for (int h = 0; h < 2; ++h) {

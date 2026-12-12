@@ -31,12 +31,12 @@ vec3 ArmLocomotion::curHand(int h) const {
     return len < p_.maxArmLength ? p : head + d / len * p_.maxArmLength;
 }
 
-void ArmLocomotion::reset(const vec3& headLocal, const vec3 handLocal[2]) {
+void ArmLocomotion::reset(const vec3& headLocal, const vec3 handLocal[2], const vec3& origin) {
     headLocal_ = headLocal;
     handLocal_[0] = handLocal[0];
     handLocal_[1] = handLocal[1];
-    // Rest the body sphere on the ground (y = 0) under the head.
-    rig_ = vec3(0, p_.restHeight - headLocal.y, 0);
+    // Rest the body sphere on the ground (origin.y) under the head.
+    rig_ = origin + vec3(0, p_.restHeight - headLocal.y, 0);
     for (int h = 0; h < 2; ++h) {
         lastHand_[h] = curHand(h);
         wasTouching_[h] = false;

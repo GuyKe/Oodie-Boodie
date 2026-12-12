@@ -16,6 +16,45 @@ bool fail(std::string* err, const char* msg) {
     if (err) *err = msg;
     return false;
 }
+
+// Materials (colour, emissive, base-colour texture) and the decoded images they use.
+bool loadMaterials(const cgltf_data* d, std::vector<GltfMaterial>& mats, std::vector<GltfImage>& images, std::string* err) {
+    for (size_t m = 0; m < d->materials_count; ++m) {
+        const cgltf_material& src = d->materials[m];
+        GltfMaterial gm;
+        gm.name = src.name ? src.name : "";
+        gm.doubleSided = src.double_sided;
+        if (src.has_pbr_metallic_roughness) {
+            const float* c = src.pbr_metallic_roughness.base_color_factor;
+            gm.baseColor = {c[0], c[1], c[2], c[3]};
+        }
+        float strength = src.has_emissive_strength ? src.emissive_strength.emissive_strength : 1.0f;
+        gm.emissive = glm::vec3(src.emissive_factor[0], src.emissive_factor[1], src.emissive_factor[2]) * strength;
+        const cgltf_texture_view& tv = src.pbr_metallic_roughness.base_color_texture;
+        if (tv.texture && tv.texture->image) {
+            gm.baseColorImage = (int)(tv.texture->image - d->images);
+            gm.clampToEdge = tv.texture->sampler && tv.texture->sampler->wrap_s == 33071;
+        }
+        mats.push_back(gm);
+    }
+    images.resize(d->images_count);
+    for (size_t i = 0; i < d->images_count; ++i) {
+        bool used = false;
+        for (auto& m : mats) used |= (m.baseColorImage == (int)i);
+        if (!used) continue;  // e.g. a normal map: not drawn yet, do not pay to decode it
+        const cgltf_image& im = d->images[i];
+        if (!im.buffer_view) return fail(err, "external image URIs are not supported");
+        const uint8_t* p = (const uint8_t*)im.buffer_view->buffer->data + im.buffer_view->offset;
+        int w, h, c;
+        uint8_t* px = stbi_load_from_memory(p, (int)im.buffer_view->size, &w, &h, &c, 4);
+        if (!px) return fail(err, "texture decode failed");
+        images[i].width = w;
+        images[i].height = h;
+        images[i].rgba.assign(px, px + (size_t)w * h * 4);
+        stbi_image_free(px);
+    }
+    return true;
+}
 }  // namespace
 
 bool loadSkinnedGlb(const uint8_t* bytes, size_t size, GltfSkinnedModel& out, std::string* err) {
@@ -57,32 +96,7 @@ bool loadSkinnedGlb(const uint8_t* bytes, size_t size, GltfSkinnedModel& out, st
     if (!mesh) return fail(err, "no skinned mesh node");
 
     // ---- materials / textures ----
-    for (size_t m = 0; m < d->materials_count; ++m) {
-        GltfMaterial gm;
-        gm.name = d->materials[m].name ? d->materials[m].name : "";
-        const cgltf_texture_view& tv = d->materials[m].pbr_metallic_roughness.base_color_texture;
-        if (tv.texture && tv.texture->image) {
-            gm.baseColorImage = (int)(tv.texture->image - d->images);
-            gm.clampToEdge = tv.texture->sampler && tv.texture->sampler->wrap_s == 33071;
-        }
-        out.materials.push_back(gm);
-    }
-    out.images.resize(d->images_count);
-    for (size_t i = 0; i < d->images_count; ++i) {
-        bool used = false;
-        for (auto& m : out.materials) used |= (m.baseColorImage == (int)i);
-        if (!used) continue;  // e.g. the normal map: not drawn yet, do not pay to decode it
-        const cgltf_image& im = d->images[i];
-        if (!im.buffer_view) return fail(err, "external image URIs are not supported");
-        const uint8_t* p = (const uint8_t*)im.buffer_view->buffer->data + im.buffer_view->offset;
-        int w, h, c;
-        uint8_t* px = stbi_load_from_memory(p, (int)im.buffer_view->size, &w, &h, &c, 4);
-        if (!px) return fail(err, "texture decode failed");
-        out.images[i].width = w;
-        out.images[i].height = h;
-        out.images[i].rgba.assign(px, px + (size_t)w * h * 4);
-        stbi_image_free(px);
-    }
+    if (!loadMaterials(d, out.materials, out.images, err)) return false;
 
     // ---- geometry ----
     for (size_t pi = 0; pi < mesh->primitives_count; ++pi) {
@@ -147,4 +161,58 @@ bool loadSkinnedGlb(const uint8_t* bytes, size_t size, GltfSkinnedModel& out, st
         out.primitives.push_back(gp);
     }
     return true;
+}
+
+bool loadStaticGlb(const uint8_t* bytes, size_t size, GltfStaticModel& out, std::string* err) {
+    cgltf_options opt{};
+    cgltf_data* d = nullptr;
+    if (cgltf_parse(&opt, bytes, size, &d) != cgltf_result_success) return fail(err, "not a valid glTF/GLB file");
+    struct Guard { cgltf_data* d; ~Guard() { cgltf_free(d); } } guard{d};
+    if (cgltf_load_buffers(&opt, d, nullptr) != cgltf_result_success) return fail(err, "could not load GLB buffers");
+    if (!loadMaterials(d, out.materials, out.images, err)) return false;
+
+    for (size_t ni = 0; ni < d->nodes_count; ++ni) {
+        const cgltf_node& node = d->nodes[ni];
+        if (!node.mesh) continue;
+        float mf[16];
+        cgltf_node_transform_world(&node, mf);
+        const glm::mat4 M = glm::make_mat4(mf);
+        const glm::mat3 NM = glm::transpose(glm::inverse(glm::mat3(M)));
+        for (size_t pi = 0; pi < node.mesh->primitives_count; ++pi) {
+            const cgltf_primitive& prim = node.mesh->primitives[pi];
+            if (prim.type != cgltf_primitive_type_triangles) return fail(err, "only triangle lists are supported");
+            const cgltf_accessor *pos = nullptr, *nrm = nullptr, *uv = nullptr;
+            for (size_t a = 0; a < prim.attributes_count; ++a) {
+                const cgltf_attribute& at = prim.attributes[a];
+                if (at.index != 0) continue;
+                if (at.type == cgltf_attribute_type_position) pos = at.data;
+                if (at.type == cgltf_attribute_type_normal) nrm = at.data;
+                if (at.type == cgltf_attribute_type_texcoord) uv = at.data;
+            }
+            if (!pos || !nrm) return fail(err, "primitive lacks POSITION/NORMAL");
+            const uint32_t base = (uint32_t)out.vertices.size();
+            for (size_t v = 0; v < pos->count; ++v) {
+                StaticVertex sv{};
+                glm::vec3 p, n;
+                cgltf_accessor_read_float(pos, v, &p.x, 3);
+                cgltf_accessor_read_float(nrm, v, &n.x, 3);
+                if (uv) cgltf_accessor_read_float(uv, v, &sv.uv.x, 2);
+                sv.pos = glm::vec3(M * glm::vec4(p, 1.0f));
+                sv.normal = glm::normalize(NM * n);
+                out.vertices.push_back(sv);
+            }
+            GltfPrimitive gp;
+            gp.firstIndex = (uint32_t)out.indices.size();
+            gp.material = prim.material ? (int)(prim.material - d->materials) : -1;
+            gp.materialName = prim.material && prim.material->name ? prim.material->name : "";
+            if (prim.indices) {
+                for (size_t i = 0; i < prim.indices->count; ++i) out.indices.push_back(base + (uint32_t)cgltf_accessor_read_index(prim.indices, i));
+            } else {
+                for (size_t i = 0; i < pos->count; ++i) out.indices.push_back(base + (uint32_t)i);
+            }
+            gp.indexCount = (uint32_t)out.indices.size() - gp.firstIndex;
+            out.primitives.push_back(gp);
+        }
+    }
+    return !out.primitives.empty() || fail(err, "no mesh geometry");
 }
