@@ -78,7 +78,7 @@ vendored `cgltf`/`stb_image` (`third_party/`).
 `src/avatar/gorilla_avatar.cpp` poses it every frame: the body hangs under the camera facing the way your head
 faces, and each arm is a two-bone IK chain that always reaches your hand. The model is 1.9 m tall (arms 1.1 m, shoulder to fingertip) but you rest
 0.35 m off the ground with 1.5 m arms, so it is drawn at `Params::scale` = 0.6 and the arms **stretch along their
-length** when you reach beyond their natural length (up to `maxStretch` = 5x). The head is hidden in first person
+length** when you reach beyond their natural length (up to `maxStretch` = 5x). The face patch wears the dog's photo (`assets/dogface.jpg`, applied in `avatar_asset.cpp` to material `Head_Material.006`). The head is hidden in first person
 (the camera is inside it). Hands turn with your controllers (the forearm takes half the twist). The loader
 reverses any triangle wound against its normals, because this model's fur/face are wound inside-out and back-face
 culling would otherwise show the inside of the arms. Not done: the normal map is ignored, no leg/torso animation, no body lean, and other players cannot see you yet (no networking).
@@ -87,7 +87,7 @@ culling would otherwise show the inside of the arms. Not done: the normal map is
 
     src/platform/   xr_runtime (OpenXR), desktop_main, android_main
     src/render/     vk_context (Vulkan via OpenXR), renderer (multiview, skinning), gltf_model (loader), shaders/
-    assets/         playermodel.glb, map.glb      third_party/   vendored stb_image, cgltf
+    assets/         playermodel.glb, map.glb, dogface.jpg      third_party/   vendored stb_image, cgltf
     src/avatar/     gorilla_avatar (IK posing), avatar_asset (embedded model)
     src/locomotion/ arm_locomotion (the port), collision_world (boxes + a triangle-mesh BVH, exact sphere sweeps)
     src/app/        app (frame loop), scene + level (gray-box level and the cave map), map_asset (.incbin), render_test, loco/avatar/map tests

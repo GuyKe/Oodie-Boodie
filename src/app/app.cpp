@@ -40,7 +40,7 @@ bool App::init(const PlatformInfo& platform) {
     {   // the player model is optional: if anything about it fails the game still runs with hand markers
         std::string err;
         auto t0 = std::chrono::steady_clock::now();
-        if (loadSkinnedGlb(gorillaGlbData(), gorillaGlbSize(), avatarModel_, &err) && avatar_.init(&avatarModel_) && renderer_.initAvatar(avatarModel_)) {
+        if (loadGorillaModel(avatarModel_, &err) && avatar_.init(&avatarModel_) && renderer_.initAvatar(avatarModel_)) {
             avatarOn_ = true;
             LOGI("Gorilla avatar ready in %.0f ms", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
         } else {

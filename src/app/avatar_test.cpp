@@ -28,7 +28,7 @@ int runAvatarTest() {
     std::printf("A. Load the embedded GLB\n");
     GltfSkinnedModel model;
     std::string err;
-    bool loaded = loadSkinnedGlb(gorillaGlbData(), gorillaGlbSize(), model, &err);
+    bool loaded = loadGorillaModel(model, &err);
     check(loaded, ("model loads" + (loaded ? std::string() : " : " + err)).c_str());
     if (!loaded) return 1;
     check(model.joints.size() == 12, "12 joints", (double)model.joints.size());

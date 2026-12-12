@@ -85,7 +85,7 @@ int runRenderTest(const char* outPath, bool thirdPerson, bool map) {
     GltfSkinnedModel model;
     GorillaAvatar avatar;
     std::string err;
-    if (!loadSkinnedGlb(gorillaGlbData(), gorillaGlbSize(), model, &err) || !avatar.init(&model) || !r.initAvatar(model)) {
+    if (!loadGorillaModel(model, &err) || !avatar.init(&model) || !r.initAvatar(model)) {
         LOGE("avatar setup failed: %s", err.c_str());
         return 1;
     }

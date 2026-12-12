@@ -70,7 +70,14 @@ add_custom_command(OUTPUT ${GLB_HDR}
           -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedSpirv.cmake
   DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/assets/playermodel.glb ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedSpirv.cmake
   COMMENT "Embedding playermodel.glb")
-add_custom_target(embedded_assets DEPENDS ${GLB_HDR})
+# ---- the dog's face, painted onto the player's face patch (assets/dogface.jpg -> byte array) ----
+set(DOG_HDR ${SHADER_GEN_DIR}/dogface_jpg.h)
+add_custom_command(OUTPUT ${DOG_HDR}
+  COMMAND ${CMAKE_COMMAND} -DINPUT=${CMAKE_CURRENT_SOURCE_DIR}/assets/dogface.jpg -DOUTPUT=${DOG_HDR} -DNAME=dogface_jpg
+          -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedSpirv.cmake
+  DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/assets/dogface.jpg ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedSpirv.cmake
+  COMMENT "Embedding dogface.jpg")
+add_custom_target(embedded_assets DEPENDS ${GLB_HDR} ${DOG_HDR})
 
 # ---- the map is linked with .incbin (see src/app/map_asset.cpp) rather than turned into a C array ----
 set_source_files_properties(src/app/map_asset.cpp PROPERTIES

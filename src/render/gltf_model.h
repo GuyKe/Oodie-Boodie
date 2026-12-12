@@ -76,3 +76,6 @@ struct GltfStaticModel {
 };
 
 bool loadStaticGlb(const uint8_t* data, size_t size, GltfStaticModel& out, std::string* error);
+
+// Decode a JPEG/PNG from memory to RGBA8.
+bool decodeImage(const uint8_t* data, size_t size, GltfImage& out);

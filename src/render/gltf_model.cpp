@@ -216,3 +216,14 @@ bool loadStaticGlb(const uint8_t* bytes, size_t size, GltfStaticModel& out, std:
     }
     return !out.primitives.empty() || fail(err, "no mesh geometry");
 }
+
+bool decodeImage(const uint8_t* data, size_t size, GltfImage& out) {
+    int w, h, c;
+    uint8_t* px = stbi_load_from_memory(data, (int)size, &w, &h, &c, 4);
+    if (!px) return false;
+    out.width = w;
+    out.height = h;
+    out.rgba.assign(px, px + (size_t)w * h * 4);
+    stbi_image_free(px);
+    return true;
+}
