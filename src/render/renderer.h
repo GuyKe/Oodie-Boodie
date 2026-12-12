@@ -3,6 +3,7 @@
 #include <vector>
 
 #include "avatar_draw.h"
+#include "decor/decor.h"
 #include "gltf_model.h"
 #include "vk_context.h"
 
@@ -15,6 +16,13 @@ struct DrawItem {
     bool grid = false;
 };
 
+// A planar mirror: the reflection of the avatar (and worn cosmetics) is drawn through this rectangle.
+struct MirrorSetup {
+    bool enabled = false;
+    glm::vec3 center{0}, right{0, 0, 1}, up{0, 1, 0}, normal{1, 0, 0};  // normal faces the room
+    float halfW = 1.0f, halfH = 1.0f;
+};
+
 struct SceneFrame {
     glm::mat4 viewProj[2];
     glm::vec4 clear{0.05f, 0.1f, 0.2f, 1.0f};
@@ -22,6 +30,9 @@ struct SceneFrame {
     std::vector<DrawItem> draws;
     bool drawLevel = false;  // draw the map uploaded with Renderer::initLevel (replaces the gray-box floor/boxes)
     AvatarDraw avatar;       // skinned character, drawn after the static geometry when visible
+    glm::vec3 eyePos[2]{};   // world-space eye positions (the mirror needs them)
+    MirrorSetup mirror;
+    DecorMesh hats;          // worn cosmetics in world space; only ever drawn in the mirror
 };
 
 // Draws both eyes in a single pass using Vulkan multiview into a 2-layer array image.
@@ -32,6 +43,11 @@ public:
     bool initAvatar(const GltfSkinnedModel& model);
     // Upload the static map (one draw per primitive, textures with mipmaps). Optional; drawn when SceneFrame::drawLevel.
     bool initLevel(const GltfStaticModel& model);
+    // Scenery made of palette-coloured boxes and text. `staticMesh` is uploaded once; a dynamic mesh of up to
+    // dynVertexCap vertices can be replaced at any time with updateDynamicDecor (applied before the next frame).
+    // Call after initLevel and initAvatar (the mirror pipelines need both).
+    bool initDecor(const GltfImage& palette, const DecorMesh& staticMesh, uint32_t dynVertexCap, uint32_t dynIndexCap);
+    void updateDynamicDecor(const DecorMesh& mesh);
     // Records, submits (does not wait). The previous frame's fence is waited on first.
     void render(uint32_t imageIndex, const SceneFrame& scene);
     void shutdown();
@@ -62,6 +78,15 @@ private:
     bool createMeshes();
     VkPipeline makePipeline(VkShaderModule vs, VkShaderModule fs, const VkPipelineVertexInputStateCreateInfo& vi, VkPipelineLayout layout,
                             VkCullModeFlags cull = VK_CULL_MODE_BACK_BIT);
+    bool ensureLevelPipeline();
+    struct DecorSlot {
+        VkContext::Buffer vb, ib;
+        uint32_t vcap = 0, icap = 0, solidCount = 0, glowFirst = 0, glowCount = 0;
+    };
+    bool createDecorSlot(DecorSlot& slot, uint32_t vcap, uint32_t icap);
+    // Copies a mesh in (clamped to the slot's capacity); `mirror` reflects it across that plane first.
+    void writeDecorSlot(DecorSlot& slot, const DecorMesh& mesh, const MirrorSetup* mirror);
+    void drawDecorSlot(const DecorSlot& slot);
     bool ensureTexturedLayout();  // set 1 (one sampled texture) + pipeline layout shared by the avatar and the level
     bool createTexture(const GltfImage& img, bool clampToEdge, GpuTexture& out);
     VkShaderModule makeShader(const uint8_t* code, size_t size);
@@ -112,5 +137,14 @@ private:
     std::vector<GpuTexture> lvTextures_;
     std::vector<VkDescriptorSet> levelSets_;
     std::vector<LevelPrim> lvPrims_;
+    // decor (procedural scenery) and the mirror
+    bool decorReady_ = false;
+    VkDescriptorPool decorPool_ = VK_NULL_HANDLE;
+    VkDescriptorSet decorSet_ = VK_NULL_HANDLE;
+    GpuTexture decorPalette_;
+    DecorSlot staticDecor_, dynDecor_, hatDecor_;
+    DecorMesh pendingDyn_;
+    bool pendingDynValid_ = false;
+    VkPipeline levelMirrorPipeline_ = VK_NULL_HANDLE, skinMirrorPipeline_ = VK_NULL_HANDLE;
     Mesh meshes_[MESH_COUNT];
 };

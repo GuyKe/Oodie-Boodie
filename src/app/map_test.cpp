@@ -3,11 +3,13 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <random>
 #include <string>
 
 #include "level.h"
 #include "locomotion/arm_locomotion.h"
+#include "world/world_decor.h"
 
 namespace {
 int g_fail = 0;
@@ -154,6 +156,110 @@ int runMapTest() {
         check(loco.rig().z - z0 < -0.25f, "pulling the floor moves the player", loco.rig().z - z0);
     }
 
+    std::printf("H. Spawn hub, decor and profile\n");
+    {
+        Hub hub;
+        Profile prof;
+        hub.setProfile(prof);
+        DecorMesh decor;
+        t0 = clk::now();
+        buildWorldDecor(world, spawn, lo, hi, hub, decor);
+        std::printf("   decor: %.0f ms, %zu verts, %zu tris; %d lanterns, %d arches, %d crate piles, %d signs\n", msSince(t0), decor.vertices.size(),
+                    (decor.solid.size() + decor.glow.size()) / 3, g_scatterStats.lanterns, g_scatterStats.arches, g_scatterStats.crates, g_scatterStats.signs);
+        bool inRange = true;
+        for (uint32_t i : decor.solid) inRange &= i < decor.vertices.size();
+        for (uint32_t i : decor.glow) inRange &= i < decor.vertices.size();
+        check(inRange, "decor indices in range");
+        check(g_scatterStats.lanterns > 30 && g_scatterStats.arches > 10 && g_scatterStats.crates > 5 && g_scatterStats.signs > 5, "cave props scattered");
+        check(decor.vertices.size() < 90000, "decor stays small", (double)decor.vertices.size());
+        // the spawn stays free; the desk blocks
+        check(world.distance(spawn + glm::vec3(0, 0.35f, 0)) > 0.3f, "spawn still clear of decor", world.distance(spawn + glm::vec3(0, 0.35f, 0)));
+        CastHit h;
+        check(world.sphereCast(spawn + glm::vec3(0, 0.6f, 0.1f), 0.05f, {1, 0, 0}, 4.0f, h) && h.distance < 2.0f, "the computer desk is solid", h.distance);
+        glm::vec3 pad0 = hub.targetCenter(hub.pedestalTarget(COS_CROWN));
+        check(world.sphereCast(pad0 - glm::vec3(1.0f, 0.6f, 0), 0.1f, {1, 0, 0}, 3.0f, h) && h.distance < 1.0f, "pedestals are solid", h.distance);
+
+        // interaction: keys are dead until the computer is on
+        DecorMesh dyn;
+        check(hub.takeDynamicMesh(dyn) && !dyn.empty(), "dynamic screen mesh builds");
+        check(hub.pokeAt(hub.targetCenter(hub.keyTarget('Q'))) < 0, "keys ignore hands while the computer is off");
+        glm::vec3 hands[2] = {hub.targetCenter(hub.powerTarget()), glm::vec3(0, 50, 0)};
+        bool act[2] = {true, true};
+        int buzz = hub.update(0.016f, hands, act);
+        check((buzz & 1) && hub.computerOn(), "poking the power button turns it on and buzzes the hand");
+        buzz = hub.update(0.016f, hands, act);
+        check(buzz == 0 && hub.computerOn(), "holding the hand there does not re-trigger");
+        hub.press(hub.keyTarget('<'));
+        for (int i = 0; i < 6; i++) hub.press(hub.keyTarget('<'));
+        for (char c : std::string("ZED-9")) hub.press(hub.keyTarget(c));
+        hub.press(hub.keyTarget('\n'));
+        check(hub.profile().name == "ZED-9" && hub.takeSaveRequest(), "typed name is saved", 0, 0);
+        for (int i = 0; i < 20; i++) hub.press(hub.keyTarget('A'));
+        hub.press(hub.keyTarget('\n'));
+        check(hub.profile().name.size() == kMaxNameLength, "names are capped", (double)hub.profile().name.size());
+        hub.press(hub.pedestalTarget(COS_CROWN));
+        check(hub.profile().cosmetic == COS_CROWN, "pedestal equips a cosmetic");
+        hub.press(hub.modeTarget(MODE_INFECTION));
+        check(hub.profile().mode == MODE_FREEPLAY, "unfinished game modes do not change the active mode");
+        DecorMesh hats;
+        hub.buildHats({0, 0, 0}, 0.3f, hats);
+        check(!hats.empty(), "equipped cosmetic builds a hat mesh");
+        hub.press(hub.pedestalTarget(COS_NONE));
+        hub.buildHats({0, 0, 0}, 0.3f, hats);
+        check(hats.empty(), "no cosmetic builds no hat");
+        check(hub.mirror().enabled && hub.mirror().normal.x > 0.9f, "mirror faces the room");
+
+        std::string path = std::string(std::getenv("TMPDIR") ? std::getenv("TMPDIR") : "/tmp") + "/oodie_profile_test.txt";
+        Profile a;
+        a.name = "ROUNDTRIP";
+        a.cosmetic = COS_EARS;
+        Profile b;
+        check(saveProfile(path, a) && loadProfile(path, b) && b.name == "ROUNDTRIP" && b.cosmetic == COS_EARS, "profile saves and loads");
+        std::remove(path.c_str());
+        check(sanitizeName("a b!c-9xyzabcdefghijkl") == "ABC-9XYZABCD", "names are cleaned and cut");
+    }
+
     std::printf("\n%s (%d failure%s)\n", g_fail ? "FAILED" : "ALL PASSED", g_fail, g_fail == 1 ? "" : "s");
     return g_fail ? 1 : 0;
+}
+
+int runMapPlan() {
+    GltfStaticModel model;
+    std::string err;
+    if (!loadMapModel(model, &err)) return 1;
+    CollisionWorld world;
+    buildMapCollision(model, world);
+    glm::vec3 spawn(0);
+    findMapSpawn(world, spawn);
+    float x0 = -42, z0 = -40, x1 = 42, z1 = 42, step = 1.0f;
+    if (const char* e = std::getenv("OODIE_PLAN")) std::sscanf(e, "%f,%f,%f,%f,%f", &x0, &z0, &x1, &z1, &step);
+    std::printf("plan x %.1f..%.1f (right), z %.1f..%.1f (down), %.2f m per cell, spawn at (%.1f, %.1f)\n", x0, x1, z0, z1, step, spawn.x, spawn.z);
+    for (float z = z0; z <= z1; z += step) {
+        std::printf("%6.1f ", z);
+        for (float x = x0; x <= x1; x += step) {
+            if (std::abs(x - spawn.x) < step * 0.5f && std::abs(z - spawn.z) < step * 0.5f) { std::putchar('S'); continue; }
+            CastHit h;
+            if (!world.sphereCast({x, -6.0f, z}, 0.0f, {0, -1, 0}, 10.0f, h)) { std::putchar(' '); continue; }
+            if (h.point.y > -11.0f) { std::putchar('^'); continue; }  // a ledge or prop top, not the main floor
+            glm::vec3 push;
+            std::putchar(world.depenetrate({x, h.point.y + 1.0f, z}, 0.5f, push) ? '#' : '.');
+        }
+        std::putchar('\n');
+    }
+    if (std::getenv("OODIE_PLAN_WALLS")) {  // wall positions of the tunnel around the spawn, per height above the floor
+        std::printf("walls: for z, then heights above the floor 0.3 1 2 3 4 5: west x east x\n");
+        for (float z = -4; z <= 13; z += 1.0f) {
+            std::printf("z=%5.1f ", z);
+            for (float hgt : {0.3f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f}) {
+                glm::vec3 o(spawn.x + 0.25f, spawn.y + hgt, z);
+                CastHit a, b;
+                bool la = world.sphereCast(o, 0.0f, {-1, 0, 0}, 8.0f, a), lb = world.sphereCast(o, 0.0f, {1, 0, 0}, 8.0f, b);
+                std::printf("| %5.2f %5.2f ", la ? a.point.x : -99.0f, lb ? b.point.x : -99.0f);
+            }
+            CastHit up;
+            bool lu = world.sphereCast({spawn.x + 0.25f, spawn.y + 0.5f, z}, 0.0f, {0, 1, 0}, 12.0f, up);
+            std::printf("| ceil %5.2f\n", lu ? up.point.y - spawn.y : -99.0f);
+        }
+    }
+    return 0;
 }

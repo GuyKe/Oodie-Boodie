@@ -15,6 +15,7 @@
 #include "render/xr_math.h"
 #include "level.h"
 #include "scene.h"
+#include "world/world_decor.h"
 
 int runRenderTest(const char* outPath, bool thirdPerson, bool map) {
     VkContext vk;
@@ -50,16 +51,17 @@ int runRenderTest(const char* outPath, bool thirdPerson, bool map) {
     // right hand raised and out to the side.
     glm::vec3 head(0, 0.35f, 1.0f);
     const glm::vec3 fwd(0, 0, -1);
+    CollisionWorld cw;
+    glm::vec3 spawn(0), mapLo(0), mapHi(0);
     if (map) {
         GltfStaticModel level;
         std::string merr;
-        CollisionWorld cw;
-        glm::vec3 spawn;
         if (!loadMapModel(level, &merr) || !r.initLevel(level)) {
             LOGE("map setup failed: %s", merr.c_str());
             return 1;
         }
         buildMapCollision(level, cw);
+        mapBounds(level, mapLo, mapHi);
         if (!findMapSpawn(cw, spawn)) {
             LOGE("no spawn point");
             return 1;
@@ -89,6 +91,30 @@ int runRenderTest(const char* outPath, bool thirdPerson, bool map) {
         LOGE("avatar setup failed: %s", err.c_str());
         return 1;
     }
+    Hub hub;
+    if (map) {
+        Profile prof;
+        prof.name = "GUY";
+        prof.cosmetic = COS_HELMET;
+        if (const char* c = std::getenv("OODIE_COSMETIC")) prof.cosmetic = std::atoi(c);
+        hub.setProfile(prof);
+        DecorMesh decor;
+        buildWorldDecor(cw, spawn, mapLo, mapHi, hub, decor);
+        LOGI("scatter: %d lanterns, %d arches, %d crate piles, %d signs, %zu verts", g_scatterStats.lanterns, g_scatterStats.arches, g_scatterStats.crates, g_scatterStats.signs, decor.vertices.size());
+        if (!r.initDecor(decorPaletteImage(), decor, kDecorDynVertices, kDecorDynIndices)) {
+            LOGE("decor setup failed");
+            return 1;
+        }
+        if (std::getenv("OODIE_COMPUTER")) {  // power the computer on and type a name
+            hub.press(hub.powerTarget());
+            hub.press(hub.keyTarget('<')); hub.press(hub.keyTarget('<')); hub.press(hub.keyTarget('<'));
+            for (char ch : std::string("BOBO")) hub.press(hub.keyTarget(ch));
+        }
+        DecorMesh dyn;
+        hub.takeDynamicMesh(dyn);
+        r.updateDynamicDecor(dyn);
+        scene.mirror = hub.mirror();
+    }
     glm::quat rots[2] = {glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0)};
     if (std::getenv("OODIE_HANDROT")) {  // left hand rolled palm-down, right hand tipped up
         rots[0] = glm::angleAxis(glm::radians(90.0f), glm::vec3(0, 0, -1));
@@ -96,6 +122,12 @@ int runRenderTest(const char* outPath, bool thirdPerson, bool map) {
     }
     avatar.pose(head, fwd, hands, scene.avatar, nullptr, rots);
     scene.avatar.drawHead = thirdPerson;
+    if (map) {
+        glm::vec3 top;
+        float yaw;
+        hatFrame(head, fwd, top, yaw);
+        hub.buildHats(top, yaw, scene.hats);
+    }
     r.render(0, scene);
     vkQueueWaitIdle(vk.queue);
 

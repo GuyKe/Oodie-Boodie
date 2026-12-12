@@ -58,6 +58,9 @@ public:
     // Attach a triangle mesh (the level geometry). Boxes and the mesh can coexist.
     void setMesh(const std::vector<glm::vec3>& positions, const std::vector<uint32_t>& indices) { mesh_.build(positions, indices); }
     const TriangleMesh& mesh() const { return mesh_; }
+    // A second, small triangle mesh (props placed on top of the level) so the big level BVH is not rebuilt.
+    void setExtraMesh(const std::vector<glm::vec3>& positions, const std::vector<uint32_t>& indices) { extra_.build(positions, indices); }
+    const TriangleMesh& extraMesh() const { return extra_; }
 
     int addBox(const CollisionBox& b) {
         boxes_.push_back(b);
@@ -76,4 +79,5 @@ public:
 private:
     std::vector<CollisionBox> boxes_;
     TriangleMesh mesh_;
+    TriangleMesh extra_;
 };

@@ -215,6 +215,7 @@ float CollisionWorld::distance(const glm::vec3& p) const {
     float best = 1e9f;
     for (const auto& b : boxes_) best = std::min(best, boxSdf(b, p, nullptr));
     if (!mesh_.empty()) best = std::min(best, mesh_.distance(p, std::min(best, 8.0f)));
+    if (!extra_.empty()) best = std::min(best, extra_.distance(p, std::min(best, 8.0f)));
     return best;
 }
 
@@ -230,6 +231,10 @@ bool CollisionWorld::depenetrate(const glm::vec3& c, float radius, glm::vec3& pu
     }
     glm::vec3 meshPush;
     if (mesh_.depenetrate(c, radius, meshPush) && glm::length(meshPush) > deepest) {
+        push = meshPush;
+        deepest = glm::length(meshPush);
+    }
+    if (extra_.depenetrate(c, radius, meshPush) && glm::length(meshPush) > deepest) {
         push = meshPush;
         deepest = glm::length(meshPush);
     }
@@ -265,7 +270,8 @@ bool CollisionWorld::sphereCast(const glm::vec3& origin, float radius, const glm
     }
     float tm;
     glm::vec3 nm, pm;
-    if (mesh_.sphereCast(origin, radius, dir, bestT, tm, nm, pm)) {
+    for (const TriangleMesh* m : {&mesh_, &extra_}) {
+        if (m->empty() || !m->sphereCast(origin, radius, dir, bestT, tm, nm, pm)) continue;
         bestT = tm;
         out.distance = tm;
         out.normal = nm;

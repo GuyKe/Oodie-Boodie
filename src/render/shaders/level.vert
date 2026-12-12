@@ -18,10 +18,12 @@ layout(push_constant) uniform Push {
 
 layout(location = 0) out vec3 vNormal;
 layout(location = 1) out vec2 vUV;
+layout(location = 2) out vec3 vWorld;
 
 void main() {
     vec4 world = pc.model * vec4(inPos, 1.0);
     vNormal = mat3(pc.model) * inNormal;
     vUV = inUV;
+    vWorld = world.xyz;
     gl_Position = frame.viewProj[gl_ViewIndex] * world;
 }

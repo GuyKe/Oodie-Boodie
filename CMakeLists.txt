@@ -43,8 +43,10 @@ endif()
 set(SHADER_GEN_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
 file(MAKE_DIRECTORY ${SHADER_GEN_DIR})
 set(SHADER_HEADERS)
-foreach(shader scene skin level)
-foreach(stage vert frag)
+foreach(entry scene.vert scene.frag skin.vert skin.frag level.vert level.frag mirror.frag)
+  string(REPLACE "." ";" entry_parts ${entry})
+  list(GET entry_parts 0 shader)
+  list(GET entry_parts 1 stage)
   set(src ${CMAKE_CURRENT_SOURCE_DIR}/src/render/shaders/${shader}.${stage})
   set(spv ${SHADER_GEN_DIR}/${shader}.${stage}.spv)
   set(hdr ${SHADER_GEN_DIR}/${shader}_${stage}_spv.h)
@@ -59,7 +61,6 @@ foreach(stage vert frag)
     DEPENDS ${src} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedSpirv.cmake
     COMMENT "Compiling shader ${shader}.${stage}")
   list(APPEND SHADER_HEADERS ${hdr})
-endforeach()
 endforeach()
 add_custom_target(shaders DEPENDS ${SHADER_HEADERS})
 
@@ -89,6 +90,11 @@ add_library(oodie_core STATIC
   src/render/vk_context.cpp
   src/render/renderer.cpp
   src/render/gltf_model.cpp
+  src/decor/decor.cpp
+  src/world/profile.cpp
+  src/world/hub.cpp
+  src/world/world_decor.cpp
+  src/decor/font5x7.cpp
   src/avatar/gorilla_avatar.cpp
   src/avatar/avatar_asset.cpp
   src/app/avatar_test.cpp

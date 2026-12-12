@@ -1,0 +1,55 @@
+#pragma once
+#include <glm/glm.hpp>
+#include <string>
+#include <vector>
+
+#include "render/gltf_model.h"
+
+// Procedural scenery: palette-coloured boxes and flat-quad text, merged into meshes the level pipeline draws.
+// Colours come from a tiny palette texture (each vertex's UV points at a swatch), so one mesh needs no vertex colours.
+enum DecorColor {
+    DC_WOOD_DARK = 0, DC_WOOD, DC_IRON, DC_BOARD, DC_WHITE, DC_AMBER, DC_CYAN, DC_MAGENTA,
+    DC_GREEN, DC_RED, DC_VIOLET, DC_YELLOW, DC_GLASS, DC_TAN, DC_STONE, DC_BLACK, DC_COUNT
+};
+
+struct DecorMesh {
+    std::vector<StaticVertex> vertices;
+    std::vector<uint32_t> solid;  // lit triangles
+    std::vector<uint32_t> glow;   // self-lit triangles (text, lamps, screens)
+    void clear() { vertices.clear(); solid.clear(); glow.clear(); }
+    bool empty() const { return vertices.empty(); }
+};
+
+GltfImage decorPaletteImage();  // 128x128, one 32x32 swatch per DecorColor
+
+class DecorBuilder {
+public:
+    // collide: also record the box as collision triangles (see collisionPositions/Indices).
+    explicit DecorBuilder(DecorMesh* out) : out_(out) {}
+
+    // Axis-aligned box rotated by `yaw` (radians, about +Y) around its centre.
+    void box(const glm::vec3& center, const glm::vec3& half, float yaw, int color, bool glow = false, bool collide = false);
+    // Box under an arbitrary rigid transform (half-extents in the box's own frame).
+    void boxM(const glm::mat4& m, const glm::vec3& half, int color, bool glow = false, bool collide = false);
+    // A flat quad with corners a,b,c,d going round once (normal = (b-a) x (d-a)).
+    void quad(const glm::vec3& a, const glm::vec3& b, const glm::vec3& c, const glm::vec3& d, int color, bool glow = false);
+    // Flat text made of quads (5x7 block font, upper case). origin = lower-left of the first letter; right/up are unit
+    // vectors spanning the text plane; pixel = size of one font pixel. Returns the width used.
+    float text(const std::string& s, const glm::vec3& origin, const glm::vec3& right, const glm::vec3& up, float pixel, int color, bool glow = true);
+    // Same, but centred on `center` (text block middle) in the plane.
+    float textCentered(const std::string& s, const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, float pixel, int color, bool glow = true);
+    static float textWidth(const std::string& s, float pixel);
+    static float textHeight(float pixel) { return 7.0f * pixel; }
+
+    const std::vector<glm::vec3>& collisionPositions() const { return colPos_; }
+    const std::vector<uint32_t>& collisionIndices() const { return colIdx_; }
+
+private:
+    void addQuad(const glm::vec3 p[4], const glm::vec3& n, int color, bool glow);
+    DecorMesh* out_;
+    std::vector<glm::vec3> colPos_;
+    std::vector<uint32_t> colIdx_;
+};
+
+// Returns the 7 rows of a glyph ('#' lit, '.' dark, 5 columns), or nullptr if the character has none.
+const char* const* fontGlyph(char c);

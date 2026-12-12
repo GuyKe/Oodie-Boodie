@@ -31,6 +31,7 @@ struct XrFrame {
 struct PlatformInfo {
     void* javaVM = nullptr;    // Android only
     void* activity = nullptr;  // Android only (jobject)
+    const char* dataPath = nullptr;  // writable app folder (Android internal data path); null = current directory
 };
 
 // Everything OpenXR: instance, session, spaces, stereo swapchain, controller input.

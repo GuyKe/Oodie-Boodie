@@ -26,6 +26,7 @@ void android_main(android_app* app) {
     PlatformInfo platform;
     platform.javaVM = app->activity->vm;
     platform.activity = app->activity->clazz;
+    platform.dataPath = app->activity->internalDataPath;
 
     App game;
     if (!game.init(platform)) {

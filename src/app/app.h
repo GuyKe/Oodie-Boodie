@@ -1,10 +1,12 @@
 #pragma once
 #include <chrono>
+#include <string>
 
 #include "avatar/gorilla_avatar.h"
 #include "locomotion/arm_locomotion.h"
 #include "platform/xr_runtime.h"
 #include "render/renderer.h"
+#include "world/hub.h"
 
 class App {
 public:
@@ -25,6 +27,10 @@ private:
     bool avatarOn_ = false;
     bool mapOn_ = false;           // the cave map is loaded (otherwise the gray-box level)
     glm::vec3 spawn_{0};           // world floor point the player starts on
+    glm::vec3 mapLo_{0}, mapHi_{0};
+    Hub hub_;
+    bool decorOn_ = false;
+    std::string profilePath_;
     CollisionWorld world_;
     ArmLocomotion loco_{&world_};
     bool locoReady_ = false;

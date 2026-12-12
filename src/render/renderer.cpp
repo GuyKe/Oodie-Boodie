@@ -6,6 +6,7 @@
 #include "common/log.h"
 #include "level_frag_spv.h"
 #include "level_vert_spv.h"
+#include "mirror_frag_spv.h"
 #include "scene_frag_spv.h"
 #include "scene_vert_spv.h"
 #include "skin_frag_spv.h"
@@ -17,6 +18,11 @@ namespace {
 struct FrameUbo {
     glm::mat4 viewProj[2];
     glm::vec4 lightDir;
+    glm::vec4 eyePos[2];
+    glm::vec4 mirrorCenter;
+    glm::vec4 mirrorRight;   // xyz = right, w = half width
+    glm::vec4 mirrorUp;      // xyz = up, w = half height
+    glm::vec4 mirrorNormal;
 };
 struct Push {
     glm::mat4 model;
@@ -340,7 +346,21 @@ void Renderer::render(uint32_t imageIndex, const SceneFrame& scene) {
     ubo.viewProj[0] = scene.viewProj[0];
     ubo.viewProj[1] = scene.viewProj[1];
     ubo.lightDir = glm::vec4(scene.lightDir, 0.0f);
+    ubo.eyePos[0] = glm::vec4(scene.eyePos[0], 1.0f);
+    ubo.eyePos[1] = glm::vec4(scene.eyePos[1], 1.0f);
+    ubo.mirrorCenter = glm::vec4(scene.mirror.center, 1.0f);
+    ubo.mirrorRight = glm::vec4(scene.mirror.right, scene.mirror.halfW);
+    ubo.mirrorUp = glm::vec4(scene.mirror.up, scene.mirror.halfH);
+    ubo.mirrorNormal = glm::vec4(scene.mirror.normal, 0.0f);
     std::memcpy(uniformBuf_.mapped, &ubo, sizeof(ubo));
+    if (pendingDynValid_ && decorReady_) {  // the GPU is idle here (fence waited), so the dynamic mesh can be rewritten
+        writeDecorSlot(dynDecor_, pendingDyn_, nullptr);
+        pendingDynValid_ = false;
+    }
+    if (decorReady_) {
+        if (scene.mirror.enabled && !scene.hats.empty()) writeDecorSlot(hatDecor_, scene.hats, &scene.mirror);
+        else hatDecor_.solidCount = hatDecor_.glowCount = 0;
+    }
 
     vkResetCommandBuffer(cmd_, 0);
     VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
@@ -385,6 +405,13 @@ void Renderer::render(uint32_t imageIndex, const SceneFrame& scene) {
             vkCmdDrawIndexed(cmd_, prim.indexCount, 1, prim.firstIndex, 0, 0);
         }
     }
+    if (scene.drawLevel && decorReady_) {
+        vkCmdBindPipeline(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, levelPipeline_);
+        vkCmdBindDescriptorSets(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, skinLayout_, 0, 1, &descSet_, 0, nullptr);
+        vkCmdBindDescriptorSets(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, skinLayout_, 1, 1, &decorSet_, 0, nullptr);
+        drawDecorSlot(staticDecor_);
+        drawDecorSlot(dynDecor_);
+    }
     if (scene.avatar.visible && avatarReady_) {
         std::memcpy(jointBuf_.mapped, scene.avatar.joints.data(), sizeof(glm::mat4) * kMaxJoints);
         vkCmdBindPipeline(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, skinPipeline_);
@@ -398,6 +425,34 @@ void Renderer::render(uint32_t imageIndex, const SceneFrame& scene) {
             if (prim.isHead && !scene.avatar.drawHead) continue;
             if (prim.materialSet >= 0) vkCmdBindDescriptorSets(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, skinLayout_, 1, 1, &avatarSets_[prim.materialSet], 0, nullptr);
             vkCmdDrawIndexed(cmd_, prim.indexCount, 1, prim.firstIndex, 0, 0);
+        }
+    }
+    if (scene.mirror.enabled && decorReady_) {
+        // The reflection: the avatar (head included, so you see your own face) and worn cosmetics, mirrored behind the glass.
+        if (scene.avatar.visible && avatarReady_ && skinMirrorPipeline_) {
+            const glm::vec3 n = scene.mirror.normal;
+            const float d = glm::dot(n, scene.mirror.center);
+            glm::mat4 refl(1.0f);  // p' = p - 2 (n.p - d) n
+            for (int c = 0; c < 3; ++c)
+                for (int r = 0; r < 3; ++r) refl[c][r] = (c == r ? 1.0f : 0.0f) - 2.0f * n[r] * n[c];
+            refl[3] = glm::vec4(2.0f * d * n, 1.0f);
+            vkCmdBindPipeline(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, skinMirrorPipeline_);
+            vkCmdBindDescriptorSets(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, skinLayout_, 0, 1, &descSet_, 0, nullptr);
+            VkDeviceSize zero = 0;
+            vkCmdBindVertexBuffers(cmd_, 0, 1, &avVertexBuf_.buffer, &zero);
+            vkCmdBindIndexBuffer(cmd_, avIndexBuf_.buffer, 0, VK_INDEX_TYPE_UINT32);
+            Push p{refl * scene.avatar.model, glm::vec4(1.0f), glm::vec4(0.0f)};
+            vkCmdPushConstants(cmd_, skinLayout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(p), &p);
+            for (const AvatarPrim& prim : avPrims_) {
+                if (prim.materialSet >= 0) vkCmdBindDescriptorSets(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, skinLayout_, 1, 1, &avatarSets_[prim.materialSet], 0, nullptr);
+                vkCmdDrawIndexed(cmd_, prim.indexCount, 1, prim.firstIndex, 0, 0);
+            }
+        }
+        if ((hatDecor_.solidCount || hatDecor_.glowCount) && levelMirrorPipeline_) {
+            vkCmdBindPipeline(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, levelMirrorPipeline_);
+            vkCmdBindDescriptorSets(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, skinLayout_, 0, 1, &descSet_, 0, nullptr);
+            vkCmdBindDescriptorSets(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, skinLayout_, 1, 1, &decorSet_, 0, nullptr);
+            drawDecorSlot(hatDecor_);
         }
     }
     vkCmdEndRenderPass(cmd_);
@@ -414,6 +469,17 @@ void Renderer::shutdown() {
     if (!ctx_ || !ctx_->device) return;
     VkDevice dev = ctx_->device;
     vkDeviceWaitIdle(dev);
+    if (levelMirrorPipeline_) vkDestroyPipeline(dev, levelMirrorPipeline_, nullptr);
+    if (skinMirrorPipeline_) vkDestroyPipeline(dev, skinMirrorPipeline_, nullptr);
+    if (decorPool_) vkDestroyDescriptorPool(dev, decorPool_, nullptr);
+    if (decorPalette_.sampler) vkDestroySampler(dev, decorPalette_.sampler, nullptr);
+    if (decorPalette_.view) vkDestroyImageView(dev, decorPalette_.view, nullptr);
+    if (decorPalette_.image) vkDestroyImage(dev, decorPalette_.image, nullptr);
+    if (decorPalette_.memory) vkFreeMemory(dev, decorPalette_.memory, nullptr);
+    for (DecorSlot* sl : {&staticDecor_, &dynDecor_, &hatDecor_}) {
+        ctx_->destroyBuffer(sl->vb);
+        ctx_->destroyBuffer(sl->ib);
+    }
     if (levelPipeline_) vkDestroyPipeline(dev, levelPipeline_, nullptr);
     if (levelPool_) vkDestroyDescriptorPool(dev, levelPool_, nullptr);
     for (auto& t : lvTextures_) {
@@ -652,6 +718,29 @@ bool Renderer::initAvatar(const GltfSkinnedModel& m) {
 // ---------------------------------------------------------------------------------------------
 // Static level (the cave map)
 // ---------------------------------------------------------------------------------------------
+bool Renderer::ensureLevelPipeline() {
+    if (levelPipeline_) return true;
+    VkDevice dev = ctx_->device;
+    if (!ensureTexturedLayout()) return false;
+    VkShaderModule vs = makeShader(level_vert_spv, level_vert_spv_size);
+    VkShaderModule fs = makeShader(level_frag_spv, level_frag_spv_size);
+    VkVertexInputBindingDescription vb{0, sizeof(StaticVertex), VK_VERTEX_INPUT_RATE_VERTEX};
+    VkVertexInputAttributeDescription va[3] = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, (uint32_t)offsetof(StaticVertex, pos)},
+                                               {1, 0, VK_FORMAT_R32G32B32_SFLOAT, (uint32_t)offsetof(StaticVertex, normal)},
+                                               {2, 0, VK_FORMAT_R32G32_SFLOAT, (uint32_t)offsetof(StaticVertex, uv)}};
+    VkPipelineVertexInputStateCreateInfo vi{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+    vi.vertexBindingDescriptionCount = 1;
+    vi.pVertexBindingDescriptions = &vb;
+    vi.vertexAttributeDescriptionCount = 3;
+    vi.pVertexAttributeDescriptions = va;
+    levelPipeline_ = makePipeline(vs, fs, vi, skinLayout_, VK_CULL_MODE_NONE);  // the cave is authored double-sided
+    vkDestroyShaderModule(dev, vs, nullptr);
+    vkDestroyShaderModule(dev, fs, nullptr);
+    if (!levelPipeline_) return false;
+
+    return true;
+}
+
 bool Renderer::initLevel(const GltfStaticModel& m) {
     VkDevice dev = ctx_->device;
     if (!ensureTexturedLayout()) return false;
@@ -700,21 +789,7 @@ bool Renderer::initLevel(const GltfStaticModel& m) {
         vkUpdateDescriptorSets(dev, 1, &w, 0, nullptr);
     }
 
-    VkShaderModule vs = makeShader(level_vert_spv, level_vert_spv_size);
-    VkShaderModule fs = makeShader(level_frag_spv, level_frag_spv_size);
-    VkVertexInputBindingDescription vb{0, sizeof(StaticVertex), VK_VERTEX_INPUT_RATE_VERTEX};
-    VkVertexInputAttributeDescription va[3] = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, (uint32_t)offsetof(StaticVertex, pos)},
-                                               {1, 0, VK_FORMAT_R32G32B32_SFLOAT, (uint32_t)offsetof(StaticVertex, normal)},
-                                               {2, 0, VK_FORMAT_R32G32_SFLOAT, (uint32_t)offsetof(StaticVertex, uv)}};
-    VkPipelineVertexInputStateCreateInfo vi{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
-    vi.vertexBindingDescriptionCount = 1;
-    vi.pVertexBindingDescriptions = &vb;
-    vi.vertexAttributeDescriptionCount = 3;
-    vi.pVertexAttributeDescriptions = va;
-    levelPipeline_ = makePipeline(vs, fs, vi, skinLayout_, VK_CULL_MODE_NONE);  // the cave is authored double-sided
-    vkDestroyShaderModule(dev, vs, nullptr);
-    vkDestroyShaderModule(dev, fs, nullptr);
-    if (!levelPipeline_) return false;
+    if (!ensureLevelPipeline()) return false;
 
     for (const GltfPrimitive& p : m.primitives) {
         LevelPrim lp{p.firstIndex, p.indexCount, (int)m.images.size(), glm::vec4(1.0f), glm::vec3(0.0f)};
@@ -729,4 +804,137 @@ bool Renderer::initLevel(const GltfStaticModel& m) {
     levelReady_ = true;
     LOGI("Level uploaded: %zu verts, %zu tris, %zu draws, %zu textures", m.vertices.size(), m.indices.size() / 3, m.primitives.size(), m.images.size());
     return true;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Decor (procedural scenery) and the mirror
+// ---------------------------------------------------------------------------------------------
+bool Renderer::createDecorSlot(DecorSlot& slot, uint32_t vcap, uint32_t icap) {
+    slot.vcap = std::max(vcap, 4u);
+    slot.icap = std::max(icap, 6u);
+    return ctx_->createHostBuffer((VkDeviceSize)slot.vcap * sizeof(StaticVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, slot.vb) &&
+           ctx_->createHostBuffer((VkDeviceSize)slot.icap * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT, slot.ib);
+}
+
+void Renderer::writeDecorSlot(DecorSlot& slot, const DecorMesh& mesh, const MirrorSetup* mirror) {
+    const uint32_t nv = (uint32_t)std::min<size_t>(mesh.vertices.size(), slot.vcap);
+    StaticVertex* vd = (StaticVertex*)slot.vb.mapped;
+    if (mirror) {
+        const glm::vec3 n = mirror->normal;
+        const float d = glm::dot(n, mirror->center);
+        for (uint32_t i = 0; i < nv; ++i) {
+            StaticVertex v = mesh.vertices[i];
+            v.pos -= 2.0f * (glm::dot(n, v.pos) - d) * n;
+            v.normal -= 2.0f * glm::dot(n, v.normal) * n;
+            vd[i] = v;
+        }
+    } else {
+        std::memcpy(vd, mesh.vertices.data(), nv * sizeof(StaticVertex));
+    }
+    uint32_t* id = (uint32_t*)slot.ib.mapped;
+    uint32_t n = 0;
+    auto put = [&](const std::vector<uint32_t>& src, uint32_t& count) {
+        const uint32_t first = n;
+        for (size_t i = 0; i + 2 < src.size(); i += 3) {  // whole triangles only, and only ones that fit
+            if (n + 3 > slot.icap || src[i] >= nv || src[i + 1] >= nv || src[i + 2] >= nv) continue;
+            id[n++] = src[i];
+            id[n++] = src[i + 1];
+            id[n++] = src[i + 2];
+        }
+        count = n - first;
+        return first;
+    };
+    put(mesh.solid, slot.solidCount);
+    slot.glowFirst = put(mesh.glow, slot.glowCount);
+    if (mesh.vertices.size() > slot.vcap) LOGW("Decor slot overflow: %zu vertices for %u", mesh.vertices.size(), slot.vcap);
+}
+
+void Renderer::drawDecorSlot(const DecorSlot& slot) {
+    if (!slot.solidCount && !slot.glowCount) return;
+    VkDeviceSize zero = 0;
+    vkCmdBindVertexBuffers(cmd_, 0, 1, &slot.vb.buffer, &zero);
+    vkCmdBindIndexBuffer(cmd_, slot.ib.buffer, 0, VK_INDEX_TYPE_UINT32);
+    if (slot.solidCount) {
+        Push p{glm::mat4(1.0f), glm::vec4(1.0f), glm::vec4(0.0f)};
+        vkCmdPushConstants(cmd_, skinLayout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(p), &p);
+        vkCmdDrawIndexed(cmd_, slot.solidCount, 1, 0, 0, 0);
+    }
+    if (slot.glowCount) {
+        Push p{glm::mat4(1.0f), glm::vec4(1.0f), glm::vec4(0.0f, 0.0f, 0.0f, 1.0f)};  // self-lit: the colour added on top
+        vkCmdPushConstants(cmd_, skinLayout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(p), &p);
+        vkCmdDrawIndexed(cmd_, slot.glowCount, 1, slot.glowFirst, 0, 0);
+    }
+}
+
+void Renderer::updateDynamicDecor(const DecorMesh& mesh) {
+    pendingDyn_ = mesh;
+    pendingDynValid_ = true;
+}
+
+bool Renderer::initDecor(const GltfImage& palette, const DecorMesh& staticMesh, uint32_t dynVertexCap, uint32_t dynIndexCap) {
+    VkDevice dev = ctx_->device;
+    if (!ensureLevelPipeline()) return false;
+    if (!createDecorSlot(staticDecor_, (uint32_t)staticMesh.vertices.size(), (uint32_t)(staticMesh.solid.size() + staticMesh.glow.size())) ||
+        !createDecorSlot(dynDecor_, dynVertexCap, dynIndexCap) || !createDecorSlot(hatDecor_, 8192, 24576))
+        return false;
+    writeDecorSlot(staticDecor_, staticMesh, nullptr);
+    dynDecor_.solidCount = dynDecor_.glowCount = hatDecor_.solidCount = hatDecor_.glowCount = 0;
+
+    if (!createTexture(palette, true, decorPalette_)) return false;
+    VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1};
+    VkDescriptorPoolCreateInfo dpi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+    dpi.maxSets = 1;
+    dpi.poolSizeCount = 1;
+    dpi.pPoolSizes = &ps;
+    vkCreateDescriptorPool(dev, &dpi, nullptr, &decorPool_);
+    VkDescriptorSetAllocateInfo a{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+    a.descriptorPool = decorPool_;
+    a.descriptorSetCount = 1;
+    a.pSetLayouts = &texSetLayout_;
+    vkAllocateDescriptorSets(dev, &a, &decorSet_);
+    VkDescriptorImageInfo ii{decorPalette_.sampler, decorPalette_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+    w.dstSet = decorSet_;
+    w.descriptorCount = 1;
+    w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    w.pImageInfo = &ii;
+    vkUpdateDescriptorSets(dev, 1, &w, 0, nullptr);
+
+    // Mirror pipelines: same vertex shaders, the clipping fragment shader, and culling matched to the reflection.
+    VkShaderModule fs = makeShader(mirror_frag_spv, mirror_frag_spv_size);
+    {
+        VkShaderModule vs = makeShader(level_vert_spv, level_vert_spv_size);
+        VkVertexInputBindingDescription vb{0, sizeof(StaticVertex), VK_VERTEX_INPUT_RATE_VERTEX};
+        VkVertexInputAttributeDescription va[3] = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, (uint32_t)offsetof(StaticVertex, pos)},
+                                                   {1, 0, VK_FORMAT_R32G32B32_SFLOAT, (uint32_t)offsetof(StaticVertex, normal)},
+                                                   {2, 0, VK_FORMAT_R32G32_SFLOAT, (uint32_t)offsetof(StaticVertex, uv)}};
+        VkPipelineVertexInputStateCreateInfo vi{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+        vi.vertexBindingDescriptionCount = 1;
+        vi.pVertexBindingDescriptions = &vb;
+        vi.vertexAttributeDescriptionCount = 3;
+        vi.pVertexAttributeDescriptions = va;
+        levelMirrorPipeline_ = makePipeline(vs, fs, vi, skinLayout_, VK_CULL_MODE_NONE);
+        vkDestroyShaderModule(dev, vs, nullptr);
+    }
+    if (avatarReady_) {
+        VkShaderModule vs = makeShader(skin_vert_spv, skin_vert_spv_size);
+        VkVertexInputBindingDescription vb{0, sizeof(SkinVertex), VK_VERTEX_INPUT_RATE_VERTEX};
+        VkVertexInputAttributeDescription va[5] = {
+            {0, 0, VK_FORMAT_R32G32B32_SFLOAT, (uint32_t)offsetof(SkinVertex, pos)},
+            {1, 0, VK_FORMAT_R32G32B32_SFLOAT, (uint32_t)offsetof(SkinVertex, normal)},
+            {2, 0, VK_FORMAT_R32G32_SFLOAT, (uint32_t)offsetof(SkinVertex, uv)},
+            {3, 0, VK_FORMAT_R8G8B8A8_UINT, (uint32_t)offsetof(SkinVertex, joints)},
+            {4, 0, VK_FORMAT_R32G32B32A32_SFLOAT, (uint32_t)offsetof(SkinVertex, weights)}};
+        VkPipelineVertexInputStateCreateInfo vi{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+        vi.vertexBindingDescriptionCount = 1;
+        vi.pVertexBindingDescriptions = &vb;
+        vi.vertexAttributeDescriptionCount = 5;
+        vi.pVertexAttributeDescriptions = va;
+        skinMirrorPipeline_ = makePipeline(vs, fs, vi, skinLayout_, VK_CULL_MODE_FRONT_BIT);  // a reflection flips the winding
+        vkDestroyShaderModule(dev, vs, nullptr);
+    }
+    vkDestroyShaderModule(dev, fs, nullptr);
+    decorReady_ = levelMirrorPipeline_ != VK_NULL_HANDLE;
+    LOGI("Decor uploaded: %zu verts, %zu tris (dynamic cap %u verts)", staticMesh.vertices.size(), (staticMesh.solid.size() + staticMesh.glow.size()) / 3, dynVertexCap);
+    return decorReady_;
 }

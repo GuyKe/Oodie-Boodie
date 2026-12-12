@@ -17,6 +17,7 @@ A native (no game engine) VR arm-locomotion tag game. C++20, OpenXR, Vulkan. Tar
 | Real-headset 90 Hz soak | **not done** |
 | **N1** arm locomotion (port of the supplied reference package) | ported; scripted headless tests pass (`--loco-test`); **not yet felt on a headset** |
 | Hand contact haptics (replaces the N0 trigger buzz) | code written, untested on controllers |
+| **Spawn hub + props**: update-log and how-to boards, a standing mirror (single-pass planar reflection of the avatar and hats), a poke-to-power computer for setting your name, cosmetic pedestals (miner helmet, top hat, crown, bunny ears), game-mode pads (only Free Play is live), plus lanterns, timber arches, crates and signs scattered through the caves. All text is real depth-tested geometry (5x7 block font), saved in `oodie_profile.txt` | headless renders, tests and a Monado run; **not yet seen on a headset** |
 | **Map**: the mine cave (`assets/map.glb`, 203k triangles, 4096² texture, emissive crystals) drawn and used for collision; the player spawns on its floor | working in headless renders and tests; **not yet seen on a headset** |
 | **Player model**: rigged gorilla (`assets/playermodel.glb`), skinned + textured, arms IK-posed from your hands | working in headless renders and tests; **not yet seen on a headset** |
 
@@ -34,6 +35,7 @@ Needs: CMake >= 3.22, a C++20 compiler, Ninja (optional), the Vulkan loader + he
     ./build/oodie_boodie --loco-test             # scripted check of the locomotion maths, no headset
     ./build/oodie_boodie --avatar-test           # glTF loading + gorilla IK checks, no headset
     ./build/oodie_boodie --map-test              # cave map: loading, exact triangle collision vs brute force, locomotion on it
+    OODIE_CAM="x,y,z,tx,ty,tz" ./build/oodie_boodie --render-map out.ppm   # (OODIE_COSMETIC=n, OODIE_COMPUTER=1 power on + type a name)
     ./build/oodie_boodie --render-map out.ppm    # the cave with the player standing in it (also --render-map-1p)
     ./build/oodie_boodie --render-test-3p out.ppm   # the player seen from outside (OODIE_CAM="x,y,z,tx,ty,tz" moves the camera)
 
@@ -90,6 +92,8 @@ culling would otherwise show the inside of the arms. Not done: the normal map is
     assets/         playermodel.glb, map.glb, dogface.jpg      third_party/   vendored stb_image, cgltf
     src/avatar/     gorilla_avatar (IK posing), avatar_asset (embedded model)
     src/locomotion/ arm_locomotion (the port), collision_world (boxes + a triangle-mesh BVH, exact sphere sweeps)
+    src/decor/      palette-coloured box + block-font text mesh builder
+    src/world/      spawn hub (boards, mirror, computer, cosmetics, modes), cave prop scatter, saved profile
     src/app/        app (frame loop), scene + level (gray-box level and the cave map), map_asset (.incbin), render_test, loco/avatar/map tests
     android/        Gradle project wrapping the CMake build
 

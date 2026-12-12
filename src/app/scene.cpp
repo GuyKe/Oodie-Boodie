@@ -13,7 +13,10 @@ glm::mat4 xform(glm::vec3 pos, glm::vec3 scale, glm::quat rot = glm::quat(1, 0, 
 void buildScene(SceneFrame& out, const XrFrame& frame, bool handMarkers, bool mapLevel) {
     out.draws.clear();
     out.clear = glm::vec4(0.12f, 0.30f, 0.55f, 1.0f);
-    for (int e = 0; e < 2; ++e) out.viewProj[e] = frame.eyes[e].proj * frame.eyes[e].view;
+    for (int e = 0; e < 2; ++e) {
+        out.viewProj[e] = frame.eyes[e].proj * frame.eyes[e].view;
+        out.eyePos[e] = glm::vec3(glm::inverse(frame.eyes[e].view)[3]);
+    }
 
     if (mapLevel) {
         out.drawLevel = true;

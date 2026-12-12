@@ -9,6 +9,7 @@
 #include "avatar/avatar_asset.h"
 #include "level.h"
 #include "scene.h"
+#include "world/world_decor.h"
 
 bool App::init(const PlatformInfo& platform) {
     if (!xr_.init(platform, &vk_)) return false;
@@ -22,6 +23,7 @@ bool App::init(const PlatformInfo& platform) {
         GltfStaticModel map;
         if (loadMapModel(map, &err) && renderer_.initLevel(map)) {
             buildMapCollision(map, world_);
+            mapBounds(map, mapLo_, mapHi_);
             if (findMapSpawn(world_, spawn_)) {
                 mapOn_ = true;
                 LOGI("Map ready in %.0f ms: %zu triangles, spawn (%.1f, %.1f, %.1f)", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(),
@@ -45,6 +47,23 @@ bool App::init(const PlatformInfo& platform) {
             LOGI("Gorilla avatar ready in %.0f ms", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
         } else {
             LOGW("Gorilla avatar unavailable (%s); using hand markers", err.c_str());
+        }
+    }
+    {   // spawn hub, mirror, cosmetics and cave props (need the map, the level pipeline and the avatar pipeline)
+        profilePath_ = std::string(platform.dataPath ? platform.dataPath : ".") + "/oodie_profile.txt";
+        Profile prof;
+        loadProfile(profilePath_, prof);
+        hub_.setProfile(prof);
+        if (mapOn_) {
+            DecorMesh decor;
+            buildWorldDecor(world_, spawn_, mapLo_, mapHi_, hub_, decor);
+            if (renderer_.initDecor(decorPaletteImage(), decor, kDecorDynVertices, kDecorDynIndices)) {
+                decorOn_ = true;
+                LOGI("Decor ready: %zu vertices, %zu triangles (%d lanterns, %d arches, %d crate piles, %d signs)", decor.vertices.size(),
+                     (decor.solid.size() + decor.glow.size()) / 3, g_scatterStats.lanterns, g_scatterStats.arches, g_scatterStats.crates, g_scatterStats.signs);
+            } else {
+                LOGW("Decor unavailable");
+            }
         }
     }
     statsStart_ = std::chrono::steady_clock::now();
@@ -97,6 +116,17 @@ void App::tick() {
         for (int h = 0; h < 2; ++h)
             if (frame.hands[h].active) frame.hands[h].pos = loco_.handWorld(h);
 
+        if (decorOn_) {
+            glm::vec3 handsW[2] = {loco_.handWorld(0), loco_.handWorld(1)};
+            bool act[2] = {frame.hands[0].active, frame.hands[1].active};
+            int buzz = hub_.update(dt, handsW, act);
+            for (int h = 0; h < 2; ++h)
+                if (buzz & (1 << h)) xr_.vibrate((Hand)h, 0.6f, 0.05f);
+            DecorMesh dyn;
+            if (hub_.takeDynamicMesh(dyn)) renderer_.updateDynamicDecor(dyn);
+            if (hub_.takeSaveRequest() && !saveProfile(profilePath_, hub_.profile())) LOGW("Could not save profile to %s", profilePath_.c_str());
+        }
+
         AvatarDraw avatarDraw;
         if (avatarOn_) {
             glm::vec3 handsW[2] = {loco_.handWorld(0), loco_.handWorld(1)};
@@ -108,6 +138,13 @@ void App::tick() {
             SceneFrame scene;
             buildScene(scene, frame, !avatarOn_, mapOn_);
             scene.avatar = avatarDraw;
+            if (decorOn_ && avatarOn_) {
+                scene.mirror = hub_.mirror();
+                glm::vec3 top;
+                float yaw;
+                hatFrame(loco_.headWorld(), headForward, top, yaw);
+                hub_.buildHats(top, yaw, scene.hats);
+            }
             renderer_.render(idx, scene);
             xr_.releaseImage();
             submitted = true;
