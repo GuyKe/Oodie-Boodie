@@ -36,7 +36,7 @@ int runMapTest() {
     check(idxOk, "indices in range");
     glm::vec3 lo(1e9f), hi(-1e9f);
     for (auto& v : model.vertices) { lo = glm::min(lo, v.pos); hi = glm::max(hi, v.pos); }
-    check(hi.x - lo.x > 70 && hi.z - lo.z > 70 && hi.y - lo.y > 10, "map is roughly 80 x 12 x 80 m", hi.x - lo.x, hi.y - lo.y);
+    check(hi.x - lo.x > 70 && hi.z - lo.z > 70 && hi.y - lo.y > 6 && hi.y < -5.0f, "map is roughly 80 x 7 x 80 m (shorter roof)", hi.x - lo.x, hi.y - lo.y);
     bool tex = false;
     for (auto& im : model.images) tex |= im.width == 4096;
     check(tex, "cave texture (4096 x 4096) decoded");
@@ -86,7 +86,7 @@ int runMapTest() {
             if (glm::dot(d, h.normal) >= 0.0f) ++bad;
         }
         std::printf("   %d random casts hit; %d penetrated, %d stopped short (worst in %.4f m, gap %.4f m)\n", hits, bad, thin, worstIn, worstGap);
-        check(hits > 3000, "most random casts hit the cave", hits);
+        check(hits > 2500, "most random casts hit the cave", hits);
         check(bad == 0, "no cast ends with the sphere inside the surface");
         check(thin <= hits / 50, "casts stop on contact (<=2% stop short)", thin, hits);
 
@@ -104,7 +104,7 @@ int runMapTest() {
                 } else {
                     p += d * step;
                 }
-                if (p.y > 0.5f || p.y < -12.6f || std::abs(p.x) > 42.0f || std::abs(p.z) > 42.0f) { ++leaks; break; }
+                if (p.y > -5.5f || p.y < -12.6f || std::abs(p.x) > 42.0f || std::abs(p.z) > 42.0f) { ++leaks; break; }
             }
         }
         check(leaks == 0, "300 sliding probes stay inside the cave (no tunnelling)", leaks);

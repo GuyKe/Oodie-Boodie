@@ -40,7 +40,7 @@ void buildMapCollision(const GltfStaticModel& model, CollisionWorld& world) {
 bool findMapSpawn(const CollisionWorld& world, glm::vec3& floorPoint) {
     // Walk outward from the map centre in rings; accept the first spot that is open floor with room to stand
     // and move: floor straight below, free space all around at head height, and a real ceiling overhead.
-    constexpr float kProbeTop = -1.5f;  // below the roof of the cave
+    constexpr float kProbeTop = -6.0f;  // just under the roof of the cave (it tops out near y = -5.8)
     for (int ring = 0; ring <= 30; ++ring) {
         const float radius = ring * 1.5f;
         const int steps = ring == 0 ? 1 : 8 * ring;
@@ -49,7 +49,7 @@ bool findMapSpawn(const CollisionWorld& world, glm::vec3& floorPoint) {
             const float x = radius * std::cos(a), z = radius * std::sin(a);
             CastHit down;
             if (!world.sphereCast({x, kProbeTop, z}, 0.0f, {0, -1, 0}, 40.0f, down)) continue;
-            if (down.normal.y < 0.95f || down.point.y > -3.0f) continue;  // want a level floor, not a ledge
+            if (down.normal.y < 0.95f || down.point.y > -11.0f) continue;  // want a level floor, not a ledge
             const float floorY = down.point.y;
             const glm::vec3 chest(x, floorY + 1.6f, z);
             glm::vec3 push;
