@@ -19,6 +19,10 @@ struct MapLayout {
     glm::vec3 courtCenter{0};
     float courtRadius = 15.0f;
     glm::vec3 snappySpot{0};       // where Snappy rises out of the court floor
+    glm::vec3 tunnel2Start{0}, tunnel2End{0};  // the short tunnel from the court to the second room
+    glm::vec3 room2Center{0};
+    float room2Radius = 9.5f;
+    glm::vec3 snappy2Spot{0};      // where Snappy comes up in the second room
     glm::vec3 arenaCenter{0};      // centre of the stone training room's floor
     glm::vec3 arenaHalf{0};        // half extents of its inside (x, height, z)
 };

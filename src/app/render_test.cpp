@@ -73,23 +73,48 @@ int runRenderTest(const char* outPath, bool thirdPerson, bool map) {
     }
     // OODIE_STORY=rise|intro|arena|pellets|hit|court: play Snappy's story up to that moment (head stands 1.2 m up, as in the story test).
     Story story;
+    HandIn storyHands[2];
     const char* storyAt = map ? std::getenv("OODIE_STORY") : nullptr;
     if (storyAt) {
         const MapLayout& L = mapLayout();
         story.init(L);
         head = L.tunnelEnd + glm::vec3(1.0f, 1.2f, 0);
         const std::string at = storyAt;
-        const Story::Phase until = at == "rise" ? Story::RISE : at == "intro" ? Story::INTRO : at == "arena" ? Story::ARENA_TALK : at == "pellets" || at == "hit" ? Story::PELLETS : Story::CLOSING;
-        float extra = at == "rise" ? 1.0f : at == "intro" ? 3.0f : at == "arena" ? 3.5f : at == "pellets" ? 5.0f : at == "hit" ? 1.0f : 1.5f;
+        using P = Story::Phase;
+        P until = P::CLOSING;
+        float extra = 1.5f;
+        if (at == "rise") { until = P::RISE; extra = 1.0f; }
+        else if (at == "intro") { until = P::INTRO; extra = 3.0f; }
+        else if (at == "arena") { until = P::ARENA_TALK; extra = 3.5f; }
+        else if (at == "pellets") { until = P::PELLETS; extra = 5.0f; }
+        else if (at == "hit") { until = P::PELLETS; extra = 1.0f; }
+        else if (at == "room2") { until = P::READY_TALK; extra = 1.5f; }
+        else if (at == "battle") { until = P::B_INTRO; extra = 1.2f; }
+        else if (at == "menu") { until = P::B_MENU; extra = 0.5f; }
+        else if (at == "act") { until = P::B_ACT_MENU; extra = 0.5f; }
+        else if (at == "skill") { until = P::B_SKILL; extra = 0.55f; }
+        HandIn hands[2];
+        hands[0].active = hands[1].active = true;
         float after = -1;
-        for (int i = 0; i < 60 * 120 && after < extra; ++i) {
+        bool part2 = at == "room2" || at == "battle" || at == "menu" || at == "act" || at == "skill";
+        for (int i = 0; i < 60 * 300 && after < extra; ++i) {
+            // stand still in part one (a pellet hit is quick); step out of the way... of nothing: just let it run
+            if (part2 && story.phase() == P::WAIT2) head = L.tunnel2End + glm::vec3(1.0f, 1.2f, 0);
+            if (story.phase() == P::PELLETS && part2) { head.z += 0.0f; }
+            hands[0].pos = head + glm::vec3(-0.25f, -0.3f, -0.35f);
+            hands[1].pos = head + glm::vec3(0.30f, -0.3f, -0.35f);
+            hands[0].rot = hands[1].rot = glm::quatLookAt(glm::vec3(1, 0, 0), glm::vec3(0, 1, 0));
+            story.setHands(hands);
             story.update(1.0f / 60.0f, head, glm::vec3(1, 0, 0), false);
             for (const StoryEvent& e : story.takeEvents())
-                if (e.type == StoryEvent::Teleport) head = e.pos + glm::vec3(0, 1.2f, 0);
+                if (e.type == StoryEvent::Teleport) head = e.pos + glm::vec3(0, e.amount > 0.5f ? 1.5f : 0.35f + 0.85f, 0);
+            if (story.phase() == P::B_MENU && (at == "act" || at == "skill")) story.activate(at == "act" ? Story::BTN_ACT : Story::BTN_FIGHT);
             if (story.phase() == until && after < 0) after = 0;
             if (after >= 0) after += 1.0f / 60.0f;
         }
         spawn = head - glm::vec3(0, 1.2f, 0);
+        storyHands[0] = hands[0];
+        storyHands[1] = hands[1];
     }
     const glm::vec3 base = head - glm::vec3(0, 0.35f, 1.0f);  // the default scene shifted to where the player stands
     const glm::vec3 hands[2] = {base + glm::vec3(-0.28f, 0.05f, 0.45f), base + glm::vec3(0.55f, 0.55f, 0.55f)};

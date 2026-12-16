@@ -31,8 +31,12 @@ struct Run {
     std::string last;
     float time = 0;
     int letters = 0;
+    HandIn hands[2];
+    std::vector<float> teleportAmounts;
+    int hits = 0;
 
     void step(float dt, bool press = false) {
+        story.setHands(hands);
         story.update(dt, head, glm::vec3(1, 0, 0), press);
         time += dt;
         if (story.boxVisible() && story.sentence() != last) {
@@ -43,9 +47,11 @@ struct Run {
         for (const StoryEvent& e : story.takeEvents()) {
             if (e.type == StoryEvent::Blip) { ++blips; blipIds.push_back(e.id); }
             if (e.type == StoryEvent::Thump) ++thumps;
+            if (e.type == StoryEvent::Hit) ++hits;
             if (e.type == StoryEvent::Music && e.id == MUS_FRIENDLY) ++musicFriendly;
             if (e.type == StoryEvent::Teleport) {
                 ++teleports;
+                teleportAmounts.push_back(e.amount);
                 lastTeleport = e.pos;
                 head = e.pos + glm::vec3(0, 1.2f, 0);
             }
@@ -112,6 +118,9 @@ int runStoryTest() {
         check(r.sentences.size() == 6, "six boxes", (double)r.sentences.size());
         bool same = r.sentences.size() == 6;
         int letters = 0;
+    HandIn hands[2];
+    std::vector<float> teleportAmounts;
+    int hits = 0;
         for (size_t i = 0; same && i < 6; ++i) {
             same &= r.sentences[i] == expect[i];
             letters += letterCount(expect[i]);
@@ -153,9 +162,10 @@ int runStoryTest() {
         r.sentences.clear();
         r.runUntil(Story::CLOSING, 5.0f);
         check(r.teleports == 2 && glm::distance(r.lastTeleport, glm::vec3(meet.x, L.tunnelEnd.y, meet.z)) < 0.01f && !r.story.inArena(), "he takes the player back to where they met");
-        r.runUntil(Story::DONE, 20.0f);
+        r.runUntil(Story::WAIT2, 20.0f);
         check(r.sentences.size() == 1 && r.sentences[0] == "Good job, advance to the next room and I'll teach you a bit more.", "the closing line");
-        check(r.story.phase() == Story::DONE, "the story ends");
+        check(r.story.phase() == Story::WAIT2, "part one ends and waits for the next room");
+        check(r.teleportAmounts.size() == 2 && r.teleportAmounts[0] == 1.0f && r.teleportAmounts[1] == 0.0f, "the stone room is entered standing, the cave at crawling height");
     }
 
     std::printf("E. Getting hit\n");
@@ -175,11 +185,145 @@ int runStoryTest() {
         for (size_t i = r.blipIds.size() - 30; i < r.blipIds.size(); ++i) evil &= r.blipIds[i] >= 5 || r.blipIds[i] <= 3;
         check(evil, "(voice ids are valid)");
         r.sentences.clear();
-        r.runUntil(Story::DONE, 30.0f);
+        r.runUntil(Story::WAIT2, 30.0f);
         check(r.teleports == 2 && glm::distance(r.lastTeleport, glm::vec3(meet.x, L.tunnelEnd.y, meet.z)) < 0.01f, "he takes the player back to where they met, same as when dodged");
         check(r.sentences.size() == 1 && r.sentences[0].rfind("Good job, advance", 0) == 0, "and still says \"Good job, advance to the next room...\"");
     }
 
+
+    std::printf("G. The way to the second room, \"Ready?\", and the dummy\n");
+    {
+        Run r;
+        r.story.init(L);
+        r.head = L.tunnelEnd + glm::vec3(1.0f, 1.2f, 0);
+        r.runUntil(Story::WAIT2, 200.0f, true);
+        check(r.story.phase() == Story::WAIT2, "ready for part two (after dodging part one)");
+        r.head = L.tunnel2Start + glm::vec3(1.5f, 1.2f, 0);
+        r.step(1.0f / 60.0f);
+        check(!r.story.snappyVisible(), "Snappy has gone back down once you are in the short tunnel");
+        r.head = L.tunnel2End + glm::vec3(1.0f, 1.2f, 0.0f);
+        const glm::vec3 meet2 = r.head;
+        r.step(1.0f / 60.0f);
+        check(r.story.phase() == Story::RISE2 && r.story.snappyVisible() && glm::distance(r.story.snappyPos(), L.snappy2Spot) < 0.01f, "Snappy rises in the second room");
+        r.sentences.clear();
+        r.runUntil(Story::BLINK_OUT_BATTLE, 20.0f);
+        check(r.sentences.size() == 1 && r.sentences[0] == "Ready?", "he asks \"Ready?\"");
+        r.runUntil(Story::B_MENU, 20.0f);
+        check(r.story.inArena() && r.story.battleOn() && !r.story.snappyVisible(), "the battle starts in the stone room against the dummy");
+        check(r.teleportAmounts.size() == 3 && r.teleportAmounts[2] == 1.0f, "you stand at your real height there");
+        check(r.story.dummyHp() == Story::kDummyHp, "the dummy starts at full health");
+        // wrist buttons
+        r.hands[0].active = r.hands[1].active = true;
+        r.hands[0].pos = r.head + glm::vec3(-0.25f, -0.35f, -0.3f);
+        r.hands[1].pos = r.head + glm::vec3(0.30f, -0.35f, -0.3f);
+        r.step(1.0f / 60.0f);
+        const StoryButton* act = nullptr;
+        const StoryButton* fight = nullptr;
+        for (const StoryButton& b : r.story.buttons()) {
+            if (b.id == Story::BTN_ACT) act = &b;
+            if (b.id == Story::BTN_FIGHT) fight = &b;
+        }
+        check(act && fight && act->enabled && fight->enabled, "ACT and FIGHT buttons are on the wrists");
+        check(act && glm::distance(act->center, r.hands[0].pos) < 0.2f && fight && glm::distance(fight->center, r.hands[1].pos) < 0.2f, "...at the left and right wrist");
+        // point the right hand's laser at the ACT button on the left wrist and click
+        const glm::vec3 target = act->center;
+        r.hands[1].pos = target + glm::vec3(0.45f, 0.15f, 0.2f);
+        r.hands[1].rot = glm::quatLookAt(glm::normalize(target - r.hands[1].pos), glm::vec3(0, 1, 0));
+        r.step(1.0f / 60.0f);
+        bool hot = false;
+        for (const StoryButton& b : r.story.buttons()) hot |= b.id == Story::BTN_ACT && b.hot;
+        check(hot, "the laser highlights the button it points at");
+        check(r.story.phase() == Story::B_MENU, "pointing alone does not click");
+        r.hands[1].trigger = 1.0f;
+        r.step(1.0f / 60.0f);
+        check(r.story.phase() == Story::B_ACT_MENU, "a trigger click on ACT opens the ACT list");
+        r.hands[1].trigger = 0.0f;
+        r.step(1.0f / 60.0f);
+        std::string labels;        for (const StoryButton& b : r.story.buttons()) labels += b.label + ",";
+        check(labels.find("TALK") != std::string::npos && labels.find("COMPLIMENT") != std::string::npos && labels.find("SPARE") == std::string::npos, "TALK and COMPLIMENT are offered, SPARE is not yet", 0, 0);
+        r.hands[1].trigger = 0.0f;
+        // act three different ways: then the dummy can be spared
+        r.sentences.clear();
+        r.story.activate(Story::ACT_TALK);
+        r.runUntil(Story::B_MENU, 30.0f);
+        check(!r.story.spareReady(), "one act is not enough");
+        r.story.activate(Story::BTN_ACT);
+        r.story.activate(Story::ACT_TALK);
+        r.runUntil(Story::B_MENU, 30.0f);
+        bool already = false;
+        for (const std::string& t : r.sentences) already |= t.find("already") != std::string::npos;
+        check(already && !r.story.spareReady(), "repeating an act does not count");
+        r.story.activate(Story::BTN_ACT);
+        r.story.activate(Story::ACT_COMPLIMENT);
+        r.runUntil(Story::B_MENU, 30.0f);
+        r.story.activate(Story::BTN_ACT);
+        r.story.activate(Story::ACT_DANCE);
+        r.runUntil(Story::B_MENU, 30.0f);
+        check(r.story.spareReady(), "three different acts make the dummy sparable");
+        r.story.activate(Story::BTN_ACT);
+        r.step(1.0f / 60.0f);
+        bool hasSpare = false;
+        for (const StoryButton& b : r.story.buttons()) hasSpare |= b.id == Story::ACT_SPARE;
+        check(hasSpare, "SPARE now appears in the ACT list");
+        bool dummyVoice = false;
+        for (int id : r.blipIds) dummyVoice |= id == 1;
+        check(dummyVoice, "the dummy talks back with its own blips");
+        r.sentences.clear();
+        r.story.activate(Story::ACT_SPARE);
+        r.runUntil(Story::BLINK_OUT_ROOM2, 40.0f);
+        check(r.story.spared(), "sparing ends the battle");
+        r.sentences.clear();
+        r.runUntil(Story::END_TALK, 5.0f);
+        check(r.teleports == 4 && glm::distance(r.lastTeleport, glm::vec3(meet2.x, L.tunnel2End.y, meet2.z)) < 0.01f && !r.story.inArena(), "he takes the player back to the second room");
+        check(r.teleportAmounts.back() == 0.0f, "...at the caves' crawling height");
+        r.runUntil(Story::SINK, 20.0f);
+        check(r.sentences.size() == 1 && r.sentences[0] == "You're ready!", "Snappy says \"You're ready!\"");
+        float lowest = 1;
+        r.runUntil(Story::DONE, 10.0f);
+        lowest = r.story.riseAmount();
+        check(r.story.phase() == Story::DONE && !r.story.snappyVisible() && lowest < 0.05f, "...and goes back down into the ground");
+    }
+    std::printf("H. FIGHT: the timing bar\n");
+    {
+        Run r;
+        r.story.init(L);
+        r.head = L.tunnelEnd + glm::vec3(1.0f, 1.2f, 0);
+        r.runUntil(Story::WAIT2, 200.0f, true);
+        r.head = L.tunnel2End + glm::vec3(1.0f, 1.2f, 0.0f);
+        r.runUntil(Story::B_MENU, 60.0f);
+        r.story.activate(Story::BTN_FIGHT);
+        check(r.story.phase() == Story::B_SKILL, "FIGHT starts the timing bar");
+        // press when the cursor crosses the middle
+        for (int i = 0; i < 600 && r.story.phase() == Story::B_SKILL; ++i) {
+            bool press = std::fabs(r.story.skillCursor()) < 0.02f && r.story.phase() == Story::B_SKILL && i > 30;
+            r.step(1.0f / 60.0f, press);
+        }
+        check(r.story.lastDamage() >= 9 && r.story.dummyHp() <= 11, "stopping near the middle does a lot of damage", r.story.lastDamage(), r.story.dummyHp());
+        check(r.hits == 1, "a hit sound is requested");
+        r.runUntil(Story::B_MENU, 30.0f);
+        r.story.activate(Story::BTN_FIGHT);
+        for (int i = 0; i < 600 && r.story.phase() == Story::B_SKILL; ++i) {
+            bool press = std::fabs(r.story.skillCursor()) > 0.93f && i > 30;
+            r.step(1.0f / 60.0f, press);
+        }
+        check(r.story.lastDamage() == 0, "stopping at the edge misses", r.story.lastDamage());
+        // two good hits defeat it
+        int safety = 0;
+        while (r.story.dummyHp() > 0 && safety++ < 10) {
+            r.runUntil(Story::B_MENU, 30.0f);
+            if (r.story.phase() != Story::B_MENU) break;
+            r.story.activate(Story::BTN_FIGHT);
+            for (int i = 0; i < 600 && r.story.phase() == Story::B_SKILL; ++i) r.step(1.0f / 60.0f, std::fabs(r.story.skillCursor()) < 0.02f && i > 30);
+        }
+        check(r.story.dummyHp() == 0, "enough good hits defeat the dummy");
+        r.sentences.clear();
+        r.runUntil(Story::BLINK_OUT_ROOM2, 40.0f);
+        bool won = false;
+        for (const std::string& t : r.sentences) won |= t.find("YOU WON") != std::string::npos;
+        check(won, "\"YOU WON!\" is shown");
+        r.runUntil(Story::DONE, 30.0f);
+        check(r.story.phase() == Story::DONE, "and Snappy sends you on your way");
+    }
     std::printf("F. Dialogue geometry\n");
     {
         Run r;
@@ -189,12 +333,12 @@ int runStoryTest() {
         for (int i = 0; i < 90; ++i) r.step(1.0f / 60.0f);
         DecorMesh m;
         buildStoryDecor(r.story, r.head, 0.0f, m);
-        check(r.story.boxVisible() && !m.vertices.empty() && m.vertices.size() < 12000, "the box builds and fits the dynamic mesh", (double)m.vertices.size());
+        check(r.story.boxVisible() && !m.vertices.empty() && m.vertices.size() < 24000, "the box builds and fits the dynamic mesh", (double)m.vertices.size());
         bool idxOk = true;
         for (uint32_t i : m.solid) idxOk &= i < m.vertices.size();
         for (uint32_t i : m.glow) idxOk &= i < m.vertices.size();
         check(idxOk, "indices are valid");
-        check(m.vertices.size() < 12000 && m.solid.size() + m.glow.size() < 36000, "within the dynamic caps");
+        check(m.vertices.size() < 24000 && m.solid.size() + m.glow.size() < 72000, "within the dynamic caps");
         // the biggest box: a full 4-line sentence, fully typed, plus pellets
         Run big;
         big.story.init(L);
@@ -204,7 +348,7 @@ int runStoryTest() {
         for (int i = 0; i < 60 * 6; ++i) big.step(1.0f / 60.0f);
         DecorMesh bm;
         buildStoryDecor(big.story, big.head, 0.0f, bm);
-        check(bm.vertices.size() < 12000 && bm.solid.size() + bm.glow.size() < 36000, "the longest sentence fits too", (double)bm.vertices.size(), (double)(bm.solid.size() + bm.glow.size()));
+        check(bm.vertices.size() < 24000 && bm.solid.size() + bm.glow.size() < 72000, "the longest sentence fits too", (double)bm.vertices.size(), (double)(bm.solid.size() + bm.glow.size()));
     }
     std::printf("%s (%d failures)\n", g_fail ? "STORY TEST FAILED" : "story test passed", g_fail);
     return g_fail ? 1 : 0;
@@ -266,3 +410,4 @@ int runAudioTest() {
     std::printf("%s (%d failures)\n", g_fail ? "AUDIO TEST FAILED" : "audio test passed", g_fail);
     return g_fail ? 1 : 0;
 }
+

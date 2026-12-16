@@ -27,8 +27,9 @@ void buildScene(SceneFrame& out, const XrFrame& frame, bool handMarkers, bool ma
         out.clear = glm::vec4(0.01f, 0.01f, 0.015f, 1.0f);
         out.lights[0] = {{L.shaftCenter.x, L.shaftCenter.y, L.shaftCenter.z, -L.poolRadius}, {1.0f, 0.88f, 0.55f, 0.9f}};  // sunlight pool under the chimney
         out.lights[1] = {{L.courtCenter.x, L.courtCenter.y + 5.0f * kMapScale, L.courtCenter.z, 26.0f * kMapScale}, {0.6f, 0.95f, 0.65f, 1.0f}};  // a soft green glow in the court cavern
+        out.lights[4] = {{L.room2Center.x, L.room2Center.y + 4.0f * kMapScale, L.room2Center.z, 20.0f * kMapScale}, {0.55f, 0.75f, 1.0f, 1.0f}};  // the second room: a cooler glow
         out.lights[5] = {{L.arenaCenter.x, L.arenaCenter.y + L.arenaHalf.y * 1.6f, L.arenaCenter.z, 1.9f * L.arenaHalf.x}, {1.0f, 0.95f, 0.85f, 1.2f}};  // the stone training room
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < 2; ++i) {
             glm::vec3 p = tunnelPoint(0.2f + 0.3f * i) + glm::vec3(0, 3.0f * kMapScale, 0);
             out.lights[2 + i] = {{p.x, p.y, p.z, 13.0f * kMapScale}, {1.0f, 0.65f, 0.25f, 0.8f}};  // lanterns along the tunnel
         }

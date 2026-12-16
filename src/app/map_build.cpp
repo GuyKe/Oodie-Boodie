@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <array>
+#include <functional>
 #include <map>
 
 namespace {
@@ -9,6 +11,7 @@ constexpr float kPi = 3.14159265f;
 constexpr float kCutX = 40.3f;          // everything east of this in the cave arm is removed
 constexpr float kTunnelX0 = 39.8f, kTunnelZ0 = -12.7f, kFloor0 = 0.65f, kFloor1 = 1.55f;
 constexpr float kTunnelLen = 46.0f, kTunnelWidth = 3.2f, kTunnelHeight = 4.4f;
+constexpr float kCourtR = 15.0f, kTunnel2Len = 9.0f, kRoom2R = 9.5f;
 
 float smooth(float a, float b, float x) {
     float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f);
@@ -23,6 +26,11 @@ MapLayout makeLayout() {
     l.tunnelEnd = {kTunnelX0 + kTunnelLen, kFloor1, kTunnelZ0};
     l.courtCenter = {l.tunnelEnd.x + 14.2f, kFloor1, kTunnelZ0};
     l.snappySpot = {l.tunnelEnd.x + 9.0f, kFloor1, kTunnelZ0};
+    l.tunnel2Start = {l.courtCenter.x + kCourtR - 0.6f, kFloor1, kTunnelZ0};
+    l.tunnel2End = {l.tunnel2Start.x + kTunnel2Len, kFloor1, kTunnelZ0};
+    l.room2Center = {l.tunnel2End.x + kRoom2R - 0.2f, kFloor1, kTunnelZ0};
+    l.room2Radius = kRoom2R;
+    l.snappy2Spot = {l.room2Center.x + 3.0f, kFloor1, kTunnelZ0};
     l.arenaCenter = {200.0f, 0.0f, 0.0f};
     l.arenaHalf = {12.0f, 4.5f, 9.0f};
     return l;
@@ -186,6 +194,109 @@ void gridIndices(MeshOut& mo, int cols, int rows) {
             mo.idx.insert(mo.idx.end(), {a, b, d, b, e, d});
         }
 }
+
+// Where a tunnel enters a dome wall: an ellipse in the wall (z across, y up) that the dome must leave open.
+struct Mouth {
+    float angle, z, floorY, halfWidth, height;
+};
+bool inMouth(const Mouth& m, const glm::vec3& p, float ang) {
+    if (std::fabs(std::remainder(ang - m.angle, 2 * kPi)) > kPi * 0.5f) return false;
+    float w = (p.z - m.z) / m.halfWidth, h = (p.y - m.floorY - 0.4505f * m.height) / (0.5495f * m.height);
+    return w * w + h * h <= 1.0f;
+}
+
+// A tunnel along `centre(s)`, s0..s1. If `seal` (the ragged boundary of a cut in the cave rock) is given, the first ring is
+// exactly that loop and the shape eases into the round tunnel, so no gap is left between rock and tunnel.
+void addTube(GltfStaticModel& model, const std::function<glm::vec3(float)>& centre, float s0, float s1, int rows, float startFlare, float endFlare,
+             float flareLen, const std::vector<glm::vec3>* seal, const char* material) {
+    const int N = seal ? (int)seal->size() : 28;
+    std::vector<float> theta(N);
+    if (seal) {
+        glm::vec3 lo(1e9f), hi(-1e9f);
+        for (const glm::vec3& p : *seal) { lo = glm::min(lo, p); hi = glm::max(hi, p); }
+        const float zc = 0.5f * (lo.z + hi.z), yc = 0.5f * (lo.y + hi.y), a = 0.5f * (hi.z - lo.z), b = 0.5f * (hi.y - lo.y);
+        for (int j = 0; j < N; ++j) theta[j] = std::atan2(((*seal)[j].y - yc) / b, -((*seal)[j].z - zc) / a);
+    } else {
+        for (int j = 0; j < N; ++j) theta[j] = 2 * kPi * j / N;
+    }
+    MeshOut mo;
+    std::vector<glm::vec3> centers;
+    for (int r = 0; r < rows; ++r) {
+        const float s = s0 + (s1 - s0) * r / (rows - 1);
+        const glm::vec3 c = centre(s), t = glm::normalize(centre(s + 0.3f) - centre(std::max(s - 0.3f, s0)));
+        const glm::vec3 side = glm::normalize(glm::vec3(t.z, 0, -t.x));
+        const float flare = 1.0f + startFlare * (1.0f - smooth(s0, s0 + flareLen, s)) + endFlare * smooth(s1 - flareLen, s1, s);
+        const float morph = seal ? smooth(s0, s0 + 7.0f, s) : 1.0f;
+        centers.push_back(c + glm::vec3(0, kTunnelHeight * 0.4f, 0));
+        for (int j = 0; j <= N; ++j) {
+            const float th = theta[j % N];
+            const float u = std::cos(th), v = std::max(std::sin(th), -0.82f);
+            const float noise = 0.07f * (0.5f * std::sin(0.9f * s + 2 * th) + 0.5f * std::sin(0.37f * s - 3 * th + 1.3f));
+            const float k = flare * (1.0f + noise);
+            glm::vec3 p = c + side * (kTunnelWidth * u * k) +
+                          glm::vec3(0, (v + 0.82f) / 1.82f * kTunnelHeight * (flare > 1.0f ? 1.0f + (flare - 1.0f) * 0.5f : 1.0f) * (1.0f + noise), 0);
+            if (seal) p = glm::mix((*seal)[j % N], p, morph);
+            StaticVertex sv;
+            sv.pos = p;
+            sv.normal = {0, 1, 0};
+            sv.uv = {s / 6.0f, 3.0f * j / N};
+            mo.v.push_back(sv);
+        }
+    }
+    gridNormals(mo, N + 1, rows, centers);
+    gridIndices(mo, N + 1, rows);
+    addPrimitive(model, mo, material, true);
+}
+
+void addDisc(GltfStaticModel& model, const glm::vec3& C, float R, const char* material) {
+    MeshOut fl;
+    const int rings = 6, segs = 48;
+    fl.v.push_back({C, {0, 1, 0}, {C.x / 4, C.z / 4}});
+    for (int r = 1; r <= rings; ++r)
+        for (int j = 0; j < segs; ++j) {
+            float a = 2 * kPi * j / segs, rr = R * r / rings;
+            glm::vec3 p = C + glm::vec3(std::cos(a) * rr, 0, std::sin(a) * rr);
+            fl.v.push_back({p, {0, 1, 0}, {p.x / 4, p.z / 4}});
+        }
+    for (int j = 0; j < segs; ++j) fl.idx.insert(fl.idx.end(), {0, 1 + (uint32_t)((j + 1) % segs), 1 + (uint32_t)j});
+    for (int r = 1; r < rings; ++r)
+        for (int j = 0; j < segs; ++j) {
+            uint32_t a = 1 + (r - 1) * segs + j, b = 1 + (r - 1) * segs + (j + 1) % segs, c = a + segs, d = b + segs;
+            fl.idx.insert(fl.idx.end(), {a, b, c, b, d, c});
+        }
+    addPrimitive(model, fl, material, true);
+}
+
+// An enclosed cavern: a lumpy dome over a round floor, open only where tunnels come in.
+void addDome(GltfStaticModel& model, const glm::vec3& C, float R, float H, const std::vector<Mouth>& mouths, const char* material) {
+    MeshOut rim;
+    const int segs = 144, levels = 36;
+    std::vector<glm::vec3> inside;
+    for (int r = 0; r <= levels; ++r) {
+        float phi = 0.5f * kPi * r / levels;
+        for (int j = 0; j <= segs; ++j) {
+            float a = 2 * kPi * (j % segs) / segs;
+            float n = 0.5f * std::sin(a * 7 + 1.0f + phi * 3) + 0.5f * std::sin(a * 13 + 2.0f - phi * 5);
+            float rad = (R + 0.3f) * std::pow(std::max(std::cos(phi), 0.0f), 0.85f) * (1.0f + 0.07f * n * std::sin(phi * 2.0f));
+            glm::vec3 p = C + glm::vec3(std::cos(a) * rad, -0.6f + (H + 0.6f) * std::sin(phi) + 0.5f * n * std::sin(phi * 2.0f), std::sin(a) * rad);
+            rim.v.push_back({p, {0, 1, 0}, {a * R / 6.0f, phi * 3.0f}});
+        }
+        inside.push_back(C + glm::vec3(0, 3, 0));
+    }
+    const int cols = segs + 1;
+    gridNormals(rim, cols, levels + 1, inside);
+    for (int r = 0; r < levels; ++r)
+        for (int j = 0; j < segs; ++j) {
+            uint32_t q0 = r * cols + j, q1 = q0 + 1, q2 = q0 + cols, q3 = q2 + 1;
+            glm::vec3 c = 0.25f * (rim.v[q0].pos + rim.v[q1].pos + rim.v[q2].pos + rim.v[q3].pos);
+            float ang = std::atan2(c.z - C.z, c.x - C.x);
+            bool open = false;
+            for (const Mouth& m : mouths) open |= inMouth(m, c, ang);
+            if (open) continue;
+            rim.idx.insert(rim.idx.end(), {q0, q1, q2, q1, q3, q2});
+        }
+    addPrimitive(model, rim, material, true);
+}
 }  // namespace
 
 glm::vec3 tunnelCentre(float ss) {
@@ -213,6 +324,11 @@ const MapLayout& mapLayout() {
         a.courtCenter *= k;
         a.courtRadius *= k;
         a.snappySpot *= k;
+        a.tunnel2Start *= k;
+        a.tunnel2End *= k;
+        a.room2Center *= k;
+        a.room2Radius *= k;
+        a.snappy2Spot *= k;
         a.arenaCenter *= k;
         a.arenaHalf *= k;
         return a;
@@ -267,89 +383,54 @@ void finishMap(GltfStaticModel& model) {
     }
     addNoiseMaterial(model, "CourtGrass", {0.20f, 0.42f, 0.12f}, 0.5f, 11);
 
-    // --- the tunnel
+    // --- the first tunnel, sealed onto the ragged cut in the cave rock
+    const Mouth westMouth{kPi, kTunnelZ0, kFloor1, 3.6f, 4.55f}, eastMouth{0.0f, kTunnelZ0, kFloor1, 3.6f, 4.55f};
     {
-        const int N = 28, rows = 140;
-        MeshOut mo;
-        std::vector<glm::vec3> centers;
-        for (int r = 0; r < rows; ++r) {
-            float s = kTunnelLen * r / (rows - 1);
-            auto centre = tunnelCentre;
-            glm::vec3 c = centre(s), t = glm::normalize(centre(s + 0.3f) - centre(std::max(s - 0.3f, 0.0f)));
-            glm::vec3 side = glm::normalize(glm::vec3(t.z, 0, -t.x));
-            float flare = 1.0f + 0.4f * (1.0f - smooth(0, 7, s)) + 0.25f * smooth(kTunnelLen - 8, kTunnelLen, s);
-            centers.push_back(c + glm::vec3(0, kTunnelHeight * 0.4f, 0));
-            for (int j = 0; j <= N; ++j) {
-                float th = 2 * kPi * (j % N) / N;
-                float u = std::cos(th), v = std::max(std::sin(th), -0.82f);
-                float noise = 0.07f * (0.5f * std::sin(0.9f * s + 2 * th) + 0.5f * std::sin(0.37f * s - 3 * th + 1.3f));
-                float k = flare * (1.0f + noise);
-                StaticVertex sv;
-                glm::vec3 p = c + side * (kTunnelWidth * u * k) + glm::vec3(0, (v + 0.82f) / 1.82f * kTunnelHeight * (flare > 1.0f ? 1.0f + (flare - 1.0f) * 0.5f : 1.0f) * (1.0f + noise), 0);
-                sv.pos = p;
-                sv.normal = {0, 1, 0};
-                sv.uv = {s / 6.0f, 3.0f * j / N};
-                mo.v.push_back(sv);
-            }
+        // boundary loop of the cut: edges used by exactly one kept triangle, near the cut
+        using Key = std::array<int, 3>;
+        auto key = [](const glm::vec3& p) { return Key{(int)std::lround(p.x * 1000), (int)std::lround(p.y * 1000), (int)std::lround(p.z * 1000)}; };
+        std::map<std::pair<Key, Key>, int> edges;
+        std::map<Key, glm::vec3> where;
+        for (size_t pi = 0; pi < originalPrims; ++pi) {
+            const GltfPrimitive& p = model.primitives[pi];
+            if (!p.collide) continue;
+            for (uint32_t i = p.firstIndex; i < p.firstIndex + p.indexCount; i += 3)
+                for (int e = 0; e < 3; ++e) {
+                    const glm::vec3& A = model.vertices[model.indices[i + e]].pos;
+                    const glm::vec3& B = model.vertices[model.indices[i + (e + 1) % 3]].pos;
+                    Key ka = key(A), kb = key(B);
+                    where[ka] = A;
+                    where[kb] = B;
+                    ++edges[ka < kb ? std::make_pair(ka, kb) : std::make_pair(kb, ka)];
+                }
         }
-        gridNormals(mo, N + 1, rows, centers);
-        gridIndices(mo, N + 1, rows);
-        addPrimitive(model, mo, "DarkRock", true);
+        std::map<Key, glm::vec3> loop;
+        for (const auto& e : edges)
+            if (e.second == 1 && where[e.first.first].x > 36.0f && where[e.first.second].x > 36.0f) {
+                loop[e.first.first] = where[e.first.first];
+                loop[e.first.second] = where[e.first.second];
+            }
+        std::vector<glm::vec3> seal;
+        for (const auto& kv : loop) seal.push_back(kv.second);
+        if (seal.size() >= 8) {
+            glm::vec3 lo(1e9f), hi(-1e9f);
+            for (const glm::vec3& q : seal) { lo = glm::min(lo, q); hi = glm::max(hi, q); }
+            const float zc = 0.5f * (lo.z + hi.z), yc = 0.5f * (lo.y + hi.y), a = 0.5f * (hi.z - lo.z), b = 0.5f * (hi.y - lo.y);
+            std::sort(seal.begin(), seal.end(), [&](const glm::vec3& p, const glm::vec3& q) {
+                return std::atan2((p.y - yc) / b, -(p.z - zc) / a) < std::atan2((q.y - yc) / b, -(q.z - zc) / a);
+            });
+        }
+        const float sStart = seal.size() >= 8 ? seal[0].x - kTunnelX0 : 0.0f;
+        addTube(model, tunnelCentre, seal.size() >= 8 ? std::max(sStart, 0.05f) : 0.0f, kTunnelLen, 140, seal.size() >= 8 ? 0.0f : 0.4f, 0.25f, 8.0f,
+                seal.size() >= 8 ? &seal : nullptr, "DarkRock");
     }
 
-    // --- the court: grass floor and a rock rim with a gap where the tunnel comes in
+    // --- the court: grass floor and an enclosed cavern with a roof, open at both tunnel mouths
+    addDisc(model, L.courtCenter + glm::vec3(0, 0.04f, 0), L.courtRadius + 0.6f, "CourtGrass");
+    addDome(model, L.courtCenter, L.courtRadius, 18.0f, {westMouth, eastMouth}, "DarkRock");
     {
         const glm::vec3 C = L.courtCenter;
         const float R = L.courtRadius;
-        {
-            MeshOut fl;
-            const int rings = 6, segs = 48;
-            fl.v.push_back({C, {0, 1, 0}, {C.x / 4, C.z / 4}});
-            for (int r = 1; r <= rings; ++r)
-                for (int j = 0; j < segs; ++j) {
-                    float a = 2 * kPi * j / segs, rr = (R + 0.6f) * r / rings;
-                    glm::vec3 p = C + glm::vec3(std::cos(a) * rr, 0, std::sin(a) * rr);
-                    fl.v.push_back({p, {0, 1, 0}, {p.x / 4, p.z / 4}});
-                }
-            for (int j = 0; j < segs; ++j) {
-                uint32_t a = 1 + j, b = 1 + (j + 1) % segs;
-                fl.idx.insert(fl.idx.end(), {0, b, a});
-            }
-            for (int r = 1; r < rings; ++r)
-                for (int j = 0; j < segs; ++j) {
-                    uint32_t a = 1 + (r - 1) * segs + j, b = 1 + (r - 1) * segs + (j + 1) % segs, c = a + segs, d = b + segs;
-                    fl.idx.insert(fl.idx.end(), {a, b, c, b, d, c});
-                }
-            addPrimitive(model, fl, "CourtGrass", true);
-        }
-        {   // an enclosed cavern: a lumpy dome over the court, open only where the tunnel comes in
-            MeshOut rim;
-            const int segs = 96, levels = 18;
-            const float H = 18.0f;  // roof height above the court floor
-            const float gap = std::asin((kTunnelWidth * 1.45f + 0.4f) / R);
-            std::vector<glm::vec3> inside;
-            for (int r = 0; r <= levels; ++r) {
-                float phi = 0.5f * kPi * r / levels;
-                for (int j = 0; j <= segs; ++j) {
-                    float a = 2 * kPi * (j % segs) / segs;
-                    float n = 0.5f * std::sin(a * 7 + 1.0f + phi * 3) + 0.5f * std::sin(a * 13 + 2.0f - phi * 5);
-                    float rad = (R + 0.3f) * std::pow(std::max(std::cos(phi), 0.0f), 0.85f) * (1.0f + 0.07f * n * std::sin(phi * 2.0f));
-                    glm::vec3 p = C + glm::vec3(std::cos(a) * rad, -0.6f + (H + 0.6f) * std::sin(phi) + 0.5f * n * std::sin(phi * 2.0f), std::sin(a) * rad);
-                    rim.v.push_back({p, {0, 1, 0}, {a * R / 6.0f, phi * 3.0f}});
-                }
-                inside.push_back(C + glm::vec3(0, 3, 0));
-            }
-            const int cols = segs + 1;
-            gridNormals(rim, cols, levels + 1, inside);
-            for (int r = 0; r < levels; ++r)
-                for (int j = 0; j < segs; ++j) {
-                    float a = 2 * kPi * (j + 0.5f) / segs;
-                    if (r < 4 && std::fabs(a - kPi) < gap) continue;  // the tunnel mouth
-                    uint32_t q0 = r * cols + j, q1 = q0 + 1, q2 = q0 + cols, q3 = q2 + 1;
-                    rim.idx.insert(rim.idx.end(), {q0, q1, q2, q1, q3, q2});
-                }
-            addPrimitive(model, rim, "DarkRock", true);
-        }
         // copy of the grass patch (draw only), centred on the court
         const glm::vec2 patch(4.0f, 2.9f);
         const glm::vec3 shift(C.x - patch.x, C.y + 0.2f, C.z - patch.y);
@@ -375,6 +456,14 @@ void finishMap(GltfStaticModel& model) {
             }
             addPrimitive(model, mo, src.materialName.c_str(), false);
         }
+    }
+
+    // --- a very short second tunnel from the court to a plain room (no flowers)
+    {
+        const glm::vec3 t0 = L.tunnel2Start;
+        addTube(model, [t0](float s) { return t0 + glm::vec3(s, 0, 0); }, 0.0f, kTunnel2Len, 40, 0.25f, 0.25f, 3.0f, nullptr, "DarkRock");
+        addDisc(model, L.room2Center + glm::vec3(0, 0.04f, 0), L.room2Radius + 0.6f, "CourtGrass");
+        addDome(model, L.room2Center, L.room2Radius, 13.0f, {Mouth{kPi, kTunnelZ0, kFloor1, 3.6f, 4.55f}}, "DarkRock");
     }
 
     // --- the training room: a closed stone box far away from the cave

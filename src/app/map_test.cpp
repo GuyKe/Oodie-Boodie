@@ -198,10 +198,24 @@ int runMapTest() {
         check(world.sphereCast(L.arenaCenter + glm::vec3(0, 1.0f, 0), 0.1f, {0, -1, 0}, 3.0f, h) && std::abs(h.point.y - L.arenaCenter.y) < 0.05f, "the stone room has a floor");
         check(world.sphereCast(L.arenaCenter + glm::vec3(0, 1.0f, 0), 0.1f, {0, 1, 0}, 10.0f, h) && std::abs(h.point.y - (L.arenaCenter.y + 2 * L.arenaHalf.y)) < 0.05f, "...and a ceiling");
         check(world.sphereCast(L.arenaCenter + glm::vec3(0, 1.0f, 0), 0.1f, {1, 0, 0}, 20.0f, h) && std::abs(h.point.x - (L.arenaCenter.x + L.arenaHalf.x)) < 0.05f, "...and walls");
+        {   // the short second tunnel and its plain room
+            check(world.sphereCast(L.room2Center + glm::vec3(0, 1.0f, 0), 0.1f, {0, -1, 0}, 3.0f, h) && std::abs(h.point.y - L.room2Center.y) < 0.1f, "the second room has a floor");
+            check(world.sphereCast(L.room2Center + glm::vec3(0, 1.0f, 0), 0.1f, {0, 1, 0}, 30.0f, h) && h.point.y - L.room2Center.y > 4.0f, "...and a roof", h.point.y - L.room2Center.y);
+            glm::vec3 a = L.snappySpot + glm::vec3(0, 0.7f, 0), bpt = L.room2Center + glm::vec3(0, 0.7f, 0);
+            check(!world.sphereCast(a, 0.25f, glm::normalize(bpt - a), glm::length(bpt - a), h), "a ball rolls from the first court through the short tunnel into the second room unblocked");
+            bool flowers = false;
+            for (auto& p : model.primitives)
+                if (!p.collide && !p.object)
+                    for (uint32_t i = p.firstIndex; i < p.firstIndex + p.indexCount; ++i) {
+                        glm::vec3 q = model.vertices[model.indices[i]].pos;
+                        flowers |= glm::distance(glm::vec2(q.x, q.z), glm::vec2(L.room2Center.x, L.room2Center.z)) < L.room2Radius;
+                    }
+            check(!flowers, "no flowers or grass blades in the second room");
+        }
         int walled = 0, total = 0;
         for (int k = 0; k < 24; ++k) {
             float a = 6.2831853f * k / 24;
-            if (std::abs(std::cos(a) + 1.0f) < 0.1f) continue;  // the gap where the tunnel enters
+            if (std::abs(std::cos(a) + 1.0f) < 0.1f || std::abs(std::cos(a) - 1.0f) < 0.1f) continue;  // the gaps where the tunnels enter
             ++total;
             walled += world.sphereCast(L.courtCenter + glm::vec3(0, 2.0f, 0), 0.2f, {std::cos(a), 0, std::sin(a)}, 40.0f, h) && h.distance < L.courtRadius + 1.0f;
         }

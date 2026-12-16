@@ -13,6 +13,7 @@ struct HandState {
     glm::vec3 pos{0};     // grip pose, stage space (metres, y up, floor = 0)
     glm::quat rot{1, 0, 0, 0};
     float trigger = 0, squeeze = 0;
+    float primary = 0;    // A (right) / X (left)
 };
 
 struct EyeView {
@@ -77,7 +78,7 @@ private:
     std::vector<VkImage> images_;
 
     XrActionSet actionSet_ = XR_NULL_HANDLE;
-    XrAction poseAction_ = XR_NULL_HANDLE, triggerAction_ = XR_NULL_HANDLE, squeezeAction_ = XR_NULL_HANDLE,
+    XrAction poseAction_ = XR_NULL_HANDLE, triggerAction_ = XR_NULL_HANDLE, squeezeAction_ = XR_NULL_HANDLE, primaryAction_ = XR_NULL_HANDLE,
              hapticAction_ = XR_NULL_HANDLE;
     XrPath handPaths_[2]{};
     XrSpace handSpaces_[2]{};

@@ -119,24 +119,37 @@ void App::tick() {
 
         // ---- Snappy's story (only in the map): events from it drive sound, music, haptics and teleports ----
         if (mapOn_) {
-            float press = std::max(frame.hands[0].active ? frame.hands[0].trigger : 0.0f, frame.hands[1].active ? frame.hands[1].trigger : 0.0f);
-            bool pressed = press > 0.8f && !prevPress_;
-            prevPress_ = press > 0.8f;
+            // A (right) or X (left) skips dialogue; the triggers click the laser pointers in the battle
+            const float a = std::max(frame.hands[0].active ? frame.hands[0].primary : 0.0f, frame.hands[1].active ? frame.hands[1].primary : 0.0f);
+            bool pressed = a > 0.8f && !prevPress_;
+            prevPress_ = a > 0.8f;
             glm::vec3 fwd = -glm::vec3(glm::inverse(frame.eyes[0].view)[2]);
+            HandIn hi[2];
+            for (int h = 0; h < 2; ++h) {
+                hi[h].active = frame.hands[h].active;
+                hi[h].pos = loco_.handWorld(h);
+                hi[h].rot = frame.hands[h].rot;
+                hi[h].trigger = frame.hands[h].trigger;
+            }
+            story_.setHands(hi);
             story_.update(dt, loco_.headWorld(), fwd, pressed);
             for (const StoryEvent& ev : story_.takeEvents()) {
                 switch (ev.type) {
                 case StoryEvent::Blip:
                     storyClock_ = std::fmod(storyClock_ + 0.381966f, 1.0f);  // a little pitch variety so it does not drone
-                    audio_.playSound(ev.id, 0.9f, 0.94f + 0.12f * storyClock_);
+                    audio_.playSound(ev.id, 0.9f, ev.amount > 0 ? ev.amount : 0.94f + 0.12f * storyClock_);
                     break;
                 case StoryEvent::Thump: audio_.playSound(SND_THUMP, 1.0f); break;
                 case StoryEvent::Music: audio_.playMusic(ev.id, 2.5f); break;
+                case StoryEvent::Hit: audio_.playSound(SND_THUMP, 0.7f * ev.amount + 0.3f, 1.6f); break;
                 case StoryEvent::Haptic:
-                    xr_.vibrate(HAND_LEFT, ev.amount, 0.25f);
-                    xr_.vibrate(HAND_RIGHT, ev.amount, 0.25f);
+                    if (ev.id != 1) xr_.vibrate(HAND_LEFT, ev.amount, 0.25f);
+                    if (ev.id != 0) xr_.vibrate(HAND_RIGHT, ev.amount, 0.25f);
                     break;
                 case StoryEvent::Teleport:
+                    // In the stone room you stand at your real height (a flat floor at crawling height felt like being in the
+                    // ground); everywhere else the caves' crawling height applies.
+                    loco_.params().restHeight = ev.amount > 0.5f ? std::clamp(frame.head.y, 1.0f, 1.9f) : LocoParams{}.restHeight;
                     loco_.reset(frame.head, handLocal, ev.pos);
                     lastRig_ = loco_.rig();
                     break;
@@ -172,7 +185,7 @@ void App::tick() {
         }
 
         if (decorOn_ && mapOn_ && !kEnableHub) {  // the dialogue box, pellets and blackout live in the dynamic decor mesh
-            const bool any = story_.boxVisible() || story_.blackout() || !story_.pellets().empty();
+            const bool any = story_.boxVisible() || story_.blackout() || !story_.pellets().empty() || story_.battleOn() || !story_.buttons().empty();
             if (any || storyDecorShown_) {
                 DecorMesh dyn;
                 buildStoryDecor(story_, loco_.headWorld(), (float)lastFrameTime_.time_since_epoch().count() * 1e-9f, dyn);

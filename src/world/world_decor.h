@@ -15,4 +15,4 @@ extern ScatterStats g_scatterStats;  // filled by the last buildWorldDecor (for 
 // Where the worn cosmetic sits: top of the head for a head at `headWorld` facing horizontal direction `forward`.
 void hatFrame(const glm::vec3& headWorld, const glm::vec3& forward, glm::vec3& top, float& yaw);
 
-constexpr uint32_t kDecorDynVertices = 12000, kDecorDynIndices = 36000;
+constexpr uint32_t kDecorDynVertices = 24000, kDecorDynIndices = 72000;

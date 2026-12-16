@@ -142,6 +142,7 @@ bool XrRuntime::createActions() {
     if (!make(XR_ACTION_TYPE_POSE_INPUT, "hand_pose", "Hand pose", poseAction_) ||
         !make(XR_ACTION_TYPE_FLOAT_INPUT, "trigger", "Trigger", triggerAction_) ||
         !make(XR_ACTION_TYPE_FLOAT_INPUT, "squeeze", "Squeeze", squeezeAction_) ||
+        !make(XR_ACTION_TYPE_FLOAT_INPUT, "primary", "Primary button (A / X)", primaryAction_) ||
         !make(XR_ACTION_TYPE_VIBRATION_OUTPUT, "haptic", "Haptic", hapticAction_))
         return false;
 
@@ -165,6 +166,8 @@ bool XrRuntime::createActions() {
              {triggerAction_, path("/user/hand/right/input/trigger/value")},
              {squeezeAction_, path("/user/hand/left/input/squeeze/value")},
              {squeezeAction_, path("/user/hand/right/input/squeeze/value")},
+             {primaryAction_, path("/user/hand/left/input/x/click")},
+             {primaryAction_, path("/user/hand/right/input/a/click")},
              {hapticAction_, path("/user/hand/left/output/haptic")},
              {hapticAction_, path("/user/hand/right/output/haptic")}});
     // Fallback for any runtime/controller (also what simulators usually expose)
@@ -326,6 +329,7 @@ bool XrRuntime::beginFrame(XrFrame& f) {
         };
         hs.trigger = readFloat(triggerAction_);
         hs.squeeze = readFloat(squeezeAction_);
+        hs.primary = readFloat(primaryAction_);
     }
 
     // ---- views ----
