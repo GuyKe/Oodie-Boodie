@@ -41,12 +41,21 @@ int runMapTest() {
     for (auto& v : model.vertices) { lo = glm::min(lo, v.pos); hi = glm::max(hi, v.pos); }
     check(hi.x - lo.x > 65 && hi.z - lo.z > 22 && hi.y > 20.0f, "flower room + chimney + tunnel + court at half size (>65 m long, chimney > 20 m)", hi.x - lo.x, hi.y);
     bool tex = false;
-    for (auto& im : model.images) tex |= im.width == 2048;
-    check(tex, "cave texture (2048 x 2048) decoded");
+    for (auto& im : model.images) tex |= im.width == 512;
+    check(tex, "dark rock texture (512 x 512) replaces the baked cave texture");
     bool rock = false, grass = false, anyColl = false, anyDrawOnly = false;
-    for (auto& m : model.materials) { rock |= m.name == "TunnelRock"; grass |= m.name == "CourtGrass"; }
+    for (auto& m : model.materials) { rock |= m.name == "DarkRock"; grass |= m.name == "CourtGrass"; }
     for (auto& p : model.primitives) { anyColl |= p.collide; anyDrawOnly |= !p.collide; }
-    check(rock && grass, "tunnel rock and court grass materials are generated");
+    check(rock && grass, "dark rock and court grass materials exist");
+    {
+        bool brick = false, snappyObj = true, anySnappy = false, noTunnelRockLeft = true;
+        for (auto& m : model.materials) { brick |= m.name == "StoneBrick"; noTunnelRockLeft &= m.name != "TunnelRock" && m.name != "FlowerRoom"; }
+        int objTris = 0;
+        for (auto& p : model.primitives)
+            if (p.object) { anySnappy = true; snappyObj &= !p.collide; objTris += (int)p.indexCount / 3; }
+        check(brick && noTunnelRockLeft, "stone brick material for the training room; no leftover cave materials");
+        check(anySnappy && snappyObj && objTris > 5000, "Snappy is in the level as non-colliding object primitives", objTris);
+    }
     check(anyColl && anyDrawOnly, "grass and flowers are draw-only, rock is collision");
 
     std::printf("B. Collision mesh\n");
@@ -183,6 +192,12 @@ int runMapTest() {
         CastHit h;
         const MapLayout& L = mapLayout();
         check(world.sphereCast(L.courtCenter + glm::vec3(0, 4.0f, 0), 0.1f, {0, -1, 0}, 8.0f, h) && std::abs(h.point.y - L.courtCenter.y) < 0.05f, "the grass court has a floor", h.point.y);
+        check(world.sphereCast(L.courtCenter + glm::vec3(0, 1.0f, 0), 0.1f, {0, 1, 0}, 30.0f, h) && h.point.y - L.courtCenter.y > 6.5f && h.point.y - L.courtCenter.y < 12.0f,
+              "the court has a rock roof (no sky), well above head height", h.point.y - L.courtCenter.y);
+        check(world.sphereCast(L.snappySpot + glm::vec3(0, 1.0f, 0), 0.1f, {0, 1, 0}, 30.0f, h), "...and Snappy's spot is under it");
+        check(world.sphereCast(L.arenaCenter + glm::vec3(0, 1.0f, 0), 0.1f, {0, -1, 0}, 3.0f, h) && std::abs(h.point.y - L.arenaCenter.y) < 0.05f, "the stone room has a floor");
+        check(world.sphereCast(L.arenaCenter + glm::vec3(0, 1.0f, 0), 0.1f, {0, 1, 0}, 10.0f, h) && std::abs(h.point.y - (L.arenaCenter.y + 2 * L.arenaHalf.y)) < 0.05f, "...and a ceiling");
+        check(world.sphereCast(L.arenaCenter + glm::vec3(0, 1.0f, 0), 0.1f, {1, 0, 0}, 20.0f, h) && std::abs(h.point.x - (L.arenaCenter.x + L.arenaHalf.x)) < 0.05f, "...and walls");
         int walled = 0, total = 0;
         for (int k = 0; k < 24; ++k) {
             float a = 6.2831853f * k / 24;

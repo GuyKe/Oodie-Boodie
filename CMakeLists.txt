@@ -85,6 +85,10 @@ set_source_files_properties(src/app/map_asset.cpp PROPERTIES
   COMPILE_DEFINITIONS "OODIE_MAP_GLB_PATH=\"${CMAKE_CURRENT_SOURCE_DIR}/assets/map.glb\""
   OBJECT_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/assets/map.glb)
 
+set_source_files_properties(src/app/asset_blobs.cpp PROPERTIES
+  COMPILE_DEFINITIONS "OODIE_ASSET_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/assets\""
+  OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/venus_flytrap.glb;${CMAKE_CURRENT_SOURCE_DIR}/assets/audio/opening_theme.mp3;${CMAKE_CURRENT_SOURCE_DIR}/assets/audio/friendly_theme.mp3")
+
 # ---- game core (platform independent) ----
 add_library(oodie_core STATIC
   src/render/vk_context.cpp
@@ -98,12 +102,16 @@ add_library(oodie_core STATIC
   src/avatar/gorilla_avatar.cpp
   src/avatar/avatar_asset.cpp
   src/app/avatar_test.cpp
+  src/app/story_test.cpp
   src/platform/xr_runtime.cpp
   src/app/app.cpp
   src/app/scene.cpp
   src/app/level.cpp
   src/app/map_build.cpp
   src/app/map_asset.cpp
+  src/app/asset_blobs.cpp
+  src/audio/audio.cpp
+  src/story/story.cpp
   src/app/map_test.cpp
   src/app/loco_test.cpp
   src/locomotion/collision_world.cpp
@@ -116,7 +124,7 @@ target_compile_definitions(oodie_core PUBLIC XR_USE_GRAPHICS_API_VULKAN GLM_FORC
 target_link_libraries(oodie_core PUBLIC openxr_loader glm::glm)
 if(ANDROID)
   target_compile_definitions(oodie_core PUBLIC XR_USE_PLATFORM_ANDROID VK_USE_PLATFORM_ANDROID_KHR)
-  target_link_libraries(oodie_core PUBLIC vulkan android log)
+  target_link_libraries(oodie_core PUBLIC vulkan android log aaudio)
 else()
   target_link_libraries(oodie_core PUBLIC Vulkan::Vulkan)
 endif()

@@ -18,6 +18,9 @@ struct MapLayout {
     glm::vec3 tunnelStart{0}, tunnelEnd{0};  // centre of the tunnel floor at both ends
     glm::vec3 courtCenter{0};
     float courtRadius = 15.0f;
+    glm::vec3 snappySpot{0};       // where Snappy rises out of the court floor
+    glm::vec3 arenaCenter{0};      // centre of the stone training room's floor
+    glm::vec3 arenaHalf{0};        // half extents of its inside (x, height, z)
 };
 
 // World-space layout (already scaled). authoringLayout() is the same in the map file's own units.
@@ -30,3 +33,5 @@ void finishMap(GltfStaticModel& model);
 void buildShaftBeam(DecorMesh& out, float floorY);
 // A point on the tunnel's floor centre, s = 0 (arm) .. 1 (court).
 glm::vec3 tunnelPoint(float s);
+// Adds a GLB's meshes as movable objects (GltfPrimitive::object), unscaled, in the GLB's own coordinates.
+bool appendObject(GltfStaticModel& model, const uint8_t* data, size_t size);

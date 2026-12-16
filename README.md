@@ -19,6 +19,9 @@ A native (no game engine) VR arm-locomotion tag game. C++20, OpenXR, Vulkan. Tar
 | Hand contact haptics (replaces the N0 trigger buzz) | code written, untested on controllers |
 | **Spawn hub + props**: update-log and how-to boards, a standing mirror (single-pass planar reflection of the avatar and hats), a poke-to-power computer for setting your name, cosmetic pedestals (miner helmet, top hat, crown, bunny ears), game-mode pads (only Free Play is live), plus lanterns, timber arches, crates and signs scattered through the caves. All text is real depth-tested geometry (5x7 block font), saved in `oodie_profile.txt` | headless renders, tests and a Monado run; **not yet seen on a headset** |
 | **Map**: the flower room (`assets/map.glb`, a baked-dark cave dome with a chimney and a patch of flowers and grass). At load we open its dead-end arm, grow a 46 m tunnel from it to a grass court (rim wall, copy of the grass), and cut the chimney's cap open for a sun shaft (additive beam + light pool). The whole map is scaled to half size (`kMapScale`) to fit the player; you spawn in the flowers at the edge of the light. The hub and scattered props are built and tested but switched off (`kEnableHub` in `app.cpp`) | working in headless renders and tests; **not yet seen on a headset** |
+| **Dark rock**: the cave's baked atlas is replaced by a generated tiling dark-rock texture mapped triplanar from world space (`level.frag`, flagged by material `DarkRock`); the tunnel and the court cavern use it too. The court is now enclosed by a lumpy dome roof (about 9 m up) with no sky; the clear colour is black everywhere | working in headless renders and tests |
+| **Snappy story** (`src/story`): leaving the tunnel makes Snappy (`assets/venus_flytrap.glb`, drawn as a movable level object) rise out of the court floor and start the friendly theme. One dialogue box per sentence (real geometry, typewriter, a flower blip for every letter), then a blackout teleport to a stone-brick room, 14 green pellets to dodge (a hit plays a low thump), "Nice job!" / "Oops, that was probably on accident.", back to the meeting point and "Good job, advance to the next room...". `--story-test` covers the flow | working in tests and renders; **not yet seen on a headset** |
+| **Audio** (`src/audio`): MP3 (minimp3) and WAV decoding of the embedded files, a small mixer with crossfading looped music (opening theme from the start, friendly theme at Snappy) and voices for the sounds, AAudio output on Quest. `--audio-test` | decoding and mixing tested; **output not yet heard on a headset** |
 | **Player model**: rigged gorilla (`assets/playermodel.glb`), skinned + textured, arms IK-posed from your hands | working in headless renders and tests; **not yet seen on a headset** |
 
 ## Build and run (desktop)
@@ -94,7 +97,9 @@ culling would otherwise show the inside of the arms. Not done: the normal map is
     src/locomotion/ arm_locomotion (the port), collision_world (boxes + a triangle-mesh BVH, exact sphere sweeps)
     src/decor/      palette-coloured box + block-font text mesh builder
     src/world/      spawn hub (boards, mirror, computer, cosmetics, modes), cave prop scatter, saved profile
-    src/app/        app (frame loop), scene + level (gray-box level and the cave map), map_build (tunnel, court, lighting layout), map_asset (.incbin), render_test, loco/avatar/map tests
+    src/audio/      mp3/wav decoding, mixer, AAudio output
+    src/story/      Snappy's story (dialogue, pellets, teleports) and its box geometry
+    src/app/        app (frame loop), scene + level (gray-box level and the cave map), map_build (tunnel, court, lighting layout), map_asset (.incbin), asset_blobs (.incbin of audio and Snappy), render_test (OODIE_STORY=rise|intro|arena|pellets|hit|court), loco/avatar/map/story/audio tests
     android/        Gradle project wrapping the CMake build
 
 ## Known N0 shortcuts (deliberate)

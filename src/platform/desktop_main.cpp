@@ -5,6 +5,7 @@
 #include "app/avatar_test.h"
 #include "app/loco_test.h"
 #include "app/map_test.h"
+#include "app/story_test.h"
 #include "app/render_test.h"
 #include "common/log.h"
 
@@ -19,6 +20,8 @@ int main(int argc, char** argv) {
         if (std::strcmp(argv[i], "--loco-test") == 0) return runLocoTest();
         if (std::strcmp(argv[i], "--avatar-test") == 0) return runAvatarTest();
         if (std::strcmp(argv[i], "--map-test") == 0) return runMapTest();
+        if (std::strcmp(argv[i], "--story-test") == 0) return runStoryTest();
+        if (std::strcmp(argv[i], "--audio-test") == 0) return runAudioTest();
         if (std::strcmp(argv[i], "--map-plan") == 0) return runMapPlan();
         if (std::strcmp(argv[i], "--render-test") == 0) return runRenderTest(i + 1 < argc ? argv[i + 1] : "render_test.ppm");
         if (std::strcmp(argv[i], "--render-map") == 0) return runRenderTest(i + 1 < argc ? argv[i + 1] : "render_map.ppm", true, true);

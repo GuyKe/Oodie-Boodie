@@ -33,6 +33,7 @@ struct GltfPrimitive {
     int material = -1;
     uint32_t flippedTriangles = 0;  // triangles the loader reversed to agree with the normals
     bool collide = true;            // used for collision (scenery such as grass blades is draw-only)
+    bool object = false;            // a movable object (Snappy): drawn with a per-frame matrix, not with the static level
 };
 struct GltfNode {
     std::string name;

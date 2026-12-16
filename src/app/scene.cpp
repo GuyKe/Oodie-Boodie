@@ -22,12 +22,12 @@ void buildScene(SceneFrame& out, const XrFrame& frame, bool handMarkers, bool ma
     if (mapLevel) {
         out.drawLevel = true;
         const MapLayout& L = mapLayout();
-        // Underground it is dark all round, so the chimney reads as a dark hole high above with the light beaming down.
-        // Only out at the grass court is there a sky.
-        const float outside = glm::clamp((out.eyePos[0].x - (L.tunnelEnd.x - 6.0f * kMapScale)) / (14.0f * kMapScale), 0.0f, 1.0f);
-        out.clear = glm::mix(glm::vec4(0.01f, 0.01f, 0.015f, 1.0f), glm::vec4(0.42f, 0.62f, 0.92f, 1.0f), outside);
+        // Everything is underground: the clear colour is black, the chimney reads as a dark hole high above with light
+        // beaming down, and the court is a cavern with a roof (no sky).
+        out.clear = glm::vec4(0.01f, 0.01f, 0.015f, 1.0f);
         out.lights[0] = {{L.shaftCenter.x, L.shaftCenter.y, L.shaftCenter.z, -L.poolRadius}, {1.0f, 0.88f, 0.55f, 0.9f}};  // sunlight pool under the chimney
-        out.lights[1] = {{L.tunnelEnd.x + 8.0f * kMapScale, L.tunnelEnd.y + 3.0f * kMapScale, L.tunnelEnd.z, 34.0f * kMapScale}, {1.0f, 0.96f, 0.85f, 1.0f}};   // daylight at the tunnel's end
+        out.lights[1] = {{L.courtCenter.x, L.courtCenter.y + 5.0f * kMapScale, L.courtCenter.z, 26.0f * kMapScale}, {0.6f, 0.95f, 0.65f, 1.0f}};  // a soft green glow in the court cavern
+        out.lights[5] = {{L.arenaCenter.x, L.arenaCenter.y + L.arenaHalf.y * 1.6f, L.arenaCenter.z, 1.9f * L.arenaHalf.x}, {1.0f, 0.95f, 0.85f, 1.2f}};  // the stone training room
         for (int i = 0; i < 3; ++i) {
             glm::vec3 p = tunnelPoint(0.2f + 0.3f * i) + glm::vec3(0, 3.0f * kMapScale, 0);
             out.lights[2 + i] = {{p.x, p.y, p.z, 13.0f * kMapScale}, {1.0f, 0.65f, 0.25f, 0.8f}};  // lanterns along the tunnel

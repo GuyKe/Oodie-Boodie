@@ -1,4 +1,6 @@
 #include "level.h"
+#include "asset_blobs.h"
+#include "common/log.h"
 
 #include <cmath>
 
@@ -33,6 +35,8 @@ void buildLevelCollision(CollisionWorld& world) {
 bool loadMapModel(GltfStaticModel& out, std::string* err) {
     if (!loadStaticGlb(mapGlbData(), mapGlbSize(), out, err)) return false;
     finishMap(out);
+    Blob snappy = getBlob(BLOB_SNAPPY_GLB);
+    if (!appendObject(out, snappy.data, snappy.size)) LOGW("Snappy model could not be loaded");
     return true;
 }
 

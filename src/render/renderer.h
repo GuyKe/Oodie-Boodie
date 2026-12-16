@@ -40,6 +40,8 @@ struct SceneFrame {
     glm::vec3 eyePos[2]{};   // world-space eye positions (the mirror needs them)
     MirrorSetup mirror;
     LightSetup lights[kMaxLights];
+    bool objectVisible = false;      // draw the level's movable object (Snappy) with objectModel
+    glm::mat4 objectModel{1.0f};
     glm::vec4 beamColor{0};  // rgb light colour * intensity of the shaft drawn by initBeam
     DecorMesh hats;          // worn cosmetics in world space; only ever drawn in the mirror
 };
@@ -140,6 +142,7 @@ private:
         int materialSet;
         glm::vec4 color;
         glm::vec3 emissive;
+        bool object;
     };
     bool levelReady_ = false;
     VkDescriptorPool levelPool_ = VK_NULL_HANDLE;

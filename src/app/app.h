@@ -2,10 +2,12 @@
 #include <chrono>
 #include <string>
 
+#include "audio/audio.h"
 #include "avatar/gorilla_avatar.h"
 #include "locomotion/arm_locomotion.h"
 #include "platform/xr_runtime.h"
 #include "render/renderer.h"
+#include "story/story.h"
 #include "world/hub.h"
 
 class App {
@@ -29,6 +31,11 @@ private:
     glm::vec3 spawn_{0};           // world floor point the player starts on
     glm::vec3 mapLo_{0}, mapHi_{0};
     Hub hub_;
+    Audio audio_;
+    bool audioOn_ = false;
+    Story story_;
+    bool prevPress_ = false, storyDecorShown_ = false;
+    float storyClock_ = 0;
     bool decorOn_ = false;
     std::string profilePath_;
     CollisionWorld world_;

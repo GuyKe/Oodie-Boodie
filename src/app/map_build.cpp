@@ -22,6 +22,9 @@ MapLayout makeLayout() {
     l.tunnelStart = {kTunnelX0, kFloor0, kTunnelZ0};
     l.tunnelEnd = {kTunnelX0 + kTunnelLen, kFloor1, kTunnelZ0};
     l.courtCenter = {l.tunnelEnd.x + 14.2f, kFloor1, kTunnelZ0};
+    l.snappySpot = {l.tunnelEnd.x + 9.0f, kFloor1, kTunnelZ0};
+    l.arenaCenter = {200.0f, 0.0f, 0.0f};
+    l.arenaHalf = {12.0f, 4.5f, 9.0f};
     return l;
 }
 
@@ -50,6 +53,75 @@ GltfImage noiseImage(int size, glm::vec3 mean, float variation, uint32_t seed) {
             }
             v = v / total - 0.5f;
             glm::vec3 col = glm::clamp(mean * (1.0f + variation * 2.0f * v), 0.0f, 1.0f);
+            uint8_t* p = &img.rgba[((size_t)y * size + x) * 4];
+            p[0] = (uint8_t)(col.r * 255.0f + 0.5f);
+            p[1] = (uint8_t)(col.g * 255.0f + 0.5f);
+            p[2] = (uint8_t)(col.b * 255.0f + 0.5f);
+            p[3] = 255;
+        }
+    return img;
+}
+
+// Tileable fractal value noise in 0..1 (x, y in 0..size).
+float fbm(int x, int y, int size, int firstCell, uint32_t seed, float gain = 0.55f) {
+    auto hash = [&](int ix, int iy, int cell) {
+        uint32_t h = (uint32_t)(((ix % cell) + cell) % cell) * 374761393u + (uint32_t)(((iy % cell) + cell) % cell) * 668265263u + seed * 2246822519u;
+        h = (h ^ (h >> 13)) * 1274126177u;
+        return ((h ^ (h >> 16)) & 0xffff) / 65535.0f;
+    };
+    float v = 0, amp = 0.5f, total = 0;
+    for (int cell = firstCell; cell <= size / 2; cell *= 2, amp *= gain) {
+        float fx = (float)x / size * cell, fy = (float)y / size * cell;
+        int ix = (int)fx, iy = (int)fy;
+        float tx = fx - ix, ty = fy - iy;
+        tx = tx * tx * (3 - 2 * tx);
+        ty = ty * ty * (3 - 2 * ty);
+        float a = hash(ix, iy, cell), b = hash(ix + 1, iy, cell), c = hash(ix, iy + 1, cell), d = hash(ix + 1, iy + 1, cell);
+        v += amp * (a + (b - a) * tx + (c - a) * ty + (a - b - c + d) * tx * ty);
+        total += amp;
+    }
+    return v / total;
+}
+
+// Dark cave rock: blotchy grey-brown with a net of darker cracks. Tiles seamlessly.
+GltfImage rockImage(int size) {
+    GltfImage img;
+    img.width = img.height = size;
+    img.rgba.resize((size_t)size * size * 4);
+    for (int y = 0; y < size; ++y)
+        for (int x = 0; x < size; ++x) {
+            float v = fbm(x, y, size, 4, 31);
+            float grain = fbm(x, y, size, 32, 47, 0.8f);
+            float ridge = 1.0f - std::fabs(2.0f * fbm(x, y, size, 4, 59, 0.5f) - 1.0f);
+            float crack = smooth(0.90f, 0.985f, ridge);
+            float shade = (0.45f + 1.1f * v) * (0.85f + 0.3f * grain) * (1.0f - 0.65f * crack);
+            glm::vec3 col = glm::clamp(glm::vec3(0.30f, 0.275f, 0.25f) * shade, 0.0f, 1.0f);
+            uint8_t* p = &img.rgba[((size_t)y * size + x) * 4];
+            p[0] = (uint8_t)(col.r * 255.0f + 0.5f);
+            p[1] = (uint8_t)(col.g * 255.0f + 0.5f);
+            p[2] = (uint8_t)(col.b * 255.0f + 0.5f);
+            p[3] = 255;
+        }
+    return img;
+}
+
+// Grey stone bricks with mortar lines (the training room). One tile = 4 bricks wide, 8 rows tall.
+GltfImage brickImage(int size) {
+    GltfImage img;
+    img.width = img.height = size;
+    img.rgba.resize((size_t)size * size * 4);
+    const int rowH = size / 8, brickW = size / 4, mortar = std::max(2, size / 64);
+    for (int y = 0; y < size; ++y)
+        for (int x = 0; x < size; ++x) {
+            int row = y / rowH;
+            int xo = (x + (row % 2) * brickW / 2) % size;
+            int brickCol = xo / brickW;
+            bool inMortar = (y % rowH) < mortar || (xo % brickW) < mortar;
+            uint32_t h = (uint32_t)(row * 7 + brickCol * 13 + 5) * 2654435761u;
+            float tone = 0.78f + 0.4f * ((h >> 8) & 0xff) / 255.0f;
+            float grain = fbm(x, y, size, 8, 71, 0.7f);
+            float v = inMortar ? 0.16f + 0.08f * grain : 0.30f * tone * (0.8f + 0.4f * grain);
+            glm::vec3 col = glm::clamp(glm::vec3(v * 1.0f, v * 0.98f, v * 0.96f), 0.0f, 1.0f);
             uint8_t* p = &img.rgba[((size_t)y * size + x) * 4];
             p[0] = (uint8_t)(col.r * 255.0f + 0.5f);
             p[1] = (uint8_t)(col.g * 255.0f + 0.5f);
@@ -140,6 +212,9 @@ const MapLayout& mapLayout() {
         a.tunnelEnd *= k;
         a.courtCenter *= k;
         a.courtRadius *= k;
+        a.snappySpot *= k;
+        a.arenaCenter *= k;
+        a.arenaHalf *= k;
         return a;
     }();
     return l;
@@ -169,7 +244,27 @@ void finishMap(GltfStaticModel& model) {
     }
     model.indices = newIdx;
 
-    addNoiseMaterial(model, "TunnelRock", {0.40f, 0.35f, 0.30f}, 0.6f, 7);
+    {   // the cave's own texture is a nearly black baked atlas: replace it with tiling dark rock (the shader maps it
+        // from world space, so the atlas UVs do not matter) and use the same rock for the tunnel and the court
+        for (GltfMaterial& gm : model.materials)
+            if (gm.name == "FlowerRoom") {
+                gm.name = "DarkRock";
+                gm.baseColor = glm::vec4(1.0f);
+                if (gm.baseColorImage < 0) {
+                    model.images.push_back(GltfImage());
+                    gm.baseColorImage = (int)model.images.size() - 1;
+                }
+                model.images[gm.baseColorImage] = rockImage(512);
+            }
+        for (GltfPrimitive& p : model.primitives)
+            if (p.materialName == "FlowerRoom") p.materialName = "DarkRock";
+        model.images.push_back(brickImage(256));
+        GltfMaterial brick;
+        brick.name = "StoneBrick";
+        brick.baseColorImage = (int)model.images.size() - 1;
+        brick.doubleSided = true;
+        model.materials.push_back(brick);
+    }
     addNoiseMaterial(model, "CourtGrass", {0.20f, 0.42f, 0.12f}, 0.5f, 11);
 
     // --- the tunnel
@@ -199,7 +294,7 @@ void finishMap(GltfStaticModel& model) {
         }
         gridNormals(mo, N + 1, rows, centers);
         gridIndices(mo, N + 1, rows);
-        addPrimitive(model, mo, "TunnelRock", true);
+        addPrimitive(model, mo, "DarkRock", true);
     }
 
     // --- the court: grass floor and a rock rim with a gap where the tunnel comes in
@@ -227,35 +322,33 @@ void finishMap(GltfStaticModel& model) {
                 }
             addPrimitive(model, fl, "CourtGrass", true);
         }
-        {
+        {   // an enclosed cavern: a lumpy dome over the court, open only where the tunnel comes in
             MeshOut rim;
-            const int segs = 96;
+            const int segs = 96, levels = 18;
+            const float H = 18.0f;  // roof height above the court floor
             const float gap = std::asin((kTunnelWidth * 1.45f + 0.4f) / R);
             std::vector<glm::vec3> inside;
-            int rows = 0;
-            // two rings (bottom, top) per angle; the gap is left out; build as a strip over the open arc
-            std::vector<float> angles;
-            for (int j = 0; j <= segs; ++j) {
-                float a = kPi + gap + (2 * kPi - 2 * gap) * j / segs;  // from just past the west gap round to just before it
-                angles.push_back(a);
-            }
-            const int levels = 5;
             for (int r = 0; r <= levels; ++r) {
-                float t = (float)r / levels;
+                float phi = 0.5f * kPi * r / levels;
                 for (int j = 0; j <= segs; ++j) {
-                    float a = angles[j];
-                    float n = 0.5f * std::sin(a * 7 + 1.0f) + 0.5f * std::sin(a * 13 + 2.0f);
-                    float height = 6.5f + 1.6f * n;
-                    float rad = R - 2.2f * t * t + 0.5f * n * t;
-                    glm::vec3 p = C + glm::vec3(std::cos(a) * rad, -0.6f + (height + 0.6f) * t, std::sin(a) * rad);
-                    rim.v.push_back({p, {0, 1, 0}, {a * R / 6.0f, t * 1.5f}});
+                    float a = 2 * kPi * (j % segs) / segs;
+                    float n = 0.5f * std::sin(a * 7 + 1.0f + phi * 3) + 0.5f * std::sin(a * 13 + 2.0f - phi * 5);
+                    float rad = (R + 0.3f) * std::pow(std::max(std::cos(phi), 0.0f), 0.85f) * (1.0f + 0.07f * n * std::sin(phi * 2.0f));
+                    glm::vec3 p = C + glm::vec3(std::cos(a) * rad, -0.6f + (H + 0.6f) * std::sin(phi) + 0.5f * n * std::sin(phi * 2.0f), std::sin(a) * rad);
+                    rim.v.push_back({p, {0, 1, 0}, {a * R / 6.0f, phi * 3.0f}});
                 }
-                inside.push_back(C + glm::vec3(0, 2, 0));
+                inside.push_back(C + glm::vec3(0, 3, 0));
             }
-            rows = levels + 1;
-            gridNormals(rim, segs + 1, rows, inside);
-            gridIndices(rim, segs + 1, rows);
-            addPrimitive(model, rim, "TunnelRock", true);
+            const int cols = segs + 1;
+            gridNormals(rim, cols, levels + 1, inside);
+            for (int r = 0; r < levels; ++r)
+                for (int j = 0; j < segs; ++j) {
+                    float a = 2 * kPi * (j + 0.5f) / segs;
+                    if (r < 4 && std::fabs(a - kPi) < gap) continue;  // the tunnel mouth
+                    uint32_t q0 = r * cols + j, q1 = q0 + 1, q2 = q0 + cols, q3 = q2 + 1;
+                    rim.idx.insert(rim.idx.end(), {q0, q1, q2, q1, q3, q2});
+                }
+            addPrimitive(model, rim, "DarkRock", true);
         }
         // copy of the grass patch (draw only), centred on the court
         const glm::vec2 patch(4.0f, 2.9f);
@@ -284,8 +377,55 @@ void finishMap(GltfStaticModel& model) {
         }
     }
 
+    // --- the training room: a closed stone box far away from the cave
+    {
+        MeshOut mo;
+        const glm::vec3 c = L.arenaCenter, h = L.arenaHalf;
+        auto face = [&](glm::vec3 o, glm::vec3 du, glm::vec3 dv, glm::vec3 n) {  // quad o + du*[0,1] + dv*[0,1], UVs in 4-unit tiles
+            uint32_t b = (uint32_t)mo.v.size();
+            float lu = glm::length(du) / 4.0f, lv = glm::length(dv) / 4.0f;
+            mo.v.push_back({o, n, {0, 0}});
+            mo.v.push_back({o + du, n, {lu, 0}});
+            mo.v.push_back({o + dv, n, {0, lv}});
+            mo.v.push_back({o + du + dv, n, {lu, lv}});
+            mo.idx.insert(mo.idx.end(), {b, b + 1, b + 2, b + 1, b + 3, b + 2});
+        };
+        const glm::vec3 lo(c.x - h.x, c.y, c.z - h.z);
+        const float W = 2 * h.x, D = 2 * h.z, T = 2 * h.y;
+        face(lo, {W, 0, 0}, {0, 0, D}, {0, 1, 0});                                            // floor
+        face(lo + glm::vec3(0, T, 0), {W, 0, 0}, {0, 0, D}, {0, -1, 0});                      // ceiling
+        face(lo, {W, 0, 0}, {0, T, 0}, {0, 0, 1});                                            // wall at -z
+        face(lo + glm::vec3(0, 0, D), {W, 0, 0}, {0, T, 0}, {0, 0, -1});                      // wall at +z
+        face(lo, {0, 0, D}, {0, T, 0}, {1, 0, 0});                                            // wall at -x
+        face(lo + glm::vec3(W, 0, 0), {0, 0, D}, {0, T, 0}, {-1, 0, 0});                      // wall at +x
+        addPrimitive(model, mo, "StoneBrick", true);
+    }
+
     // --- finally shrink the whole map to the player's size
     for (StaticVertex& v : model.vertices) v.pos *= kMapScale;
+}
+
+bool appendObject(GltfStaticModel& model, const uint8_t* data, size_t size) {
+    GltfStaticModel src;
+    std::string err;
+    if (!loadStaticGlb(data, size, src, &err)) return false;
+    const int imgBase = (int)model.images.size(), matBase = (int)model.materials.size();
+    const uint32_t vBase = (uint32_t)model.vertices.size(), iBase = (uint32_t)model.indices.size();
+    for (GltfImage& im : src.images) model.images.push_back(std::move(im));
+    for (GltfMaterial gm : src.materials) {
+        if (gm.baseColorImage >= 0) gm.baseColorImage += imgBase;
+        model.materials.push_back(gm);
+    }
+    model.vertices.insert(model.vertices.end(), src.vertices.begin(), src.vertices.end());
+    for (uint32_t i : src.indices) model.indices.push_back(i + vBase);
+    for (GltfPrimitive p : src.primitives) {
+        p.firstIndex += iBase;
+        if (p.material >= 0) p.material += matBase;
+        p.object = true;
+        p.collide = false;
+        model.primitives.push_back(p);
+    }
+    return true;
 }
 
 void buildShaftBeam(DecorMesh& out, float floorY) {

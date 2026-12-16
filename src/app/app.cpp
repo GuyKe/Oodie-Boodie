@@ -4,6 +4,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <string>
 
 #include "avatar/avatar_asset.h"
@@ -78,6 +79,9 @@ bool App::init(const PlatformInfo& platform) {
             }
         }
     }
+    audioOn_ = audio_.init();
+    if (audioOn_) audio_.playMusic(MUS_OPENING, 3.0f);  // the opening theme plays from the moment you are in the game
+    story_.init(mapLayout());
     statsStart_ = std::chrono::steady_clock::now();
     LOGI("Initialised. Waiting for the session to become ready...");
     return true;
@@ -85,6 +89,7 @@ bool App::init(const PlatformInfo& platform) {
 
 void App::tick() {
     xr_.pollEvents();
+    audio_.setPaused(!xr_.sessionRunning());
     if (!xr_.sessionRunning()) return;
 
     auto t0 = std::chrono::steady_clock::now();
@@ -111,6 +116,33 @@ void App::tick() {
         }
         loco_.update(dt, frame.head, handLocal);
         lastRig_ = loco_.rig();
+
+        // ---- Snappy's story (only in the map): events from it drive sound, music, haptics and teleports ----
+        if (mapOn_) {
+            float press = std::max(frame.hands[0].active ? frame.hands[0].trigger : 0.0f, frame.hands[1].active ? frame.hands[1].trigger : 0.0f);
+            bool pressed = press > 0.8f && !prevPress_;
+            prevPress_ = press > 0.8f;
+            glm::vec3 fwd = -glm::vec3(glm::inverse(frame.eyes[0].view)[2]);
+            story_.update(dt, loco_.headWorld(), fwd, pressed);
+            for (const StoryEvent& ev : story_.takeEvents()) {
+                switch (ev.type) {
+                case StoryEvent::Blip:
+                    storyClock_ = std::fmod(storyClock_ + 0.381966f, 1.0f);  // a little pitch variety so it does not drone
+                    audio_.playSound(ev.id, 0.9f, 0.94f + 0.12f * storyClock_);
+                    break;
+                case StoryEvent::Thump: audio_.playSound(SND_THUMP, 1.0f); break;
+                case StoryEvent::Music: audio_.playMusic(ev.id, 2.5f); break;
+                case StoryEvent::Haptic:
+                    xr_.vibrate(HAND_LEFT, ev.amount, 0.25f);
+                    xr_.vibrate(HAND_RIGHT, ev.amount, 0.25f);
+                    break;
+                case StoryEvent::Teleport:
+                    loco_.reset(frame.head, handLocal, ev.pos);
+                    lastRig_ = loco_.rig();
+                    break;
+                }
+            }
+        }
 
         // Haptic tap when a hand lands on a surface.
         for (int h = 0; h < 2; ++h) {
@@ -139,6 +171,16 @@ void App::tick() {
             if (hub_.takeSaveRequest() && !saveProfile(profilePath_, hub_.profile())) LOGW("Could not save profile to %s", profilePath_.c_str());
         }
 
+        if (decorOn_ && mapOn_ && !kEnableHub) {  // the dialogue box, pellets and blackout live in the dynamic decor mesh
+            const bool any = story_.boxVisible() || story_.blackout() || !story_.pellets().empty();
+            if (any || storyDecorShown_) {
+                DecorMesh dyn;
+                buildStoryDecor(story_, loco_.headWorld(), (float)lastFrameTime_.time_since_epoch().count() * 1e-9f, dyn);
+                renderer_.updateDynamicDecor(dyn);
+                storyDecorShown_ = any;
+            }
+        }
+
         AvatarDraw avatarDraw;
         if (avatarOn_) {
             glm::vec3 handsW[2] = {loco_.handWorld(0), loco_.handWorld(1)};
@@ -150,6 +192,8 @@ void App::tick() {
             SceneFrame scene;
             buildScene(scene, frame, !avatarOn_, mapOn_);
             scene.avatar = avatarDraw;
+            scene.objectVisible = mapOn_ && story_.snappyVisible();
+            if (scene.objectVisible) scene.objectModel = story_.snappyMatrix();
             if (decorOn_ && kEnableHub && avatarOn_) {
                 scene.mirror = hub_.mirror();
                 glm::vec3 top;
@@ -186,6 +230,7 @@ void App::logStats(const XrFrame&) {
 }
 
 void App::shutdown() {
+    audio_.shutdown();
     if (vk_.device) vkDeviceWaitIdle(vk_.device);
     renderer_.shutdown();
     xr_.shutdown();

@@ -412,7 +412,8 @@ void Renderer::render(uint32_t imageIndex, const SceneFrame& scene) {
         vkCmdBindVertexBuffers(cmd_, 0, 1, &lvVertexBuf_.buffer, &zero);
         vkCmdBindIndexBuffer(cmd_, lvIndexBuf_.buffer, 0, VK_INDEX_TYPE_UINT32);
         for (const LevelPrim& prim : lvPrims_) {
-            Push p{glm::mat4(1.0f), prim.color, glm::vec4(prim.emissive, 0.0f)};
+            if (prim.object && !scene.objectVisible) continue;
+            Push p{prim.object ? scene.objectModel : glm::mat4(1.0f), prim.color, glm::vec4(prim.emissive, 0.0f)};
             vkCmdPushConstants(cmd_, skinLayout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(p), &p);
             vkCmdBindDescriptorSets(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, skinLayout_, 1, 1, &levelSets_[prim.materialSet], 0, nullptr);
             vkCmdDrawIndexed(cmd_, prim.indexCount, 1, prim.firstIndex, 0, 0);
@@ -817,13 +818,15 @@ bool Renderer::initLevel(const GltfStaticModel& m) {
     if (!ensureLevelPipeline()) return false;
 
     for (const GltfPrimitive& p : m.primitives) {
-        LevelPrim lp{p.firstIndex, p.indexCount, (int)m.images.size(), glm::vec4(1.0f), glm::vec3(0.0f)};
+        LevelPrim lp{p.firstIndex, p.indexCount, (int)m.images.size(), glm::vec4(1.0f), glm::vec3(0.0f), p.object};
         if (p.material >= 0) {
             const GltfMaterial& gm = m.materials[p.material];
             lp.color = gm.baseColor;
             lp.emissive = gm.emissive;
+            if (gm.name == "DarkRock") lp.color.a = 0.5f;  // flag for level.frag: map this texture from world space
             if (gm.baseColorImage >= 0 && !m.images[gm.baseColorImage].rgba.empty()) lp.materialSet = gm.baseColorImage;
         }
+        if (lp.object) lp.color.a = 1.0f;
         lvPrims_.push_back(lp);
     }
     levelReady_ = true;

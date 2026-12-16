@@ -17,6 +17,7 @@
 #include "scene.h"
 #include "world/world_decor.h"
 #include "map_build.h"
+#include "story/story.h"
 
 int runRenderTest(const char* outPath, bool thirdPerson, bool map) {
     VkContext vk;
@@ -69,6 +70,26 @@ int runRenderTest(const char* outPath, bool thirdPerson, bool map) {
             return 1;
         }
         head = spawn + glm::vec3(0, 0.35f, 0);
+    }
+    // OODIE_STORY=rise|intro|arena|pellets|hit|court: play Snappy's story up to that moment (head stands 1.2 m up, as in the story test).
+    Story story;
+    const char* storyAt = map ? std::getenv("OODIE_STORY") : nullptr;
+    if (storyAt) {
+        const MapLayout& L = mapLayout();
+        story.init(L);
+        head = L.tunnelEnd + glm::vec3(1.0f, 1.2f, 0);
+        const std::string at = storyAt;
+        const Story::Phase until = at == "rise" ? Story::RISE : at == "intro" ? Story::INTRO : at == "arena" ? Story::ARENA_TALK : at == "pellets" || at == "hit" ? Story::PELLETS : Story::CLOSING;
+        float extra = at == "rise" ? 1.0f : at == "intro" ? 3.0f : at == "arena" ? 3.5f : at == "pellets" ? 5.0f : at == "hit" ? 1.0f : 1.5f;
+        float after = -1;
+        for (int i = 0; i < 60 * 120 && after < extra; ++i) {
+            story.update(1.0f / 60.0f, head, glm::vec3(1, 0, 0), false);
+            for (const StoryEvent& e : story.takeEvents())
+                if (e.type == StoryEvent::Teleport) head = e.pos + glm::vec3(0, 1.2f, 0);
+            if (story.phase() == until && after < 0) after = 0;
+            if (after >= 0) after += 1.0f / 60.0f;
+        }
+        spawn = head - glm::vec3(0, 1.2f, 0);
     }
     const glm::vec3 base = head - glm::vec3(0, 0.35f, 1.0f);  // the default scene shifted to where the player stands
     const glm::vec3 hands[2] = {base + glm::vec3(-0.28f, 0.05f, 0.45f), base + glm::vec3(0.55f, 0.55f, 0.55f)};
@@ -127,6 +148,13 @@ int runRenderTest(const char* outPath, bool thirdPerson, bool map) {
             r.updateDynamicDecor(dyn);
         }
         if (std::getenv("OODIE_HUB")) scene.mirror = hub.mirror();
+    }
+    if (storyAt) {
+        scene.objectVisible = story.snappyVisible();
+        scene.objectModel = story.snappyMatrix();
+        DecorMesh sd;
+        buildStoryDecor(story, head, 0.0f, sd);
+        r.updateDynamicDecor(sd);
     }
     glm::quat rots[2] = {glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0)};
     if (std::getenv("OODIE_HANDROT")) {  // left hand rolled palm-down, right hand tipped up

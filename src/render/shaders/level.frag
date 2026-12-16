@@ -46,7 +46,15 @@ void main() {
     vec3 n = normalize(vNormal);
     // Surfaces are two-sided: light whichever side faces the light.
     float ndl = abs(dot(n, normalize(frame.lightDir.xyz)));
-    vec3 base = texture(baseColor, vUV).rgb * pc.color.rgb;
+    vec3 base;
+    if (pc.color.a < 0.9) {  // tiling rock: triplanar from world space (the model's UVs are a baked atlas)
+        vec3 w = pow(abs(n), vec3(4.0));
+        w /= (w.x + w.y + w.z);
+        const float s = 0.45;
+        base = (texture(baseColor, vWorld.zy * s).rgb * w.x + texture(baseColor, vWorld.xz * s).rgb * w.y + texture(baseColor, vWorld.xy * s).rgb * w.z) * pc.color.rgb;
+    } else {
+        base = texture(baseColor, vUV).rgb * pc.color.rgb;
+    }
     vec3 fill = vec3(0.075, 0.08, 0.10) * (0.6 + 0.4 * n.y);  // the baked cave texture is almost black: a little fill so the floor reads
     outColor = vec4(fill + base * (0.45 + 0.55 * ndl) + pc.params.xyz + base * pc.params.w + extraLight(vWorld) * (0.1 + base), 1.0);
 }
