@@ -2,11 +2,35 @@
 
 layout(location = 0) in vec3 vNormal;
 layout(location = 1) in vec2 vUV;
+layout(location = 2) in vec3 vWorld;
 
 layout(set = 0, binding = 0) uniform Frame {
     mat4 viewProj[2];
     vec4 lightDir;
+    vec4 eyePos[2];
+    vec4 mirrorCenter;
+    vec4 mirrorRight;
+    vec4 mirrorUp;
+    vec4 mirrorNormal;
+    vec4 lightPos[6];  // xyz = position, w = radius (negative: vertical pool of light around the x,z of the position)
+    vec4 lightCol[6];  // rgb = colour, w = intensity (0 = unused)
 } frame;
+
+vec3 extraLight(vec3 world) {
+    vec3 add = vec3(0.0);
+    for (int i = 0; i < 6; i++) {
+        vec4 lp = frame.lightPos[i];
+        vec4 lc = frame.lightCol[i];
+        if (lc.w <= 0.0) continue;
+        float r = abs(lp.w);
+        float d = lp.w < 0.0 ? length(world.xz - lp.xz) : length(world - lp.xyz);
+        float k = clamp(1.0 - d / r, 0.0, 1.0);
+        k *= k;
+        if (lp.w < 0.0) k *= 1.0 - smoothstep(lp.y + 1.0, lp.y + 14.0, world.y);
+        add += lc.rgb * (lc.w * k);
+    }
+    return add;
+}
 
 layout(set = 1, binding = 0) uniform sampler2D baseColor;
 
@@ -23,5 +47,6 @@ void main() {
     // Surfaces are two-sided: light whichever side faces the light.
     float ndl = abs(dot(n, normalize(frame.lightDir.xyz)));
     vec3 base = texture(baseColor, vUV).rgb * pc.color.rgb;
-    outColor = vec4(base * (0.45 + 0.55 * ndl) + pc.params.xyz + base * pc.params.w, 1.0);
+    vec3 fill = vec3(0.075, 0.08, 0.10) * (0.6 + 0.4 * n.y);  // the baked cave texture is almost black: a little fill so the floor reads
+    outColor = vec4(fill + base * (0.45 + 0.55 * ndl) + pc.params.xyz + base * pc.params.w + extraLight(vWorld) * (0.1 + base), 1.0);
 }

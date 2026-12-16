@@ -16,6 +16,7 @@
 #include "level.h"
 #include "scene.h"
 #include "world/world_decor.h"
+#include "map_build.h"
 
 int runRenderTest(const char* outPath, bool thirdPerson, bool map) {
     VkContext vk;
@@ -62,7 +63,8 @@ int runRenderTest(const char* outPath, bool thirdPerson, bool map) {
         }
         buildMapCollision(level, cw);
         mapBounds(level, mapLo, mapHi);
-        if (!findMapSpawn(cw, spawn)) {
+        if (const char* sp = std::getenv("OODIE_SPAWN")) std::sscanf(sp, "%f,%f,%f", &spawn.x, &spawn.y, &spawn.z);
+        else if (!findMapSpawn(cw, spawn)) {
             LOGE("no spawn point");
             return 1;
         }
@@ -109,6 +111,11 @@ int runRenderTest(const char* outPath, bool thirdPerson, bool map) {
             hub.press(hub.powerTarget());
             hub.press(hub.keyTarget('<')); hub.press(hub.keyTarget('<')); hub.press(hub.keyTarget('<'));
             for (char ch : std::string("BOBO")) hub.press(hub.keyTarget(ch));
+        }
+        {
+            DecorMesh beam;
+            buildShaftBeam(beam, mapLayout().shaftCenter.y);
+            r.initBeam(beam, mapLayout().shaftCenter.y, mapLayout().shaftTop - 1.0f);
         }
         DecorMesh dyn;
         hub.takeDynamicMesh(dyn);

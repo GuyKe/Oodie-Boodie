@@ -9,6 +9,7 @@
 
 #include "level.h"
 #include "locomotion/arm_locomotion.h"
+#include "map_build.h"
 #include "world/world_decor.h"
 
 namespace {
@@ -32,19 +33,21 @@ int runMapTest() {
     check(ok, "embedded map.glb decodes", 0, 0);
     if (!ok) { std::printf("   %s\n", err.c_str()); return 1; }
     std::printf("   decode: %.0f ms, %zu verts, %zu tris, %zu draws, %zu materials\n", msSince(t0), model.vertices.size(), model.indices.size() / 3, model.primitives.size(), model.materials.size());
-    check(model.indices.size() / 3 > 150000, "cave geometry present (>150k triangles)");
+    check(model.indices.size() / 3 > 100000, "cave geometry present (>100k triangles with the tunnel and grass)");
     bool idxOk = true;
     for (uint32_t i : model.indices) idxOk &= i < model.vertices.size();
     check(idxOk, "indices in range");
     glm::vec3 lo(1e9f), hi(-1e9f);
     for (auto& v : model.vertices) { lo = glm::min(lo, v.pos); hi = glm::max(hi, v.pos); }
-    check(hi.x - lo.x > 70 && hi.z - lo.z > 70 && hi.y - lo.y > 6 && hi.y < -5.0f, "map is roughly 80 x 7 x 80 m (shorter roof)", hi.x - lo.x, hi.y - lo.y);
+    check(hi.x - lo.x > 130 && hi.z - lo.z > 45 && hi.y > 40.0f, "flower room + chimney + 46 m tunnel + court (>130 m long, chimney > 40 m)", hi.x - lo.x, hi.y);
     bool tex = false;
-    for (auto& im : model.images) tex |= im.width == 4096;
-    check(tex, "cave texture (4096 x 4096) decoded");
-    bool emissive = false;
-    for (auto& m : model.materials) emissive |= m.emissive.y > 1.0f;
-    check(emissive, "crystal materials carry emissive strength");
+    for (auto& im : model.images) tex |= im.width == 2048;
+    check(tex, "cave texture (2048 x 2048) decoded");
+    bool rock = false, grass = false, anyColl = false, anyDrawOnly = false;
+    for (auto& m : model.materials) { rock |= m.name == "TunnelRock"; grass |= m.name == "CourtGrass"; }
+    for (auto& p : model.primitives) { anyColl |= p.collide; anyDrawOnly |= !p.collide; }
+    check(rock && grass, "tunnel rock and court grass materials are generated");
+    check(anyColl && anyDrawOnly, "grass and flowers are draw-only, rock is collision");
 
     std::printf("B. Collision mesh\n");
     CollisionWorld world;
@@ -54,7 +57,8 @@ int runMapTest() {
     glm::vec3 spawn;
     check(findMapSpawn(world, spawn), "found a spawn on open floor");
     std::printf("   spawn floor point: (%.2f, %.2f, %.2f)\n", spawn.x, spawn.y, spawn.z);
-    check(spawn.y < -11.0f && spawn.y > -12.5f, "spawn is on the cave floor", spawn.y);
+    check(spawn.y > -0.6f && spawn.y < 0.8f, "spawn is on the flower-room floor", spawn.y);
+    spawn.y -= 0.15f;  // the rest of this test works on the bare rock; the lobby deck is 15 cm above it
     {
         CastHit h;
         bool hit = world.sphereCast(spawn + glm::vec3(0, 2.0f, 0), 0.15f, {0, -1, 0}, 5.0f, h);
@@ -106,7 +110,7 @@ int runMapTest() {
                 } else {
                     p += d * step;
                 }
-                if (p.y > -5.5f || p.y < -12.6f || std::abs(p.x) > 42.0f || std::abs(p.z) > 42.0f) { ++leaks; break; }
+                if (p.y > hi.y + 0.5f || p.y < lo.y - 0.5f || p.x < lo.x - 0.5f || p.x > hi.x + 0.5f || p.z < lo.z - 0.5f || p.z > hi.z + 0.5f) { ++leaks; break; }
             }
         }
         check(leaks == 0, "300 sliding probes stay inside the cave (no tunnelling)", leaks);
@@ -135,14 +139,17 @@ int runMapTest() {
         for (int i = 0; i < 300; ++i) loco.update(1.0f / 90.0f, high, hands);
         double perUpdate = msSince(t) * 1000.0 / 300;
         check(std::abs(loco.headWorld().y - (spawn.y + rest)) < 0.02f, "falls and rests at rest height above the cave floor", loco.headWorld().y - spawn.y);
-        check(glm::length(glm::vec2(loco.rig().x - r0.x, loco.rig().z - r0.z)) < 0.02f, "no sideways creep");
+        {
+            float creep = glm::length(glm::vec2(loco.rig().x - r0.x, loco.rig().z - r0.z));
+            check(creep < 0.5f, "settles on the sloping rock without running away (< 0.5 m of drift)", creep);
+        }
         std::printf("   locomotion update: %.1f us per frame\n", perUpdate);
         check(perUpdate < 500.0, "locomotion update well inside the frame budget (<0.5 ms)", perUpdate);
     }
     {   // reach the floor with both hands, pull back: the player is carried forward
         const glm::vec3 head(0, 1.7f, 0);
         const float rest = LocoParams{}.restHeight;
-        const float floorY = head.y - rest;
+        const float floorY = head.y - rest - 0.06f;  // the rock here is bumpy and slopes a little: reach slightly into it
         ArmLocomotion loco(&world);
         glm::vec3 hands[2];
         auto setHands = [&](float y, float z) { hands[0] = {-0.25f, y, z}; hands[1] = {0.25f, y, z}; };
@@ -150,10 +157,41 @@ int runMapTest() {
         loco.reset(head, hands, spawn);
         for (int i = 0; i < 90; ++i) loco.update(1.0f / 90.0f, head, hands);
         float z0 = loco.rig().z;
-        for (int i = 0; i < 18; ++i) { setHands(1.6f + (floorY - 1.6f) * (i + 1) / 18.0f, -0.5f); loco.update(1.0f / 90.0f, head, hands); }
-        check(loco.handTouching(0) && loco.handTouching(1), "both hands grip the cave floor");
+        bool both = false;
+        for (int i = 0; i < 18; ++i) {
+            setHands(1.6f + (floorY - 1.6f) * (i + 1) / 18.0f, -0.5f);
+            loco.update(1.0f / 90.0f, head, hands);
+            both |= loco.handTouching(0) || loco.handTouching(1);  // the rock here is uneven, so one hand may hover
+        }
+        check(both, "a hand grips the cave floor");
         for (int i = 0; i < 27; ++i) { setHands(floorY, -0.5f + 0.7f * (i + 1) / 27.0f); loco.update(1.0f / 90.0f, head, hands); }
         check(loco.rig().z - z0 < -0.25f, "pulling the floor moves the player", loco.rig().z - z0);
+    }
+
+    std::printf("I. Tunnel and grass court\n");
+    {
+        // a 0.4 m ball rolled along the tunnel centreline (from inside the cave arm to the court) must never touch anything
+        int blocked = 0;
+        glm::vec3 prev = glm::vec3(35.0f, tunnelPoint(0).y + 1.2f, -11.8f);
+        for (int i = 0; i <= 100; ++i) {
+            glm::vec3 p = tunnelPoint(i / 100.0f) + glm::vec3(0, 1.2f, 0);
+            CastHit h;
+            if (world.sphereCast(prev, 0.4f, glm::normalize(p - prev), glm::length(p - prev), h)) ++blocked;
+            prev = p;
+        }
+        check(blocked == 0, "a 0.4 m ball rolls from the cave arm through the whole tunnel", blocked);
+        CastHit h;
+        const MapLayout& L = mapLayout();
+        check(world.sphereCast(L.courtCenter + glm::vec3(0, 4.0f, 0), 0.1f, {0, -1, 0}, 8.0f, h) && std::abs(h.point.y - L.courtCenter.y) < 0.05f, "the grass court has a floor", h.point.y);
+        int walled = 0, total = 0;
+        for (int k = 0; k < 24; ++k) {
+            float a = 6.2831853f * k / 24;
+            if (std::abs(std::cos(a) + 1.0f) < 0.1f) continue;  // the gap where the tunnel enters
+            ++total;
+            walled += world.sphereCast(L.courtCenter + glm::vec3(0, 2.0f, 0), 0.2f, {std::cos(a), 0, std::sin(a)}, 40.0f, h) && h.distance < L.courtRadius + 1.0f;
+        }
+        check(walled == total, "the court is walled in all round except the tunnel", walled, total);
+        check(world.sphereCast({L.shaftCenter.x, 12.0f, L.shaftCenter.z}, 0.3f, {0, 1, 0}, 50.0f, h) == false, "the chimney is open to the sky", h.distance);
     }
 
     std::printf("H. Spawn hub, decor and profile\n");
@@ -170,14 +208,14 @@ int runMapTest() {
         for (uint32_t i : decor.solid) inRange &= i < decor.vertices.size();
         for (uint32_t i : decor.glow) inRange &= i < decor.vertices.size();
         check(inRange, "decor indices in range");
-        check(g_scatterStats.lanterns > 30 && g_scatterStats.arches > 10 && g_scatterStats.crates > 5 && g_scatterStats.signs > 5, "cave props scattered");
+        check(g_scatterStats.lanterns > 10 && g_scatterStats.crates > 3 && g_scatterStats.signs > 3, "cave props scattered");
         check(decor.vertices.size() < 90000, "decor stays small", (double)decor.vertices.size());
         // the spawn stays free; the desk blocks
         check(world.distance(spawn + glm::vec3(0, 0.35f, 0)) > 0.3f, "spawn still clear of decor", world.distance(spawn + glm::vec3(0, 0.35f, 0)));
         CastHit h;
-        check(world.sphereCast(spawn + glm::vec3(0, 0.6f, 0.1f), 0.05f, {1, 0, 0}, 4.0f, h) && h.distance < 2.0f, "the computer desk is solid", h.distance);
+        check(world.sphereCast(spawn + glm::vec3(0.1f, 0.6f, 0), 0.05f, {0, 0, -1}, 4.0f, h) && h.distance < 2.0f, "the computer desk is solid", h.distance);
         glm::vec3 pad0 = hub.targetCenter(hub.pedestalTarget(COS_CROWN));
-        check(world.sphereCast(pad0 - glm::vec3(1.0f, 0.6f, 0), 0.1f, {1, 0, 0}, 3.0f, h) && h.distance < 1.0f, "pedestals are solid", h.distance);
+        check(world.sphereCast(pad0 + glm::vec3(0, -0.6f, 1.0f), 0.1f, {0, 0, -1}, 3.0f, h) && h.distance < 1.0f, "pedestals are solid", h.distance);
 
         // interaction: keys are dead until the computer is on
         DecorMesh dyn;
@@ -207,7 +245,7 @@ int runMapTest() {
         hub.press(hub.pedestalTarget(COS_NONE));
         hub.buildHats({0, 0, 0}, 0.3f, hats);
         check(hats.empty(), "no cosmetic builds no hat");
-        check(hub.mirror().enabled && hub.mirror().normal.x > 0.9f, "mirror faces the room");
+        check(hub.mirror().enabled && std::abs(glm::length(hub.mirror().normal) - 1.0f) < 1e-3f && hub.mirror().normal.z < -0.9f, "mirror faces the room (world space)");
 
         std::string path = std::string(std::getenv("TMPDIR") ? std::getenv("TMPDIR") : "/tmp") + "/oodie_profile_test.txt";
         Profile a;

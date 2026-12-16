@@ -55,10 +55,16 @@ void panelLine(DecorBuilder& b, const Panel& p, const std::string& s, float yFro
 }
 }  // namespace
 
-void Hub::build(const CollisionWorld& /*world*/, const glm::vec3& spawnFloor, DecorBuilder& b) {
-    spawn_ = spawnFloor;
-    y0_ = spawnFloor.y;
+void Hub::build(const CollisionWorld& /*world*/, const glm::vec3& spawnFloor, float yaw, DecorBuilder& b) {
+    spawn_ = {1.5f, 0.0f, 0.0f};
+    y0_ = 0.0f;
     const float y0 = y0_;
+    {
+        glm::mat4 R = glm::rotate(glm::mat4(1.0f), yaw, kUp);
+        place_ = glm::translate(glm::mat4(1.0f), spawnFloor - glm::vec3(R * glm::vec4(spawn_, 1.0f))) * R;
+        placeInv_ = glm::inverse(place_);
+        b.setTransform(place_);
+    }
     targets_.clear();
     keyDefs_.clear();
 
@@ -72,13 +78,23 @@ void Hub::build(const CollisionWorld& /*world*/, const glm::vec3& spawnFloor, De
         b.box(c - glm::vec3(0, 0, h), {h, 0.01f, t}, 0, DC_CYAN, true);
     }
 
+    // ---- free-standing stone walls the boards hang on (the lobby), closed at the spawn end, standing on a deck
+    {
+        b.box({1.27f, -0.75f, 5.0f}, {4.3f, 0.75f, 7.8f}, 0, DC_TAN, false, true);
+        b.box({-2.72f, 2.35f, 5.15f}, {0.3f, 2.35f, 7.35f}, 0, DC_STONE, false, true);
+        b.box({5.26f, 2.35f, 5.15f}, {0.3f, 2.35f, 7.35f}, 0, DC_STONE, false, true);
+        b.box({1.27f, 2.35f, -2.5f}, {4.3f, 2.35f, 0.3f}, 0, DC_STONE, false, true);
+        b.box({-2.72f, 4.75f, 5.15f}, {0.38f, 0.07f, 7.43f}, 0, DC_WOOD_DARK);
+        b.box({5.26f, 4.75f, 5.15f}, {0.38f, 0.07f, 7.43f}, 0, DC_WOOD_DARK);
+    }
+
     // ---- west wall: update log + how to play
     {
         Panel p = makePanel(true, y0, zc_[0], 3.2f, 1.9f, 1.2f);
         drawPanel(b, p, DC_WOOD_DARK);
         panelLine(b, p, "UPDATE LOG", 0.1f, 0.036f, DC_AMBER);
-        const char* lines[] = {"- NEW CAVE MAP", "- SHORT ROOF TUNNELS", "- HANDS TURN WITH YOU", "- MIRROR AND COSMETICS",
-                               "- NAME COMPUTER", "- LANTERNS AND SIGNS", "NEXT: ONLINE TAG"};
+        const char* lines[] = {"- NEW FLOWER CAVE MAP", "- NEW PLAYER MODEL", "- SUN SHAFT OVER THE FLOWERS", "- TUNNEL TO THE GRASS COURT",
+                               "- MIRROR AND COSMETICS", "- NAME COMPUTER", "NEXT: ONLINE TAG"};
         float y = 0.5f;
         for (int i = 0; i < 7; i++, y += 0.23f) panelLine(b, p, lines[i], y, 0.02f, i == 6 ? DC_CYAN : DC_WHITE);
 
@@ -182,6 +198,15 @@ void Hub::build(const CollisionWorld& /*world*/, const glm::vec3& spawnFloor, De
     typed_ = profile_.name;
     typedInit_ = true;
     dirty_ = true;
+    b.setTransform(glm::mat4(1.0f));
+    // the mirror was described in the hub's frame; the renderer wants world space
+    {
+        glm::mat3 R(place_);
+        mirror_.center = glm::vec3(place_ * glm::vec4(mirror_.center, 1.0f));
+        mirror_.right = R * mirror_.right;
+        mirror_.up = R * mirror_.up;
+        mirror_.normal = R * mirror_.normal;
+    }
 }
 
 bool Hub::inside(const Target& t, const glm::vec3& p) const {
@@ -194,7 +219,8 @@ bool Hub::targetActive(const Target& t) const {
     return true;
 }
 
-int Hub::pokeAt(const glm::vec3& p) {
+int Hub::pokeAt(const glm::vec3& pWorld) {
+    const glm::vec3 p = glm::vec3(placeInv_ * glm::vec4(pWorld, 1.0f));
     for (const Target& t : targets_)
         if (targetActive(t) && inside(t, p)) return t.id;
     return -1;
@@ -209,7 +235,7 @@ int Hub::pedestalTarget(int cosmetic) const { return kPedBase + cosmetic; }
 int Hub::modeTarget(int mode) const { return kModeBase + mode; }
 glm::vec3 Hub::targetCenter(int id) const {
     for (const Target& t : targets_)
-        if (t.id == id) return t.center;
+        if (t.id == id) return glm::vec3(place_ * glm::vec4(t.center, 1.0f));
     return glm::vec3(0);
 }
 
@@ -287,6 +313,7 @@ bool Hub::takeDynamicMesh(DecorMesh& out) {
 void Hub::rebuildDynamic() {
     dyn_.clear();
     DecorBuilder b(&dyn_);
+    b.setTransform(place_);
     const float y0 = y0_;
     const glm::vec3 east(0, 0, 1);
 
@@ -347,7 +374,7 @@ void Hub::rebuildDynamic() {
     }
 
     // mirror name plate
-    b.textCentered(profile_.name, mirrorPlate_, mirror_.right, kUp, 0.022f, DC_WHITE, true);
+    b.textCentered(profile_.name, mirrorPlate_, glm::vec3(0, 0, -1), kUp, 0.022f, DC_WHITE, true);
 }
 
 void Hub::addCosmetic(DecorBuilder& b, int cosmetic, const glm::mat4& f, float s) {

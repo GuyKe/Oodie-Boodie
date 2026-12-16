@@ -23,6 +23,13 @@ struct MirrorSetup {
     float halfW = 1.0f, halfH = 1.0f;
 };
 
+constexpr int kMaxLights = 6;
+// Extra light added on top of the textures. Negative radius = vertical pool around (x, z) starting at y.
+struct LightSetup {
+    glm::vec4 posRadius{0};
+    glm::vec4 colorIntensity{0};  // rgb, w = intensity (0 = off)
+};
+
 struct SceneFrame {
     glm::mat4 viewProj[2];
     glm::vec4 clear{0.05f, 0.1f, 0.2f, 1.0f};
@@ -32,6 +39,8 @@ struct SceneFrame {
     AvatarDraw avatar;       // skinned character, drawn after the static geometry when visible
     glm::vec3 eyePos[2]{};   // world-space eye positions (the mirror needs them)
     MirrorSetup mirror;
+    LightSetup lights[kMaxLights];
+    glm::vec4 beamColor{0};  // rgb light colour * intensity of the shaft drawn by initBeam
     DecorMesh hats;          // worn cosmetics in world space; only ever drawn in the mirror
 };
 
@@ -48,6 +57,8 @@ public:
     // Call after initLevel and initAvatar (the mirror pipelines need both).
     bool initDecor(const GltfImage& palette, const DecorMesh& staticMesh, uint32_t dynVertexCap, uint32_t dynIndexCap);
     void updateDynamicDecor(const DecorMesh& mesh);
+    // A shaft of light drawn additively after everything else (vertices + indices in mesh.solid). Needs initDecor first.
+    bool initBeam(const DecorMesh& mesh, float yBottom, float yTop);
     // Records, submits (does not wait). The previous frame's fence is waited on first.
     void render(uint32_t imageIndex, const SceneFrame& scene);
     void shutdown();
@@ -77,7 +88,7 @@ private:
 
     bool createMeshes();
     VkPipeline makePipeline(VkShaderModule vs, VkShaderModule fs, const VkPipelineVertexInputStateCreateInfo& vi, VkPipelineLayout layout,
-                            VkCullModeFlags cull = VK_CULL_MODE_BACK_BIT);
+                            VkCullModeFlags cull = VK_CULL_MODE_BACK_BIT, bool additive = false);
     bool ensureLevelPipeline();
     struct DecorSlot {
         VkContext::Buffer vb, ib;
@@ -145,6 +156,8 @@ private:
     DecorSlot staticDecor_, dynDecor_, hatDecor_;
     DecorMesh pendingDyn_;
     bool pendingDynValid_ = false;
-    VkPipeline levelMirrorPipeline_ = VK_NULL_HANDLE, skinMirrorPipeline_ = VK_NULL_HANDLE;
+    VkPipeline levelMirrorPipeline_ = VK_NULL_HANDLE, skinMirrorPipeline_ = VK_NULL_HANDLE, beamPipeline_ = VK_NULL_HANDLE;
+    DecorSlot beamDecor_;
+    float beamY_[2] = {0, 1};
     Mesh meshes_[MESH_COUNT];
 };

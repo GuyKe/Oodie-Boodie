@@ -50,7 +50,8 @@ GltfImage decorPaletteImage() {
 void DecorBuilder::addQuad(const glm::vec3 p[4], const glm::vec3& n, int color, bool glow) {
     const uint32_t base = (uint32_t)out_->vertices.size();
     const glm::vec2 uv = swatchUv(color);
-    for (int i = 0; i < 4; ++i) out_->vertices.push_back({p[i], n, uv});
+    const glm::vec3 nw = glm::mat3(xf_) * n;
+    for (int i = 0; i < 4; ++i) out_->vertices.push_back({glm::vec3(xf_ * glm::vec4(p[i], 1.0f)), nw, uv});
     auto& idx = glow ? out_->glow : out_->solid;
     const uint32_t t[6] = {0, 1, 2, 0, 2, 3};
     for (uint32_t i : t) idx.push_back(base + i);
@@ -81,7 +82,7 @@ void DecorBuilder::boxM(const glm::mat4& m, const glm::vec3& h, int color, bool 
     }
     if (collide) {
         const uint32_t base = (uint32_t)colPos_.size();
-        for (int i = 0; i < 8; ++i) colPos_.push_back(c[i]);
+        for (int i = 0; i < 8; ++i) colPos_.push_back(glm::vec3(xf_ * glm::vec4(c[i], 1.0f)));
         for (const Face& f : faces) {
             const uint32_t t[6] = {0, 1, 2, 0, 2, 3};
             // face corner ids are corner indices already; reuse them

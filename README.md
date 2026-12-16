@@ -18,7 +18,7 @@ A native (no game engine) VR arm-locomotion tag game. C++20, OpenXR, Vulkan. Tar
 | **N1** arm locomotion (port of the supplied reference package) | ported; scripted headless tests pass (`--loco-test`); **not yet felt on a headset** |
 | Hand contact haptics (replaces the N0 trigger buzz) | code written, untested on controllers |
 | **Spawn hub + props**: update-log and how-to boards, a standing mirror (single-pass planar reflection of the avatar and hats), a poke-to-power computer for setting your name, cosmetic pedestals (miner helmet, top hat, crown, bunny ears), game-mode pads (only Free Play is live), plus lanterns, timber arches, crates and signs scattered through the caves. All text is real depth-tested geometry (5x7 block font), saved in `oodie_profile.txt` | headless renders, tests and a Monado run; **not yet seen on a headset** |
-| **Map**: the mine cave (`assets/map.glb`, 203k triangles, 4096² texture, emissive crystals) drawn and used for collision; the player spawns on its floor | working in headless renders and tests; **not yet seen on a headset** |
+| **Map**: the flower room (`assets/map.glb`, a baked-dark cave dome with a chimney and a patch of flowers and grass). At load we open its dead-end arm, grow a 46 m tunnel from it to a grass court (rim wall, copy of the grass), and cut the chimney's cap open for a sun shaft (additive beam + light pool). The player spawns on a deck in a walled lobby (the hub) | working in headless renders and tests; **not yet seen on a headset** |
 | **Player model**: rigged gorilla (`assets/playermodel.glb`), skinned + textured, arms IK-posed from your hands | working in headless renders and tests; **not yet seen on a headset** |
 
 ## Build and run (desktop)
@@ -94,7 +94,7 @@ culling would otherwise show the inside of the arms. Not done: the normal map is
     src/locomotion/ arm_locomotion (the port), collision_world (boxes + a triangle-mesh BVH, exact sphere sweeps)
     src/decor/      palette-coloured box + block-font text mesh builder
     src/world/      spawn hub (boards, mirror, computer, cosmetics, modes), cave prop scatter, saved profile
-    src/app/        app (frame loop), scene + level (gray-box level and the cave map), map_asset (.incbin), render_test, loco/avatar/map tests
+    src/app/        app (frame loop), scene + level (gray-box level and the cave map), map_build (tunnel, court, lighting layout), map_asset (.incbin), render_test, loco/avatar/map tests
     android/        Gradle project wrapping the CMake build
 
 ## Known N0 shortcuts (deliberate)
@@ -106,9 +106,9 @@ culling would otherwise show the inside of the arms. Not done: the normal map is
 - Collision is a small built-in world (boxes plus a two-sided triangle mesh with a BVH) with exact sphere sweeps,
   not Jolt. It exposes only `sphereCast`, `depenetrate` and `distance`, so a physics engine can replace it.
   The whole map, props and crystals included, is collision; nothing is grabbable-vs-solid yet and surfaces have
-  no per-material slipperiness. The 14 MB map is linked with `.incbin` (ELF only: Linux and Android).
+  no per-material slipperiness. The 5 MB map is linked with `.incbin` (ELF only: Linux and Android).
 - The map is drawn two-sided with one directional light plus ambient and no shadows; crystals just add their
-  emissive colour (no bloom). There is no miner's lamp, so the lit look is flat.
+  emissive colour (no bloom). The cave texture is a nearly black baked atlas, so a little constant fill and a few point lights (sun pool, tunnel lanterns, daylight at the tunnel end) are added in the fragment shaders.
 - The reference used a Unity Rigidbody for free flight. Here that is `moveBody()` (head + one body sphere,
   slide on contact, simple horizontal friction) plus a depenetration step. Its feel is unproven.
 - Turning (`Turn()` in the reference) is not ported; there is no thumbstick action yet.

@@ -10,6 +10,7 @@
 #include "level.h"
 #include "scene.h"
 #include "world/world_decor.h"
+#include "map_build.h"
 
 bool App::init(const PlatformInfo& platform) {
     if (!xr_.init(platform, &vk_)) return false;
@@ -59,6 +60,9 @@ bool App::init(const PlatformInfo& platform) {
             buildWorldDecor(world_, spawn_, mapLo_, mapHi_, hub_, decor);
             if (renderer_.initDecor(decorPaletteImage(), decor, kDecorDynVertices, kDecorDynIndices)) {
                 decorOn_ = true;
+                DecorMesh beam;
+                buildShaftBeam(beam, mapLayout().shaftCenter.y);
+                if (!renderer_.initBeam(beam, mapLayout().shaftCenter.y, mapLayout().shaftTop - 1.0f)) LOGW("Light shaft unavailable");
                 LOGI("Decor ready: %zu vertices, %zu triangles (%d lanterns, %d arches, %d crate piles, %d signs)", decor.vertices.size(),
                      (decor.solid.size() + decor.glow.size()) / 3, g_scatterStats.lanterns, g_scatterStats.arches, g_scatterStats.crates, g_scatterStats.signs);
             } else {

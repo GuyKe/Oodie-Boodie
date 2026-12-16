@@ -26,6 +26,8 @@ class DecorBuilder {
 public:
     // collide: also record the box as collision triangles (see collisionPositions/Indices).
     explicit DecorBuilder(DecorMesh* out) : out_(out) {}
+    // Everything emitted afterwards (geometry and collision) is moved by this rigid transform.
+    void setTransform(const glm::mat4& t) { xf_ = t; }
 
     // Axis-aligned box rotated by `yaw` (radians, about +Y) around its centre.
     void box(const glm::vec3& center, const glm::vec3& half, float yaw, int color, bool glow = false, bool collide = false);
@@ -47,6 +49,7 @@ public:
 private:
     void addQuad(const glm::vec3 p[4], const glm::vec3& n, int color, bool glow);
     DecorMesh* out_;
+    glm::mat4 xf_{1.0f};
     std::vector<glm::vec3> colPos_;
     std::vector<uint32_t> colIdx_;
 };

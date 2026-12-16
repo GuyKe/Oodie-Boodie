@@ -1,5 +1,7 @@
 #include "world_decor.h"
 
+#include "app/map_build.h"
+
 #include <glm/gtc/matrix_transform.hpp>
 #include <cmath>
 #include <cstdio>
@@ -143,7 +145,9 @@ struct Scatter {
             if (g_scatterStats.lanterns >= 70 && g_scatterStats.arches >= 30 && g_scatterStats.crates >= 30 && g_scatterStats.signs >= 24) break;
             glm::vec3 p(rng.range(lo.x, hi.x), rng.range(lo.y, hi.y), rng.range(lo.z, hi.z));
             // keep away from the hand-built spawn tunnel
-            if (std::fabs(p.y - spawn.y) < 9.0f && p.x > spawn.x - 8 && p.x < spawn.x + 8 && p.z > spawn.z - 5 && p.z < spawn.z + 14) continue;
+            if (p.x > -27.0f && p.x < -6.0f && p.z > -9.0f && p.z < 6.0f) continue;  // the spawn lobby
+            if (glm::distance(glm::vec2(p.x, p.z), glm::vec2(4.0f, 3.0f)) < 14.5f && p.y < 8.0f) continue;  // the flower patch
+            if (glm::distance(glm::vec2(p.x, p.z), glm::vec2(mapLayout().courtCenter.x, mapLayout().courtCenter.z)) < 16.5f) continue;  // the grass court
             if (w.distance(p) < 1.0f) continue;  // not open space
             CastHit up, down;
             bool hasCeil = cast(p, {0, 1, 0}, 9.0f, 0.08f, up);
@@ -187,8 +191,14 @@ void buildWorldDecor(CollisionWorld& world, const glm::vec3& spawnFloor, const g
     out.clear();
     g_scatterStats = ScatterStats();
     DecorBuilder b(&out);
-    hub.build(world, spawnFloor, b);
+    hub.build(world, spawnFloor, mapLayout().lobbyYaw, b);
     Scatter s{world, b, Rng(), {}, {}, {}, {}};
+    for (int i = 0; i < 3; ++i) {  // lanterns above the tunnel's three lights
+        glm::vec3 p = mapLayout().tunnelStart;
+        p = tunnelPoint(0.2f + 0.3f * i);
+        CastHit up;
+        if (world.sphereCast(p + glm::vec3(0, 1.0f, 0), 0.08f, {0, 1, 0}, 9.0f, up)) s.lantern(up.point, 0.4f);
+    }
     s.run(lo, hi, spawnFloor);
     world.setExtraMesh(b.collisionPositions(), b.collisionIndices());
 }

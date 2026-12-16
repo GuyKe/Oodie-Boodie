@@ -14,7 +14,9 @@
 class Hub {
 public:
     // Walls are measured from the collision world so boards sit flush with the real cave surface.
-    void build(const CollisionWorld& world, const glm::vec3& spawnFloor, DecorBuilder& out);
+    // The hub is laid out in its own frame (spawn at local (1.5, 0, 0), lobby running along local +z) and placed so
+    // that the local spawn lands on `spawnFloor` with local +z pointing along yaw (radians about +y).
+    void build(const CollisionWorld& world, const glm::vec3& spawnFloor, float yaw, DecorBuilder& out);
 
     void setProfile(const Profile& p) { profile_ = p; dirty_ = true; }
     const Profile& profile() const { return profile_; }
@@ -37,7 +39,7 @@ public:
     int keyTarget(char c) const;      // id of the key labelled c ('<' = delete, '\n' = OK), or -1
     int pedestalTarget(int cosmetic) const;
     int modeTarget(int mode) const;
-    glm::vec3 targetCenter(int id) const;
+    glm::vec3 targetCenter(int id) const;  // world space
 
     static void addCosmetic(DecorBuilder& b, int cosmetic, const glm::mat4& frame, float scale);
 
@@ -74,5 +76,6 @@ private:
     struct KeyDef { char ch; int special; };  // special: 0 letter/digit, 1 delete, 2 ok
     std::vector<KeyDef> keyDefs_;
     glm::vec3 screenCenter_{0}, mirrorPlate_{0}, modeBoard_{0}, pedestalBase_{0};
-    MirrorSetup mirror_;
+    MirrorSetup mirror_;  // world space
+    glm::mat4 place_{1.0f}, placeInv_{1.0f};  // local -> world and back
 };

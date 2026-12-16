@@ -43,7 +43,7 @@ endif()
 set(SHADER_GEN_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
 file(MAKE_DIRECTORY ${SHADER_GEN_DIR})
 set(SHADER_HEADERS)
-foreach(entry scene.vert scene.frag skin.vert skin.frag level.vert level.frag mirror.frag)
+foreach(entry scene.vert scene.frag skin.vert skin.frag level.vert level.frag mirror.frag beam.frag)
   string(REPLACE "." ";" entry_parts ${entry})
   list(GET entry_parts 0 shader)
   list(GET entry_parts 1 stage)
@@ -102,6 +102,7 @@ add_library(oodie_core STATIC
   src/app/app.cpp
   src/app/scene.cpp
   src/app/level.cpp
+  src/app/map_build.cpp
   src/app/map_asset.cpp
   src/app/map_test.cpp
   src/app/loco_test.cpp

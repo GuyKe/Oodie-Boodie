@@ -3,6 +3,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include "level.h"
+#include "map_build.h"
 
 namespace {
 glm::mat4 xform(glm::vec3 pos, glm::vec3 scale, glm::quat rot = glm::quat(1, 0, 0, 0)) {
@@ -20,7 +21,15 @@ void buildScene(SceneFrame& out, const XrFrame& frame, bool handMarkers, bool ma
 
     if (mapLevel) {
         out.drawLevel = true;
-        out.clear = glm::vec4(0.01f, 0.01f, 0.015f, 1.0f);  // underground: no sky
+        out.clear = glm::vec4(0.42f, 0.62f, 0.92f, 1.0f);  // the sky, seen through the chimney and over the grass court
+        const MapLayout& L = mapLayout();
+        out.lights[0] = {{L.shaftCenter.x, L.shaftCenter.y, L.shaftCenter.z, -L.poolRadius}, {1.0f, 0.88f, 0.55f, 0.9f}};  // sunlight pool under the chimney
+        out.lights[1] = {{L.tunnelEnd.x + 8.0f, L.tunnelEnd.y + 3.0f, L.tunnelEnd.z, 34.0f}, {1.0f, 0.96f, 0.85f, 1.0f}};   // daylight at the tunnel's end
+        for (int i = 0; i < 3; ++i) {
+            glm::vec3 p = tunnelPoint(0.2f + 0.3f * i) + glm::vec3(0, 3.0f, 0);
+            out.lights[2 + i] = {{p.x, p.y, p.z, 13.0f}, {1.0f, 0.65f, 0.25f, 0.8f}};  // lanterns along the tunnel
+        }
+        out.beamColor = glm::vec4(1.0f, 0.85f, 0.5f, 0.0f) * 0.10f;
     } else {
         // Floor: 40 m square with a 1 m grid. y = 0 is the real floor (STAGE space).
         out.draws.push_back({MESH_QUAD, xform({0, 0, 0}, {40, 1, 40}), {0.08f, 0.2f, 0.1f, 1}, true});

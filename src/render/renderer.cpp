@@ -7,6 +7,7 @@
 #include "level_frag_spv.h"
 #include "level_vert_spv.h"
 #include "mirror_frag_spv.h"
+#include "beam_frag_spv.h"
 #include "scene_frag_spv.h"
 #include "scene_vert_spv.h"
 #include "skin_frag_spv.h"
@@ -23,6 +24,8 @@ struct FrameUbo {
     glm::vec4 mirrorRight;   // xyz = right, w = half width
     glm::vec4 mirrorUp;      // xyz = up, w = half height
     glm::vec4 mirrorNormal;
+    glm::vec4 lightPos[kMaxLights];
+    glm::vec4 lightCol[kMaxLights];
 };
 struct Push {
     glm::mat4 model;
@@ -44,7 +47,7 @@ VkShaderModule Renderer::makeShader(const uint8_t* code, size_t size) {
 }
 
 VkPipeline Renderer::makePipeline(VkShaderModule vs, VkShaderModule fs, const VkPipelineVertexInputStateCreateInfo& vi, VkPipelineLayout layout,
-                                  VkCullModeFlags cull) {
+                                  VkCullModeFlags cull, bool additive) {
     VkPipelineShaderStageCreateInfo stages[2]{};
     stages[0] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, vs, "main", nullptr};
     stages[1] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, fs, "main", nullptr};
@@ -66,6 +69,12 @@ VkPipeline Renderer::makePipeline(VkShaderModule vs, VkShaderModule fs, const Vk
     ds.depthCompareOp = VK_COMPARE_OP_LESS;
     VkPipelineColorBlendAttachmentState cba{};
     cba.colorWriteMask = 0xF;
+    if (additive) {  // light adds to what is behind it and never hides anything
+        cba.blendEnable = VK_TRUE;
+        cba.srcColorBlendFactor = cba.dstColorBlendFactor = cba.srcAlphaBlendFactor = cba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+        cba.colorBlendOp = cba.alphaBlendOp = VK_BLEND_OP_ADD;
+        ds.depthWriteEnable = VK_FALSE;
+    }
     VkPipelineColorBlendStateCreateInfo cb{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
     cb.attachmentCount = 1;
     cb.pAttachments = &cba;
@@ -352,6 +361,10 @@ void Renderer::render(uint32_t imageIndex, const SceneFrame& scene) {
     ubo.mirrorRight = glm::vec4(scene.mirror.right, scene.mirror.halfW);
     ubo.mirrorUp = glm::vec4(scene.mirror.up, scene.mirror.halfH);
     ubo.mirrorNormal = glm::vec4(scene.mirror.normal, 0.0f);
+    for (int i = 0; i < kMaxLights; ++i) {
+        ubo.lightPos[i] = scene.lights[i].posRadius;
+        ubo.lightCol[i] = scene.lights[i].colorIntensity;
+    }
     std::memcpy(uniformBuf_.mapped, &ubo, sizeof(ubo));
     if (pendingDynValid_ && decorReady_) {  // the GPU is idle here (fence waited), so the dynamic mesh can be rewritten
         writeDecorSlot(dynDecor_, pendingDyn_, nullptr);
@@ -455,6 +468,17 @@ void Renderer::render(uint32_t imageIndex, const SceneFrame& scene) {
             drawDecorSlot(hatDecor_);
         }
     }
+    if (scene.drawLevel && beamPipeline_ && beamDecor_.solidCount) {
+        vkCmdBindPipeline(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, beamPipeline_);
+        vkCmdBindDescriptorSets(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, skinLayout_, 0, 1, &descSet_, 0, nullptr);
+        vkCmdBindDescriptorSets(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, skinLayout_, 1, 1, &decorSet_, 0, nullptr);
+        VkDeviceSize zero = 0;
+        vkCmdBindVertexBuffers(cmd_, 0, 1, &beamDecor_.vb.buffer, &zero);
+        vkCmdBindIndexBuffer(cmd_, beamDecor_.ib.buffer, 0, VK_INDEX_TYPE_UINT32);
+        Push p{glm::mat4(1.0f), scene.beamColor, glm::vec4(beamY_[0], beamY_[1], 0.0f, 0.0f)};
+        vkCmdPushConstants(cmd_, skinLayout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(p), &p);
+        vkCmdDrawIndexed(cmd_, beamDecor_.solidCount, 1, 0, 0, 0);
+    }
     vkCmdEndRenderPass(cmd_);
     vkEndCommandBuffer(cmd_);
 
@@ -470,13 +494,14 @@ void Renderer::shutdown() {
     VkDevice dev = ctx_->device;
     vkDeviceWaitIdle(dev);
     if (levelMirrorPipeline_) vkDestroyPipeline(dev, levelMirrorPipeline_, nullptr);
+    if (beamPipeline_) vkDestroyPipeline(dev, beamPipeline_, nullptr);
     if (skinMirrorPipeline_) vkDestroyPipeline(dev, skinMirrorPipeline_, nullptr);
     if (decorPool_) vkDestroyDescriptorPool(dev, decorPool_, nullptr);
     if (decorPalette_.sampler) vkDestroySampler(dev, decorPalette_.sampler, nullptr);
     if (decorPalette_.view) vkDestroyImageView(dev, decorPalette_.view, nullptr);
     if (decorPalette_.image) vkDestroyImage(dev, decorPalette_.image, nullptr);
     if (decorPalette_.memory) vkFreeMemory(dev, decorPalette_.memory, nullptr);
-    for (DecorSlot* sl : {&staticDecor_, &dynDecor_, &hatDecor_}) {
+    for (DecorSlot* sl : {&staticDecor_, &dynDecor_, &hatDecor_, &beamDecor_}) {
         ctx_->destroyBuffer(sl->vb);
         ctx_->destroyBuffer(sl->ib);
     }
@@ -869,6 +894,30 @@ void Renderer::drawDecorSlot(const DecorSlot& slot) {
 void Renderer::updateDynamicDecor(const DecorMesh& mesh) {
     pendingDyn_ = mesh;
     pendingDynValid_ = true;
+}
+
+bool Renderer::initBeam(const DecorMesh& mesh, float yBottom, float yTop) {
+    if (!decorReady_ || !createDecorSlot(beamDecor_, (uint32_t)mesh.vertices.size(), (uint32_t)mesh.solid.size())) return false;
+    writeDecorSlot(beamDecor_, mesh, nullptr);
+    beamDecor_.glowCount = 0;
+    beamY_[0] = yBottom;
+    beamY_[1] = yTop;
+    VkDevice dev = ctx_->device;
+    VkShaderModule vs = makeShader(level_vert_spv, level_vert_spv_size);
+    VkShaderModule fs = makeShader(beam_frag_spv, beam_frag_spv_size);
+    VkVertexInputBindingDescription vb{0, sizeof(StaticVertex), VK_VERTEX_INPUT_RATE_VERTEX};
+    VkVertexInputAttributeDescription va[3] = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, (uint32_t)offsetof(StaticVertex, pos)},
+                                               {1, 0, VK_FORMAT_R32G32B32_SFLOAT, (uint32_t)offsetof(StaticVertex, normal)},
+                                               {2, 0, VK_FORMAT_R32G32_SFLOAT, (uint32_t)offsetof(StaticVertex, uv)}};
+    VkPipelineVertexInputStateCreateInfo vi{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+    vi.vertexBindingDescriptionCount = 1;
+    vi.pVertexBindingDescriptions = &vb;
+    vi.vertexAttributeDescriptionCount = 3;
+    vi.pVertexAttributeDescriptions = va;
+    beamPipeline_ = makePipeline(vs, fs, vi, skinLayout_, VK_CULL_MODE_NONE, true);
+    vkDestroyShaderModule(dev, vs, nullptr);
+    vkDestroyShaderModule(dev, fs, nullptr);
+    return beamPipeline_ != VK_NULL_HANDLE;
 }
 
 bool Renderer::initDecor(const GltfImage& palette, const DecorMesh& staticMesh, uint32_t dynVertexCap, uint32_t dynIndexCap) {

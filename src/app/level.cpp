@@ -3,6 +3,7 @@
 #include <cmath>
 
 #include "map_asset.h"
+#include "map_build.h"
 
 const std::vector<LevelBox>& levelBoxes() {
     static const std::vector<LevelBox> boxes = {
@@ -29,42 +30,29 @@ void buildLevelCollision(CollisionWorld& world) {
     }
 }
 
-bool loadMapModel(GltfStaticModel& out, std::string* err) { return loadStaticGlb(mapGlbData(), mapGlbSize(), out, err); }
+bool loadMapModel(GltfStaticModel& out, std::string* err) {
+    if (!loadStaticGlb(mapGlbData(), mapGlbSize(), out, err)) return false;
+    finishMap(out);
+    return true;
+}
 
 void buildMapCollision(const GltfStaticModel& model, CollisionWorld& world) {
     std::vector<glm::vec3> pos(model.vertices.size());
     for (size_t i = 0; i < pos.size(); ++i) pos[i] = model.vertices[i].pos;
-    world.setMesh(pos, model.indices);
+    std::vector<uint32_t> idx;
+    for (const GltfPrimitive& p : model.primitives)
+        if (p.collide) idx.insert(idx.end(), model.indices.begin() + p.firstIndex, model.indices.begin() + p.firstIndex + p.indexCount);
+    world.setMesh(pos, idx);
 }
 
 bool findMapSpawn(const CollisionWorld& world, glm::vec3& floorPoint) {
-    // Walk outward from the map centre in rings; accept the first spot that is open floor with room to stand
-    // and move: floor straight below, free space all around at head height, and a real ceiling overhead.
-    constexpr float kProbeTop = -6.0f;  // just under the roof of the cave (it tops out near y = -5.8)
-    for (int ring = 0; ring <= 30; ++ring) {
-        const float radius = ring * 1.5f;
-        const int steps = ring == 0 ? 1 : 8 * ring;
-        for (int i = 0; i < steps; ++i) {
-            const float a = 6.2831853f * i / steps;
-            const float x = radius * std::cos(a), z = radius * std::sin(a);
-            CastHit down;
-            if (!world.sphereCast({x, kProbeTop, z}, 0.0f, {0, -1, 0}, 40.0f, down)) continue;
-            if (down.normal.y < 0.95f || down.point.y > -11.0f) continue;  // want a level floor, not a ledge
-            const float floorY = down.point.y;
-            const glm::vec3 chest(x, floorY + 1.6f, z);
-            glm::vec3 push;
-            if (world.depenetrate(chest, 1.0f, push)) continue;  // something within 1 m of standing there (floor excluded)
-            bool clear = true;
-            for (int k = 0; k < 8 && clear; ++k) {
-                const float b = 6.2831853f * k / 8;
-                CastHit h;
-                clear = !world.sphereCast(chest, 0.3f, {std::cos(b), 0, std::sin(b)}, 2.0f, h);
-            }
-            CastHit up;
-            if (!clear || !world.sphereCast(chest, 0.3f, {0, 1, 0}, 14.0f, up)) continue;  // need a ceiling, not the void
-            floorPoint = {x, floorY, z};
-            return true;
-        }
-    }
-    return false;
+    // The spawn is a fixed spot in the flower room (see map_build); only the floor height comes from the map.
+    const glm::vec3 want = mapLayout().spawn;
+    CastHit down;
+    if (!world.sphereCast({want.x, 6.0f, want.z}, 0.0f, {0, -1, 0}, 20.0f, down) || down.normal.y < 0.9f) return false;
+    const glm::vec3 chest(want.x, down.point.y + 1.2f, want.z);
+    glm::vec3 push;
+    if (world.depenetrate(chest, 0.6f, push)) return false;
+    floorPoint = {want.x, down.point.y + 0.15f, want.z};  // the lobby's deck sits 15 cm above the rock
+    return true;
 }

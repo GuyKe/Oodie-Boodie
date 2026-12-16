@@ -32,6 +32,7 @@ struct GltfPrimitive {
     uint32_t firstIndex = 0, indexCount = 0;
     int material = -1;
     uint32_t flippedTriangles = 0;  // triangles the loader reversed to agree with the normals
+    bool collide = true;            // used for collision (scenery such as grass blades is draw-only)
 };
 struct GltfNode {
     std::string name;
