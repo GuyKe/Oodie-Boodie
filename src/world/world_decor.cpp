@@ -145,9 +145,9 @@ struct Scatter {
             if (g_scatterStats.lanterns >= 70 && g_scatterStats.arches >= 30 && g_scatterStats.crates >= 30 && g_scatterStats.signs >= 24) break;
             glm::vec3 p(rng.range(lo.x, hi.x), rng.range(lo.y, hi.y), rng.range(lo.z, hi.z));
             // keep away from the hand-built spawn tunnel
-            if (p.x > -27.0f && p.x < -6.0f && p.z > -9.0f && p.z < 6.0f) continue;  // the spawn lobby
-            if (glm::distance(glm::vec2(p.x, p.z), glm::vec2(4.0f, 3.0f)) < 14.5f && p.y < 8.0f) continue;  // the flower patch
-            if (glm::distance(glm::vec2(p.x, p.z), glm::vec2(mapLayout().courtCenter.x, mapLayout().courtCenter.z)) < 16.5f) continue;  // the grass court
+            if (p.x > spawn.x - 7.0f && p.x < spawn.x + 14.0f && p.z > spawn.z - 6.0f && p.z < spawn.z + 9.0f) continue;  // the spawn lobby
+            if (glm::distance(glm::vec2(p.x, p.z), glm::vec2(mapLayout().shaftCenter.x, mapLayout().shaftCenter.z)) < mapLayout().poolRadius * 1.3f && p.y < 8.0f) continue;  // the flower patch
+            if (glm::distance(glm::vec2(p.x, p.z), glm::vec2(mapLayout().courtCenter.x, mapLayout().courtCenter.z)) < mapLayout().courtRadius + 1.5f) continue;  // the grass court
             if (w.distance(p) < 1.0f) continue;  // not open space
             CastHit up, down;
             bool hasCeil = cast(p, {0, 1, 0}, 9.0f, 0.08f, up);

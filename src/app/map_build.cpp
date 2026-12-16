@@ -17,7 +17,7 @@ float smooth(float a, float b, float x) {
 
 MapLayout makeLayout() {
     MapLayout l;
-    l.spawn = {-20.0f, 0.0f, -3.0f};
+    l.spawn = {-1.0f, 0.0f, 3.0f};  // at the edge of the light, as if you had just fallen in
     l.shaftCenter = {4.0f, -0.2f, 3.0f};
     l.tunnelStart = {kTunnelX0, kFloor0, kTunnelZ0};
     l.tunnelEnd = {kTunnelX0 + kTunnelLen, kFloor1, kTunnelZ0};
@@ -120,15 +120,33 @@ glm::vec3 tunnelCentre(float ss) {
     float ramp = smooth(0, 10, ss) * (1.0f - smooth(kTunnelLen - 14, kTunnelLen - 4, ss));
     return glm::vec3(kTunnelX0 + ss, kFloor0 + (kFloor1 - kFloor0) * smooth(0, kTunnelLen, ss), kTunnelZ0 + 5.5f * std::sin(ss * 0.11f) * ramp);
 }
-glm::vec3 tunnelPoint(float s) { return tunnelCentre(s * kTunnelLen); }
+glm::vec3 tunnelPoint(float s) { return tunnelCentre(s * kTunnelLen) * kMapScale; }
 
-const MapLayout& mapLayout() {
+const MapLayout& authoringLayout() {
     static const MapLayout l = makeLayout();
     return l;
 }
 
+const MapLayout& mapLayout() {
+    static const MapLayout l = [] {
+        MapLayout a = makeLayout();
+        const float k = kMapScale;
+        a.spawn *= k;
+        a.shaftCenter *= k;
+        a.shaftTop *= k;
+        a.shaftRadius *= k;
+        a.poolRadius *= k;
+        a.tunnelStart *= k;
+        a.tunnelEnd *= k;
+        a.courtCenter *= k;
+        a.courtRadius *= k;
+        return a;
+    }();
+    return l;
+}
+
 void finishMap(GltfStaticModel& model) {
-    const MapLayout& L = mapLayout();
+    const MapLayout& L = authoringLayout();
     // --- scenery that is only drawn
     for (GltfPrimitive& p : model.primitives)
         if (p.materialName == "Flowers" || p.materialName == "Grass") p.collide = false;
@@ -143,7 +161,7 @@ void finishMap(GltfStaticModel& model) {
         for (uint32_t i = p.firstIndex; i < p.firstIndex + p.indexCount; i += 3) {
             glm::vec3 c = (model.vertices[model.indices[i]].pos + model.vertices[model.indices[i + 1]].pos + model.vertices[model.indices[i + 2]].pos) / 3.0f;
             if (p.collide && c.x > kCutX) continue;
-            if (p.collide && c.y > 45.2f && glm::distance(glm::vec2(c.x, c.z), glm::vec2(mapLayout().shaftCenter.x, mapLayout().shaftCenter.z)) < 3.8f) continue;  // the hole in the chimney's cap
+            if (p.collide && c.y > 45.2f && glm::distance(glm::vec2(c.x, c.z), glm::vec2(L.shaftCenter.x, L.shaftCenter.z)) < 3.8f) continue;  // the hole in the chimney's cap
             newIdx.insert(newIdx.end(), {model.indices[i], model.indices[i + 1], model.indices[i + 2]});
         }
         p.firstIndex = first;
@@ -265,6 +283,9 @@ void finishMap(GltfStaticModel& model) {
             addPrimitive(model, mo, src.materialName.c_str(), false);
         }
     }
+
+    // --- finally shrink the whole map to the player's size
+    for (StaticVertex& v : model.vertices) v.pos *= kMapScale;
 }
 
 void buildShaftBeam(DecorMesh& out, float floorY) {

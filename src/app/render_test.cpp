@@ -101,13 +101,17 @@ int runRenderTest(const char* outPath, bool thirdPerson, bool map) {
         if (const char* c = std::getenv("OODIE_COSMETIC")) prof.cosmetic = std::atoi(c);
         hub.setProfile(prof);
         DecorMesh decor;
-        buildWorldDecor(cw, spawn, mapLo, mapHi, hub, decor);
+        if (std::getenv("OODIE_HUB")) buildWorldDecor(cw, spawn, mapLo, mapHi, hub, decor);  // the hub is off by default, as in the app
+        else {
+            decor.vertices.assign(3, StaticVertex{glm::vec3(0.0f), glm::vec3(0, 1, 0), glm::vec2(0.0f)});
+            decor.solid = {0, 1, 2};
+        }
         LOGI("scatter: %d lanterns, %d arches, %d crate piles, %d signs, %zu verts", g_scatterStats.lanterns, g_scatterStats.arches, g_scatterStats.crates, g_scatterStats.signs, decor.vertices.size());
         if (!r.initDecor(decorPaletteImage(), decor, kDecorDynVertices, kDecorDynIndices)) {
             LOGE("decor setup failed");
             return 1;
         }
-        if (std::getenv("OODIE_COMPUTER")) {  // power the computer on and type a name
+        if (std::getenv("OODIE_HUB") && std::getenv("OODIE_COMPUTER")) {  // power the computer on and type a name
             hub.press(hub.powerTarget());
             hub.press(hub.keyTarget('<')); hub.press(hub.keyTarget('<')); hub.press(hub.keyTarget('<'));
             for (char ch : std::string("BOBO")) hub.press(hub.keyTarget(ch));
@@ -117,10 +121,12 @@ int runRenderTest(const char* outPath, bool thirdPerson, bool map) {
             buildShaftBeam(beam, mapLayout().shaftCenter.y);
             r.initBeam(beam, mapLayout().shaftCenter.y, mapLayout().shaftTop - 1.0f);
         }
-        DecorMesh dyn;
-        hub.takeDynamicMesh(dyn);
-        r.updateDynamicDecor(dyn);
-        scene.mirror = hub.mirror();
+        if (std::getenv("OODIE_HUB")) {
+            DecorMesh dyn;
+            hub.takeDynamicMesh(dyn);
+            r.updateDynamicDecor(dyn);
+        }
+        if (std::getenv("OODIE_HUB")) scene.mirror = hub.mirror();
     }
     glm::quat rots[2] = {glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0)};
     if (std::getenv("OODIE_HANDROT")) {  // left hand rolled palm-down, right hand tipped up
@@ -129,7 +135,7 @@ int runRenderTest(const char* outPath, bool thirdPerson, bool map) {
     }
     avatar.pose(head, fwd, hands, scene.avatar, nullptr, rots);
     scene.avatar.drawHead = thirdPerson;
-    if (map) {
+    if (map && std::getenv("OODIE_HUB")) {
         glm::vec3 top;
         float yaw;
         hatFrame(head, fwd, top, yaw);

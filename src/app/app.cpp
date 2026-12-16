@@ -12,6 +12,10 @@
 #include "world/world_decor.h"
 #include "map_build.h"
 
+// The spawn hub (boards, mirror, name computer, cosmetics, game modes) and the scattered mine props are built and
+// tested, but switched off while the map is the focus. Set to true to bring them back.
+constexpr bool kEnableHub = false;
+
 bool App::init(const PlatformInfo& platform) {
     if (!xr_.init(platform, &vk_)) return false;
     if (!renderer_.init(&vk_, xr_.colorFormat(), xr_.extent(), xr_.images())) {
@@ -57,7 +61,11 @@ bool App::init(const PlatformInfo& platform) {
         hub_.setProfile(prof);
         if (mapOn_) {
             DecorMesh decor;
-            buildWorldDecor(world_, spawn_, mapLo_, mapHi_, hub_, decor);
+            if (kEnableHub) buildWorldDecor(world_, spawn_, mapLo_, mapHi_, hub_, decor);
+            else {  // nothing but the map for now: a single degenerate triangle keeps the decor pipeline (and the sun beam) alive
+                decor.vertices.assign(3, StaticVertex{glm::vec3(0.0f), glm::vec3(0, 1, 0), glm::vec2(0.0f)});
+                decor.solid = {0, 1, 2};
+            }
             if (renderer_.initDecor(decorPaletteImage(), decor, kDecorDynVertices, kDecorDynIndices)) {
                 decorOn_ = true;
                 DecorMesh beam;
@@ -120,7 +128,7 @@ void App::tick() {
         for (int h = 0; h < 2; ++h)
             if (frame.hands[h].active) frame.hands[h].pos = loco_.handWorld(h);
 
-        if (decorOn_) {
+        if (decorOn_ && kEnableHub) {
             glm::vec3 handsW[2] = {loco_.handWorld(0), loco_.handWorld(1)};
             bool act[2] = {frame.hands[0].active, frame.hands[1].active};
             int buzz = hub_.update(dt, handsW, act);
@@ -142,7 +150,7 @@ void App::tick() {
             SceneFrame scene;
             buildScene(scene, frame, !avatarOn_, mapOn_);
             scene.avatar = avatarDraw;
-            if (decorOn_ && avatarOn_) {
+            if (decorOn_ && kEnableHub && avatarOn_) {
                 scene.mirror = hub_.mirror();
                 glm::vec3 top;
                 float yaw;
