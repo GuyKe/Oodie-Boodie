@@ -149,10 +149,16 @@ void App::tick() {
                     if (ev.id != 0) xr_.vibrate(HAND_RIGHT, ev.amount, 0.25f);
                     break;
                 case StoryEvent::Teleport:
-                    // In the stone room you stand at your real height (a flat floor at crawling height felt like being in the
-                    // ground); everywhere else the caves' crawling height applies.
-                    loco_.params().restHeight = ev.amount > 0.5f ? std::clamp(frame.head.y, 1.0f, 1.9f) : LocoParams{}.restHeight;
-                    loco_.reset(frame.head, handLocal, ev.pos);
+                    // Flat rooms need a head height the hands can reach the floor from (the arm locomotion moves you by
+                    // pushing on surfaces: standing upright leaves you floating with nothing to push on), but not so low
+                    // that the floor feels like it is up to your chin. Snap onto the real floor under the target point.
+                    loco_.params().restHeight = 0.75f;
+                    glm::vec3 origin = ev.pos;
+                    {
+                        CastHit fh;
+                        if (world_.sphereCast(ev.pos + glm::vec3(0, 0.8f, 0), 0.05f, {0, -1, 0}, 3.0f, fh)) origin.y = fh.point.y;
+                    }
+                    loco_.reset(frame.head, handLocal, origin);
                     lastRig_ = loco_.rig();
                     break;
                 }

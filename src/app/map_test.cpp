@@ -1,6 +1,8 @@
 #include "map_test.h"
 
+#include <array>
 #include <chrono>
+#include <map>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -134,6 +136,49 @@ int runMapTest() {
         std::printf("   hand-sized cast: %.2f us each (%d hit)\n", msSince(t) * 1000.0 / 20000, n);
     }
 
+    if (std::getenv("OODIE_EDGESCAN")) {
+        std::map<std::array<long, 3>, int> weld;
+        auto key = [&](const glm::vec3& v) { return std::array<long, 3>{std::lround(v.x * 200), std::lround(v.y * 200), std::lround(v.z * 200)}; };
+        std::map<std::pair<int, int>, int> edges;
+        std::vector<glm::vec3> idPos;
+        auto id = [&](const glm::vec3& v) {
+            auto k = key(v);
+            auto it = weld.find(k);
+            if (it != weld.end()) return it->second;
+            int n = (int)idPos.size();
+            weld[k] = n;
+            idPos.push_back(v);
+            return n;
+        };
+        for (auto& pr : model.primitives) {
+            if (!pr.collide || pr.object) continue;
+            for (uint32_t i = pr.firstIndex; i + 2 < pr.firstIndex + pr.indexCount; i += 3) {
+                int a = id(model.vertices[model.indices[i]].pos), b = id(model.vertices[model.indices[i + 1]].pos), c = id(model.vertices[model.indices[i + 2]].pos);
+                if (a == b || b == c || a == c) continue;
+                int e[3][2] = {{a, b}, {b, c}, {c, a}};
+                for (auto& ed : e) edges[{std::min(ed[0], ed[1]), std::max(ed[0], ed[1])}]++;
+            }
+        }
+        std::map<std::array<long, 3>, int> cells;
+        for (auto& [ed, n] : edges)
+            if (n == 1) {
+                glm::vec3 m = 0.5f * (idPos[ed.first] + idPos[ed.second]);
+                cells[{std::lround(m.x / 2), std::lround(m.y / 2), std::lround(m.z / 2)}]++;
+                if (m.x > 60.0f && m.x < 63.5f && std::getenv("OODIE_EDGEDUMP")) std::printf("  E (%.2f %.2f %.2f)-(%.2f %.2f %.2f)\n", idPos[ed.first].x, idPos[ed.first].y, idPos[ed.first].z, idPos[ed.second].x, idPos[ed.second].y, idPos[ed.second].z);
+            }
+        std::printf("EDGESCAN: %zu boundary-edge cells\n", cells.size());
+        for (auto& [c, n] : cells) std::printf("  cell(%ld,%ld,%ld)*2m: %d edges\n", c[0], c[1], c[2], n);
+    }
+    std::printf("B2. Floors under the story's spawn points\n");
+    {
+        const MapLayout& L = mapLayout();
+        const glm::vec3 pts[] = {L.tunnelEnd + glm::vec3(1.0f, 0, 0), L.courtCenter, L.courtCenter + glm::vec3(3.0f, 0, 2.0f), L.snappySpot, L.tunnel2End, L.room2Center, L.room2Center + glm::vec3(-3.0f, 0, 2.0f), L.arenaCenter};
+        for (const glm::vec3& p : pts) {
+            CastHit h;
+            const bool ok = world.sphereCast(p + glm::vec3(0, 0.8f, 0), 0.05f, {0, -1, 0}, 3.0f, h);
+            check(ok && std::abs(h.point.y - p.y) < 0.12f, "the floor is where the layout says", ok ? h.point.y - p.y : 99.0f);
+        }
+    }
     std::printf("C. Locomotion on the mesh\n");
     {
         const glm::vec3 head(0, 1.7f, 0);
