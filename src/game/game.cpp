@@ -246,7 +246,7 @@ void Game::update(const Input& in) {
         switch (a.type) {
         case Menu::Action::PLAY_SLOT: startSlot(a.slot); break;
         case Menu::Action::RESUME: menu_.close(); break;
-        case Menu::Action::QUIT_TO_TITLE: menu_.close(); returnToTitle(); break;
+        case Menu::Action::QUIT_TO_TITLE: menu_.close(); returnToTitle(); menu_.open(Menu::SC_TITLE, head_, fwd_); needOpen_ = false; break;
         case Menu::Action::SETTINGS_CHANGED: saveRequested_ = true; break;
         case Menu::Action::SAVE_CHANGED: saveRequested_ = true; break;
         default: break;

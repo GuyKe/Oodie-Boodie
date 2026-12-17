@@ -7,6 +7,7 @@
 #include "app/map_test.h"
 #include "app/story_test.h"
 #include "app/battle_test.h"
+#include "app/game_test.h"
 #include "app/render_test.h"
 #include "common/log.h"
 
@@ -23,6 +24,7 @@ int main(int argc, char** argv) {
         if (std::strcmp(argv[i], "--map-test") == 0) return runMapTest();
         if (std::strcmp(argv[i], "--story-test") == 0) return runStoryTest();
         if (std::strcmp(argv[i], "--battle-test") == 0) return runBattleTest();
+        if (std::strcmp(argv[i], "--game-test") == 0) return runGameTest();
         if (std::strcmp(argv[i], "--audio-test") == 0) return runAudioTest();
         if (std::strcmp(argv[i], "--map-plan") == 0) return runMapPlan();
         if (std::strcmp(argv[i], "--render-test") == 0) return runRenderTest(i + 1 < argc ? argv[i + 1] : "render_test.ppm");
