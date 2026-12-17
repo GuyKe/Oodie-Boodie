@@ -14,6 +14,8 @@ struct HandState {
     glm::quat rot{1, 0, 0, 0};
     float trigger = 0, squeeze = 0;
     float primary = 0;    // A (right) / X (left)
+    float secondary = 0;  // B (right) / Y (left)
+    glm::vec2 stick{0};   // thumbstick, -1..1 (x right, y forward)
 };
 
 struct EyeView {
@@ -79,7 +81,7 @@ private:
 
     XrActionSet actionSet_ = XR_NULL_HANDLE;
     XrAction poseAction_ = XR_NULL_HANDLE, triggerAction_ = XR_NULL_HANDLE, squeezeAction_ = XR_NULL_HANDLE, primaryAction_ = XR_NULL_HANDLE,
-             hapticAction_ = XR_NULL_HANDLE;
+             secondaryAction_ = XR_NULL_HANDLE, stickAction_ = XR_NULL_HANDLE, hapticAction_ = XR_NULL_HANDLE;
     XrPath handPaths_[2]{};
     XrSpace handSpaces_[2]{};
 

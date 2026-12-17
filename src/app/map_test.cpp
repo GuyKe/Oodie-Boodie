@@ -12,6 +12,7 @@
 #include "level.h"
 #include "locomotion/arm_locomotion.h"
 #include "map_build.h"
+#include "story/ruins.h"
 #include "world/world_decor.h"
 
 namespace {
@@ -164,7 +165,7 @@ int runMapTest() {
             if (n == 1) {
                 glm::vec3 m = 0.5f * (idPos[ed.first] + idPos[ed.second]);
                 cells[{std::lround(m.x / 2), std::lround(m.y / 2), std::lround(m.z / 2)}]++;
-                if (m.x > 60.0f && m.x < 63.5f && std::getenv("OODIE_EDGEDUMP")) std::printf("  E (%.2f %.2f %.2f)-(%.2f %.2f %.2f)\n", idPos[ed.first].x, idPos[ed.first].y, idPos[ed.first].z, idPos[ed.second].x, idPos[ed.second].y, idPos[ed.second].z);
+                if (std::getenv("OODIE_EDGEDUMP") && m.x > std::atof(std::getenv("OODIE_EDGEDUMP")) && m.x < std::atof(std::getenv("OODIE_EDGEDUMP")) + 1.5f) std::printf("  E (%.2f %.2f %.2f)-(%.2f %.2f %.2f)\n", idPos[ed.first].x, idPos[ed.first].y, idPos[ed.first].z, idPos[ed.second].x, idPos[ed.second].y, idPos[ed.second].z);
             }
         std::printf("EDGESCAN: %zu boundary-edge cells\n", cells.size());
         for (auto& [c, n] : cells) std::printf("  cell(%ld,%ld,%ld)*2m: %d edges\n", c[0], c[1], c[2], n);
@@ -178,6 +179,103 @@ int runMapTest() {
             const bool ok = world.sphereCast(p + glm::vec3(0, 0.8f, 0), 0.05f, {0, -1, 0}, 3.0f, h);
             check(ok && std::abs(h.point.y - p.y) < 0.12f, "the floor is where the layout says", ok ? h.point.y - p.y : 99.0f);
         }
+    }
+    std::printf("B3. The hull is closed (rays from inside every tunnel and room must hit something)\n");
+    {
+        const MapLayout& L = mapLayout();
+        struct Zone { const char* name; glm::vec3 p; };
+        std::vector<Zone> zones;
+        for (float s : {0.01f, 0.03f, 0.06f, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 0.97f}) zones.push_back({"tunnel 1", tunnelPoint(s) + glm::vec3(0, 0.9f, 0)});
+        zones.push_back({"court", L.courtCenter + glm::vec3(0, 1.0f, 0)});
+        zones.push_back({"court east", L.courtCenter + glm::vec3(L.courtRadius * 0.8f, 1.0f, 0)});
+        zones.push_back({"court west", L.courtCenter + glm::vec3(-L.courtRadius * 0.8f, 1.0f, 0)});
+        for (int i = 0; i <= 4; ++i) zones.push_back({"tunnel 2", L.tunnel2Start + glm::vec3(0.8f + 1.0f * i, 0.9f, 0)});
+        zones.push_back({"room 2", L.room2Center + glm::vec3(0, 1.0f, 0)});
+        zones.push_back({"room 2 east", L.room2Center + glm::vec3(L.room2Radius * 0.7f, 1.0f, 0)});
+        for (int i = 0; i <= 3; ++i) zones.push_back({"tunnel 3", L.tunnel3Start + glm::vec3(1.0f + 1.2f * i, 0.9f, 0)});
+        for (int i = 0; i < 3; ++i) zones.push_back({"ruin room", 0.5f * (L.ruinMin[i] + L.ruinMax[i]) + glm::vec3(0, -1.5f, 0)});
+        std::mt19937 rng(99);
+        std::normal_distribution<float> g(0.0f, 1.0f);
+        int bad = 0;
+        for (const Zone& z : zones) {
+            int escaped = 0;
+            for (int i = 0; i < 1500; ++i) {
+                glm::vec3 d = glm::normalize(glm::vec3(g(rng), g(rng), g(rng)));
+                CastHit h;
+                if (!world.sphereCast(z.p, 0.01f, d, 90.0f, h)) {
+                    ++escaped;
+                    if (escaped <= 2) {
+                        CastHit h2;
+                        float rr = 0.0f, dist = -1.0f;
+                        for (float r : {0.05f, 0.1f, 0.2f, 0.4f}) if (world.sphereCast(z.p, r, d, 90.0f, h2)) { rr = r; dist = h2.distance; break; }
+                        const glm::vec3 w = z.p + d * dist;
+                        std::printf("   escape from %s (%.1f %.1f %.1f) along (%.2f %.2f %.2f); a %.2f sphere hits near (%.2f %.2f %.2f)\n", z.name, z.p.x, z.p.y, z.p.z, d.x, d.y, d.z, rr, w.x, w.y, w.z);
+                    }
+                }
+            }
+            bad += escaped > 0;
+        }
+        check(bad == 0, "no ray from inside any tunnel or room escapes the level", bad);
+    }
+    std::printf("B4. The way through the ruins\n");
+    {
+        const MapLayout& L = mapLayout();
+        Ruins ru;
+        ru.init(L);
+        DecorMesh st;
+        ru.buildStatic(st);
+        std::vector<glm::vec3> cp;
+        std::vector<uint32_t> ci;
+        // walk a head+body pair along the middle of the route, as the locomotion would move a free-handed player
+        auto walkTo = [&](glm::vec3 from, glm::vec3 to, float* reached) {
+            glm::vec3 hs[2] = {from + glm::vec3(0, 0.1f, 0), from + glm::vec3(0, 0.1f, 0)};
+            ArmLocomotion loco(&world);
+            loco.params().restHeight = 0.75f;
+            const glm::vec3 headLocal(0, 1.6f, 0), handsLocal[2] = {{-0.2f, 1.2f, -0.3f}, {0.2f, 1.2f, -0.3f}};
+            loco.reset(headLocal, handsLocal, from);
+            loco.setFreeHands(true);
+            for (int i = 0; i < 2400; ++i) {
+                loco.update(1.0f / 72.0f, headLocal, handsLocal);
+                glm::vec3 to2 = to - loco.headWorld();
+                to2.y = 0;
+                if (glm::length(to2) < 0.3f) break;
+                loco.walk(glm::normalize(to2) * (2.4f / 72.0f), 1.0f / 72.0f);
+            }
+            glm::vec3 d = to - loco.headWorld();
+            d.y = 0;
+            *reached = glm::length(d);
+            return glm::length(d) < 0.4f;
+        };
+        const float z0 = L.tunnel3Start.z;
+        // the route: room 2 -> tunnel -> room 3 -> corridor -> room 4 -> corridor -> room 5
+        std::vector<glm::vec3> route = {L.room2Center, L.tunnel3Start + glm::vec3(3, 0, 0), 0.5f * (L.ruinMin[0] + L.ruinMax[0]), 0.5f * (L.ruinMin[1] + L.ruinMax[1]), 0.5f * (L.ruinMin[2] + L.ruinMax[2])};
+        for (auto& r : route) { r.y = L.tunnel3Start.y; r.z = z0; }
+        ru.takeCollision(cp, ci);
+        world.setExtraMesh(cp, ci);
+        float d;
+        check(walkTo(route[0], route[1], &d), "walk from room 2 through the third tunnel", d);
+        check(walkTo(route[1], route[2], &d), "walk into room 3", d);
+        check(!walkTo(route[2], route[3], &d), "the first gate holds the player back while it is closed");
+        // open the gates the way the player would
+        {
+            HandIn h[2];
+            h[1].active = true;
+            auto touch = [&](const glm::vec3& p) {
+                h[1].pos = p + glm::vec3(0, 0, 0.8f);
+                for (int i = 0; i < 6; ++i) ru.update(1.0f / 60.0f, h);
+                h[1].pos = p;
+                for (int i = 0; i < 6; ++i) ru.update(1.0f / 60.0f, h);
+                h[1].pos = p + glm::vec3(0, 0, 0.8f);
+                for (int i = 0; i < 40; ++i) ru.update(1.0f / 60.0f, h);
+            };
+            for (int i : Ruins::kSwitchSolution) touch(ru.switchPos(i));
+            HandIn none[2];
+            for (int i = 0; i < 240; ++i) ru.update(1.0f / 60.0f, none);
+        }
+        ru.takeCollision(cp, ci);
+        world.setExtraMesh(cp, ci);
+        check(walkTo(route[2], route[3], &d), "with the switches solved the player walks through the first door into room 4", d);
+        check(!walkTo(route[3], route[4], &d), "the second gate holds the player back while it is closed");
     }
     std::printf("C. Locomotion on the mesh\n");
     {

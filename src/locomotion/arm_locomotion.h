@@ -41,6 +41,12 @@ public:
     bool handTouching(int h) const { return wasTouching_[h]; }
     const glm::vec3& velocity() const { return vel_; }
     LocoParams& params() { return p_; }
+    // Free hands: the hands are not pinned to surfaces and do not move the body (used for menus, battles and puzzles you
+    // touch with your hands). The body still falls to the floor and is kept out of walls; walk() moves it (thumbstick).
+    void setFreeHands(bool f);
+    bool freeHands() const { return free_; }
+    void walk(const glm::vec3& delta, float dt) { moveBody(delta, dt); }
+    glm::vec3 handFree(int h) const { return rig_ + handLocal_[h]; }  // where the real hand is, ignoring any pin
 
 private:
     bool iterativeCast(const glm::vec3& start, float radius, const glm::vec3& move, float precision, glm::vec3& end, bool singleHand);
@@ -56,6 +62,7 @@ private:
     glm::vec3 rig_{0}, headLocal_{0}, handLocal_[2]{};
     glm::vec3 lastHand_[2]{}, lastHead_{0}, vel_{0};
     bool wasTouching_[2] = {false, false};
+    bool free_ = false;
     std::vector<glm::vec3> history_;
     int histIdx_ = 0;
     glm::vec3 avgVel_{0}, lastRig_{0};

@@ -116,7 +116,23 @@ void App::tick() {
             loco_.reset(frame.head, handLocal, mapOn_ ? spawn_ : glm::vec3(0));
             locoReady_ = true;
         }
+        // In the stone arena (dodging, battles) the hands are free and the thumbstick walks: pinned hands on the floor made the
+        // pointers and the dodging impossible. Everywhere else the arm locomotion is untouched.
+        const bool freeMode = mapOn_ && story_.inArena();
+        loco_.setFreeHands(freeMode);
         loco_.update(dt, frame.head, handLocal);
+        if (freeMode) {
+            glm::vec2 st(0.0f);
+            for (int h = 0; h < 2; ++h)
+                if (frame.hands[h].active && glm::length(frame.hands[h].stick) > glm::length(st)) st = frame.hands[h].stick;
+            if (glm::length(st) > 0.15f) {
+                glm::vec3 f = -glm::vec3(glm::inverse(frame.eyes[0].view)[2]);
+                f.y = 0;
+                f = glm::length(f) > 1e-3f ? glm::normalize(f) : glm::vec3(0, 0, -1);
+                const glm::vec3 r(-f.z, 0, f.x);
+                loco_.walk((f * st.y + r * st.x) * (2.4f * dt), dt);
+            }
+        }
         lastRig_ = loco_.rig();
 
         // ---- Snappy's story (only in the map): events from it drive sound, music, haptics and teleports ----

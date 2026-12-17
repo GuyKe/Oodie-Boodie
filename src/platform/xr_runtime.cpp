@@ -143,6 +143,8 @@ bool XrRuntime::createActions() {
         !make(XR_ACTION_TYPE_FLOAT_INPUT, "trigger", "Trigger", triggerAction_) ||
         !make(XR_ACTION_TYPE_FLOAT_INPUT, "squeeze", "Squeeze", squeezeAction_) ||
         !make(XR_ACTION_TYPE_FLOAT_INPUT, "primary", "Primary button (A / X)", primaryAction_) ||
+        !make(XR_ACTION_TYPE_FLOAT_INPUT, "secondary", "Secondary button (B / Y)", secondaryAction_) ||
+        !make(XR_ACTION_TYPE_VECTOR2F_INPUT, "thumbstick", "Thumbstick", stickAction_) ||
         !make(XR_ACTION_TYPE_VIBRATION_OUTPUT, "haptic", "Haptic", hapticAction_))
         return false;
 
@@ -168,6 +170,10 @@ bool XrRuntime::createActions() {
              {squeezeAction_, path("/user/hand/right/input/squeeze/value")},
              {primaryAction_, path("/user/hand/left/input/x/click")},
              {primaryAction_, path("/user/hand/right/input/a/click")},
+             {secondaryAction_, path("/user/hand/left/input/y/click")},
+             {secondaryAction_, path("/user/hand/right/input/b/click")},
+             {stickAction_, path("/user/hand/left/input/thumbstick")},
+             {stickAction_, path("/user/hand/right/input/thumbstick")},
              {hapticAction_, path("/user/hand/left/output/haptic")},
              {hapticAction_, path("/user/hand/right/output/haptic")}});
     // Fallback for any runtime/controller (also what simulators usually expose)
@@ -330,6 +336,14 @@ bool XrRuntime::beginFrame(XrFrame& f) {
         hs.trigger = readFloat(triggerAction_);
         hs.squeeze = readFloat(squeezeAction_);
         hs.primary = readFloat(primaryAction_);
+        hs.secondary = readFloat(secondaryAction_);
+        {
+            XrActionStateGetInfo gi{XR_TYPE_ACTION_STATE_GET_INFO};
+            gi.action = stickAction_;
+            gi.subactionPath = handPaths_[h];
+            XrActionStateVector2f st{XR_TYPE_ACTION_STATE_VECTOR2F};
+            if (XR_SUCCEEDED(xrGetActionStateVector2f(session_, &gi, &st)) && st.isActive) hs.stick = {st.currentState.x, st.currentState.y};
+        }
     }
 
     // ---- views ----

@@ -108,6 +108,19 @@ void ArmLocomotion::update(float dt, const vec3& headLocal, const vec3 handLocal
     headLocal_ = headLocal;
     handLocal_[0] = handLocal[0];
     handLocal_[1] = handLocal[1];
+    if (free_) {
+        for (int h = 0; h < 2; ++h) {
+            lastHand_[h] = handFree(h);
+            wasTouching_[h] = false;
+        }
+        vel_.x = vel_.z = 0;
+        vel_.y -= p_.gravity * dt;
+        moveBody(vel_ * dt, dt);
+        depenetrateBody();
+        lastHead_ = headWorld();
+        lastRig_ = rig_;
+        return;
+    }
     const float g2 = 2.0f * p_.gravity * dt * dt;  // small downward bias keeps a resting hand detecting the ground
     bool colliding[2] = {false, false};
     vec3 first[2] = {vec3(0), vec3(0)}, finalPos;
@@ -186,6 +199,18 @@ void ArmLocomotion::update(float dt, const vec3& headLocal, const vec3 handLocal
     // A crouching player drags the head/body spheres into the ground. Sphere casts ignore anything they
     // already overlap, so push the rig back out (what a physics engine's depenetration would do).
     depenetrateBody();
+}
+
+void ArmLocomotion::setFreeHands(bool f) {
+    if (f == free_) return;
+    free_ = f;
+    for (int h = 0; h < 2; ++h) {
+        lastHand_[h] = curHand(h);
+        wasTouching_[h] = false;
+    }
+    vel_ = avgVel_ = vec3(0);
+    history_.assign(history_.size(), vec3(0));
+    lastRig_ = rig_;
 }
 
 void ArmLocomotion::depenetrateBody() {

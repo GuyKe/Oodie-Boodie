@@ -5,6 +5,7 @@
 #include <array>
 #include <functional>
 #include <map>
+#include <set>
 
 namespace {
 constexpr float kPi = 3.14159265f;
@@ -221,8 +222,14 @@ TubeRings addTube(GltfStaticModel& model, const std::function<glm::vec3(float)>&
     if (seal) {
         glm::vec3 lo(1e9f), hi(-1e9f);
         for (const glm::vec3& p : *seal) { lo = glm::min(lo, p); hi = glm::max(hi, p); }
-        const float zc = 0.5f * (lo.z + hi.z), yc = 0.5f * (lo.y + hi.y), a = 0.5f * (hi.z - lo.z), b = 0.5f * (hi.y - lo.y);
-        for (int j = 0; j < N; ++j) theta[j] = std::atan2(((*seal)[j].y - yc) / b, -((*seal)[j].z - zc) / a);
+        // the ring's parameter runs with the arc length of the outline, so it is monotone however ragged the outline is
+        float total = 0;
+        for (int j = 0; j < N; ++j) total += glm::distance((*seal)[j], (*seal)[(j + 1) % N]);
+        float acc = 0;
+        for (int j = 0; j < N; ++j) {
+            theta[j] = 2 * kPi * acc / std::max(total, 1e-4f);
+            acc += glm::distance((*seal)[j], (*seal)[(j + 1) % N]);
+        }
     } else {
         for (int j = 0; j < N; ++j) theta[j] = 2 * kPi * j / N;
     }
@@ -578,14 +585,58 @@ void finishMap(GltfStaticModel& model) {
                 loop[e.first.second] = where[e.first.second];
             }
         std::vector<glm::vec3> seal;
-        for (const auto& kv : loop) seal.push_back(kv.second);
-        if (seal.size() >= 8) {
-            glm::vec3 lo(1e9f), hi(-1e9f);
-            for (const glm::vec3& q : seal) { lo = glm::min(lo, q); hi = glm::max(hi, q); }
-            const float zc = 0.5f * (lo.z + hi.z), yc = 0.5f * (lo.y + hi.y), a = 0.5f * (hi.z - lo.z), b = 0.5f * (hi.y - lo.y);
-            std::sort(seal.begin(), seal.end(), [&](const glm::vec3& p, const glm::vec3& q) {
-                return std::atan2((p.y - yc) / b, -(p.z - zc) / a) < std::atan2((q.y - yc) / b, -(q.z - zc) / a);
-            });
+        {   // walk the boundary edges of the cut one after another (a ragged outline is not star-shaped, so sorting by angle
+            // would cut chords across it and leave slivers)
+            std::map<Key, std::vector<Key>> adj;
+            for (const auto& e : edges)
+                if (e.second == 1 && where[e.first.first].x > 36.0f && where[e.first.second].x > 36.0f) {
+                    adj[e.first.first].push_back(e.first.second);
+                    adj[e.first.second].push_back(e.first.first);
+                }
+            bool simple = !adj.empty();
+            for (const auto& kv : adj) simple &= kv.second.size() == 2;
+            std::vector<glm::vec3> chain;
+            if (simple) {
+                std::set<Key> seen;
+                Key cur = adj.begin()->first, prev = cur;
+                for (size_t guard = 0; guard <= adj.size(); ++guard) {
+                    chain.push_back(where[cur]);
+                    seen.insert(cur);
+                    const std::vector<Key>& nb = adj[cur];
+                    Key next = (nb[0] != prev && !seen.count(nb[0])) ? nb[0] : nb[1];
+                    if (seen.count(next)) break;
+                    prev = cur;
+                    cur = next;
+                }
+                simple = chain.size() == adj.size();
+            }
+            if (simple && chain.size() >= 8) {
+                glm::vec3 lo(1e9f), hi(-1e9f);
+                for (const glm::vec3& q : chain) { lo = glm::min(lo, q); hi = glm::max(hi, q); }
+                const float zc = 0.5f * (lo.z + hi.z), yc = 0.5f * (lo.y + hi.y);
+                // counter-clockwise in the tube's (u = -z, v = y) plane
+                float area = 0;
+                for (size_t i = 0; i < chain.size(); ++i) {
+                    const glm::vec3 &a = chain[i], &b = chain[(i + 1) % chain.size()];
+                    area += (-(a.z - zc)) * (b.y - yc) - (-(b.z - zc)) * (a.y - yc);
+                }
+                if (area < 0) std::reverse(chain.begin(), chain.end());
+                // start at the point that is furthest along +u (angle 0)
+                size_t start = 0;
+                for (size_t i = 0; i < chain.size(); ++i) if (-(chain[i].z - zc) > -(chain[start].z - zc)) start = i;
+                std::rotate(chain.begin(), chain.begin() + start, chain.end());
+                seal = chain;
+            } else {
+                for (const auto& kv : loop) seal.push_back(kv.second);
+                if (seal.size() >= 8) {
+                    glm::vec3 lo(1e9f), hi(-1e9f);
+                    for (const glm::vec3& q : seal) { lo = glm::min(lo, q); hi = glm::max(hi, q); }
+                    const float zc = 0.5f * (lo.z + hi.z), yc = 0.5f * (lo.y + hi.y), a = 0.5f * (hi.z - lo.z), b = 0.5f * (hi.y - lo.y);
+                    std::sort(seal.begin(), seal.end(), [&](const glm::vec3& p, const glm::vec3& q) {
+                        return std::atan2((p.y - yc) / b, -(p.z - zc) / a) < std::atan2((q.y - yc) / b, -(q.z - zc) / a);
+                    });
+                }
+            }
         }
         const float sStart = seal.size() >= 8 ? seal[0].x - kTunnelX0 : 0.0f;
         const float sEnd = minX(courtLoops[0]) - kJoin - kTunnelX0;
@@ -640,8 +691,19 @@ void finishMap(GltfStaticModel& model) {
     {
         const glm::vec3 t0 = L.tunnel3Start;
         const float s3 = maxX(room2Loops[1]) + kJoin - t0.x;
-        const TubeRings t3 = addTube(model, [t0](float s) { return t0 + glm::vec3(s, 0, 0); }, s3, 6.0f, 30, 0.25f, 0.0f, 3.0f, nullptr, "DarkRock");
+        const float tubeEnd = 6.0f - 0.4f;  // the round tunnel stops short of room 3's wall; a sleeve closes the rest
+        const TubeRings t3 = addTube(model, [t0](float s) { return t0 + glm::vec3(s, 0, 0); }, s3, tubeEnd, 30, 0.25f, 0.0f, 3.0f, nullptr, "DarkRock");
         addCollar(model, room2Loops[1], t3.first, eastMouth, "DarkRock");
+        {   // from the round end of the tunnel to the square doorway in the brick wall
+            std::vector<glm::vec3> rect;
+            const float x = t0.x + 6.0f, hw = 2.8f, y0 = kFloor1, y1 = kFloor1 + 3.9f;
+            const int n = 10;
+            for (int i = 0; i < n; ++i) rect.push_back({x, y0, kTunnelZ0 - hw + 2 * hw * i / n});
+            for (int i = 0; i < n; ++i) rect.push_back({x, y0 + (y1 - y0) * i / n, kTunnelZ0 + hw});
+            for (int i = 0; i < n; ++i) rect.push_back({x, y1, kTunnelZ0 + hw - 2 * hw * i / n});
+            for (int i = 0; i < n; ++i) rect.push_back({x, y1 - (y1 - y0) * i / n, kTunnelZ0 - hw});
+            addCollar(model, t3.last, rect, Mouth{0.0f, kTunnelZ0, kFloor1, 3.0f, 4.4f}, "DarkRock");
+        }
         {
             GltfMaterial ruin;
             ruin.name = "RuinBrick";
