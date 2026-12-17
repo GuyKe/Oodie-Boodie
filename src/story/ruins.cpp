@@ -59,6 +59,18 @@ glm::vec3 Ruins::gemPos(int i) const { return pos(1, 1.2f + 2.2f * i, kWallHeigh
 glm::vec3 Ruins::startPos() const { return glm::vec3(L_.ruinMin[1].x + 4.5f, L_.ruinMin[1].y + kWallHeight, L_.ruinMax[1].z - 0.05f); }
 glm::vec3 Ruins::starPos() const { return 0.5f * (L_.ruinMin[2] + L_.ruinMax[2]) * glm::vec3(1, 0, 1) + glm::vec3(0, L_.ruinMin[2].y + 0.75f, 0); }
 
+void Ruins::restore(bool switches, bool gems) {
+    switchesSolved_ = switches;
+    gemsSolved_ = gems;
+    if (switches) for (int i = 0; i < 3; ++i) switchLit_[i] = true;
+    if (gems) mode_ = DONE;
+    gateOpening_[0] = switches;
+    gateOpening_[1] = gems;
+    gate_[0] = switches ? 1.0f : 0.0f;
+    gate_[1] = gems ? 1.0f : 0.0f;
+    collisionDirty_ = true;
+}
+
 void Ruins::emit(StoryEvent::Type t, int id, float amount) {
     StoryEvent e;
     e.type = t;
@@ -182,7 +194,7 @@ void Ruins::update(float dt, const HandIn hands[2]) {
                 }
             } else if (t.slot == 8) {
                 saved_ = true;
-                messageClock_ = 7.0f;
+                saveTouched_ = true;
                 emit(StoryEvent::Blip, 4, 1.3f);
                 emit(StoryEvent::Haptic, -1, 0.6f);
             }
@@ -264,7 +276,7 @@ void Ruins::buildStatic(DecorMesh& out) {
         const glm::vec3 lo = L_.ruinMin[2], hi = L_.ruinMax[2];
         const glm::vec3 c = starPos();
         b.box({c.x, lo.y + 0.15f, c.z}, {0.3f, 0.15f, 0.3f}, 0.0f, DC_STONE);
-        sign(b, {lo.x + 0.04f, lo.y + 1.7f, zc}, {1, 0, 0}, {"THAT IS ALL FOR NOW.", "MORE CAVES SOON!"}, 0.018f, DC_YELLOW);
+        sign(b, {lo.x + 0.04f, lo.y + 1.7f, zc}, {1, 0, 0}, {"REST HERE. THE STAR", "WILL REMEMBER YOU.", "THE WARDEN WAITS", "BEYOND THE DOOR."}, 0.018f, DC_YELLOW);
         (void)hi;
     }
 }

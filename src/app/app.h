@@ -7,8 +7,8 @@
 #include "locomotion/arm_locomotion.h"
 #include "platform/xr_runtime.h"
 #include "render/renderer.h"
-#include "story/ruins.h"
-#include "story/story.h"
+#include "game/game.h"
+#include "game/savefile.h"
 #include "world/hub.h"
 
 class App {
@@ -34,11 +34,10 @@ private:
     Hub hub_;
     Audio audio_;
     bool audioOn_ = false;
-    Story story_;
-    Ruins ruins_;
-    bool ruinsNearPrev_ = false;
-    bool prevPress_ = false, storyDecorShown_ = false;
-    float storyClock_ = 0;
+    Game game_;
+    std::string savePath_;
+    bool prevPress_ = false, dynShown_ = false;
+    float storyClock_ = 0, defaultRest_ = 0.35f;
     bool decorOn_ = false;
     std::string profilePath_;
     CollisionWorld world_;

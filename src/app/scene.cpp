@@ -1,5 +1,8 @@
 #include "scene.h"
 
+#include <algorithm>
+#include <cmath>
+
 #include <glm/gtc/matrix_transform.hpp>
 
 #include "level.h"
@@ -33,12 +36,20 @@ void buildScene(SceneFrame& out, const XrFrame& frame, bool handMarkers, bool ma
             glm::vec3 p = tunnelPoint(0.2f + 0.3f * i) + glm::vec3(0, 3.0f * kMapScale, 0);
             out.lights[2 + i] = {{p.x, p.y, p.z, 13.0f * kMapScale}, {1.0f, 0.65f, 0.25f, 0.8f}};  // lanterns along the tunnel
         }
-        if (out.eyePos[0].x > L.room2Center.x + L.room2Radius * 0.5f) {  // in the ruins: warm torchlight in each brick room
-            for (int i = 0; i < 3; ++i) {
+        if (out.eyePos[0].x > L.room2Center.x + L.room2Radius * 0.5f) {  // in the ruins: light the four nearest rooms, each with its own colour
+            struct Zone { glm::vec4 color; float lift, radius; };
+            static const Zone zones[MapLayout::kRuinRooms] = {
+                {{1.0f, 0.78f, 0.95f, 0.95f}, 2.2f, 11.0f}, {{1.0f, 0.78f, 0.95f, 0.95f}, 2.2f, 11.0f}, {{1.0f, 0.95f, 0.6f, 1.1f}, 2.2f, 10.0f},
+                {{1.0f, 0.62f, 0.4f, 1.05f}, 2.6f, 13.0f}, {{0.45f, 1.0f, 0.85f, 1.15f}, 3.0f, 16.0f}, {{1.0f, 0.82f, 0.4f, 1.2f}, 3.5f, 15.0f}, {{1.0f, 0.93f, 0.7f, 1.2f}, 2.6f, 12.0f}};
+            int order[MapLayout::kRuinRooms];
+            for (int i = 0; i < MapLayout::kRuinRooms; ++i) order[i] = i;
+            auto dist = [&](int i) { return std::fabs(out.eyePos[0].x - 0.5f * (L.ruinMin[i].x + L.ruinMax[i].x)); };
+            std::sort(order, order + MapLayout::kRuinRooms, [&](int a, int b) { return dist(a) < dist(b); });
+            for (int k = 0; k < 4; ++k) {
+                const int i = order[k];
                 const glm::vec3 c = 0.5f * (L.ruinMin[i] + L.ruinMax[i]);
-                out.lights[i] = {{c.x, L.ruinMin[i].y + 2.2f, c.z, 11.0f}, i == 2 ? glm::vec4(1.0f, 0.95f, 0.6f, 1.1f) : glm::vec4(1.0f, 0.78f, 0.95f, 0.95f)};
+                out.lights[k] = {{c.x, L.ruinMin[i].y + zones[i].lift, c.z, zones[i].radius}, zones[i].color};
             }
-            out.lights[3] = {};
         }
         out.beamColor = glm::vec4(1.0f, 0.85f, 0.5f, 0.0f) * 0.10f;
     } else {

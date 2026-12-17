@@ -68,6 +68,9 @@ public:
     }
 
     Phase phase() const { return phase_; }
+    bool done() const { return phase_ == DONE; }
+    bool started() const { return phase_ != WAIT; }
+    void skipToDone() { restart(); phase_ = DONE; }  // a loaded save: the tutorial is over
     bool inArena() const { return inArena_; }
     bool snappyVisible() const { return snappyVisible_; }
     glm::mat4 snappyMatrix() const;          // model matrix for the flytrap (feet at its origin)

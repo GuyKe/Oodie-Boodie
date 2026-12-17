@@ -56,6 +56,12 @@ bool App::init(const PlatformInfo& platform) {
         }
     }
     {   // spawn hub, mirror, cosmetics and cave props (need the map, the level pipeline and the avatar pipeline)
+        savePath_ = std::string(platform.dataPath ? platform.dataPath : ".") + "/primal_soul.sav";
+        {
+            SaveFile sf;
+            if (!loadSaveFile(savePath_, sf)) LOGI("No save file yet (%s)", savePath_.c_str());
+            game_.init(mapLayout(), spawn_, sf);
+        }
         profilePath_ = std::string(platform.dataPath ? platform.dataPath : ".") + "/oodie_profile.txt";
         Profile prof;
         loadProfile(profilePath_, prof);
@@ -63,9 +69,8 @@ bool App::init(const PlatformInfo& platform) {
         if (mapOn_) {
             DecorMesh decor;
             if (kEnableHub) buildWorldDecor(world_, spawn_, mapLo_, mapHi_, hub_, decor);
-            else {  // the ruins' pillars, signs and torches (and a degenerate triangle in case there were none)
-                ruins_.init(mapLayout());
-                ruins_.buildStatic(decor);
+            else {  // the ruins' and the Deep's scenery (and a degenerate triangle in case there were none)
+                game_.buildStatic(decor);
                 decor.vertices.insert(decor.vertices.end(), 3, StaticVertex{glm::vec3(0.0f), glm::vec3(0, 1, 0), glm::vec2(0.0f)});
                 decor.solid.insert(decor.solid.end(), {(uint32_t)decor.vertices.size() - 3, (uint32_t)decor.vertices.size() - 2, (uint32_t)decor.vertices.size() - 1});
             }
@@ -82,8 +87,7 @@ bool App::init(const PlatformInfo& platform) {
         }
     }
     audioOn_ = audio_.init();
-    if (audioOn_) audio_.playMusic(MUS_OPENING, 3.0f);  // the opening theme plays from the moment you are in the game
-    story_.init(mapLayout());
+    defaultRest_ = loco_.params().restHeight;
     statsStart_ = std::chrono::steady_clock::now();
     LOGI("Initialised. Waiting for the session to become ready...");
     return true;
@@ -118,7 +122,7 @@ void App::tick() {
         }
         // In the stone arena (dodging, battles) the hands are free and the thumbstick walks: pinned hands on the floor made the
         // pointers and the dodging impossible. Everywhere else the arm locomotion is untouched.
-        const bool freeMode = mapOn_ && story_.inArena();
+        const bool freeMode = mapOn_ && game_.freeMode();
         loco_.setFreeHands(freeMode);
         loco_.update(dt, frame.head, handLocal);
         if (freeMode) {
@@ -135,29 +139,34 @@ void App::tick() {
         }
         lastRig_ = loco_.rig();
 
-        // ---- Snappy's story (only in the map): events from it drive sound, music, haptics and teleports ----
+        // ---- the game (title menu, Snappy's story, the ruins and the Deep, battles): events from it drive sound, music, haptics and teleports ----
         if (mapOn_) {
-            // A (right) or X (left) skips dialogue; the triggers click the laser pointers in the battle
+            // A (right) or X (left) skips dialogue; the triggers click the laser pointers; Y pauses
             const float a = std::max(frame.hands[0].active ? frame.hands[0].primary : 0.0f, frame.hands[1].active ? frame.hands[1].primary : 0.0f);
-            bool pressed = a > 0.8f && !prevPress_;
+            Game::Input gi;
+            gi.dt = dt;
+            gi.skip = a > 0.8f && !prevPress_;
             prevPress_ = a > 0.8f;
-            glm::vec3 fwd = -glm::vec3(glm::inverse(frame.eyes[0].view)[2]);
-            HandIn hi[2];
+            gi.pauseDown = frame.hands[0].active && frame.hands[0].secondary > 0.8f;
+            gi.head = loco_.headWorld();
+            gi.headFwd = -glm::vec3(glm::inverse(frame.eyes[0].view)[2]);
             for (int h = 0; h < 2; ++h) {
-                hi[h].active = frame.hands[h].active;
-                hi[h].pos = loco_.handWorld(h);
-                hi[h].rot = frame.hands[h].rot;
-                hi[h].trigger = frame.hands[h].trigger;
+                gi.hands[h].active = frame.hands[h].active;
+                gi.hands[h].pos = loco_.handWorld(h);
+                gi.hands[h].rot = frame.hands[h].rot;
+                gi.hands[h].trigger = frame.hands[h].trigger;
             }
-            story_.setHands(hi);
-            story_.update(dt, loco_.headWorld(), fwd, pressed);
-            for (const StoryEvent& ev : story_.takeEvents()) {
+            game_.update(gi);
+            audio_.setMusicVolume(game_.saveFile().settings.music);
+            audio_.setSfxVolume(game_.saveFile().settings.sfx);
+            for (const StoryEvent& ev : game_.takeEvents()) {
                 switch (ev.type) {
                 case StoryEvent::Blip:
                     storyClock_ = std::fmod(storyClock_ + 0.381966f, 1.0f);  // a little pitch variety so it does not drone
                     audio_.playSound(ev.id, 0.9f, ev.amount > 0 ? ev.amount : 0.94f + 0.12f * storyClock_);
                     break;
                 case StoryEvent::Thump: audio_.playSound(SND_THUMP, 1.0f); break;
+                case StoryEvent::Sfx: audio_.playSound(ev.id, ev.pos.x > 0 ? ev.pos.x : 1.0f, ev.amount > 0 ? ev.amount : 1.0f); break;
                 case StoryEvent::Music: audio_.playMusic(ev.id, 2.5f); break;
                 case StoryEvent::Hit: audio_.playSound(SND_THUMP, 0.7f * ev.amount + 0.3f, 1.6f); break;
                 case StoryEvent::Haptic:
@@ -168,7 +177,8 @@ void App::tick() {
                     // Flat rooms need a head height the hands can reach the floor from (the arm locomotion moves you by
                     // pushing on surfaces: standing upright leaves you floating with nothing to push on), but not so low
                     // that the floor feels like it is up to your chin. Snap onto the real floor under the target point.
-                    loco_.params().restHeight = 0.75f;
+                    // amount < 0: the caves, where the normal crawl height applies.
+                    loco_.params().restHeight = ev.amount < 0 ? defaultRest_ : 0.75f;
                     glm::vec3 origin = ev.pos;
                     {
                         CastHit fh;
@@ -179,27 +189,10 @@ void App::tick() {
                     break;
                 }
             }
-        }
-
-        // ---- the ruins: puzzles you solve by touching things with your hands ----
-        if (mapOn_ && !kEnableHub) {
-            HandIn hw[2];
-            for (int h = 0; h < 2; ++h) {
-                hw[h].active = frame.hands[h].active;
-                hw[h].pos = loco_.handWorld(h);
-            }
-            ruins_.update(dt, hw);
-            for (const StoryEvent& ev : ruins_.takeEvents()) {
-                if (ev.type == StoryEvent::Blip) audio_.playSound(ev.id, 0.8f, ev.amount > 0 ? ev.amount : 1.0f);
-                else if (ev.type == StoryEvent::Thump) audio_.playSound(SND_THUMP, 0.8f, 1.2f);
-                else if (ev.type == StoryEvent::Haptic) {
-                    if (ev.id != 1) xr_.vibrate(HAND_LEFT, ev.amount, 0.15f);
-                    if (ev.id != 0) xr_.vibrate(HAND_RIGHT, ev.amount, 0.15f);
-                }
-            }
+            if (game_.takeSaveRequest() && !writeSaveFile(savePath_, game_.saveFile())) LOGW("Could not write save file %s", savePath_.c_str());
             std::vector<glm::vec3> cp;
             std::vector<uint32_t> ci;
-            if (ruins_.takeCollision(cp, ci)) world_.setExtraMesh(cp, ci);
+            if (game_.takeCollision(cp, ci)) world_.setExtraMesh(cp, ci);
         }
 
         // Haptic tap when a hand lands on a surface.
@@ -229,21 +222,13 @@ void App::tick() {
             if (hub_.takeSaveRequest() && !saveProfile(profilePath_, hub_.profile())) LOGW("Could not save profile to %s", profilePath_.c_str());
         }
 
-        if (decorOn_ && mapOn_ && !kEnableHub) {  // dialogue box, pellets, battle, and the ruins' moving parts: one dynamic mesh
-            const bool storyAny = story_.boxVisible() || story_.blackout() || !story_.pellets().empty() || story_.battleOn() || !story_.buttons().empty();
-            const bool ruinsNear = loco_.headWorld().x > mapLayout().tunnel3Start.x - 3.0f && loco_.headWorld().x < mapLayout().arenaCenter.x - 20.0f;
-            if (storyAny || ruinsNear || storyDecorShown_ || ruinsNearPrev_) {
-                DecorMesh dyn;
-                const float t = (float)lastFrameTime_.time_since_epoch().count() * 1e-9f;
-                buildStoryDecor(story_, loco_.headWorld(), t, dyn);
-                if (ruinsNear) {
-                    DecorMesh rd;
-                    ruins_.buildDynamic(rd, loco_.headWorld(), t);
-                    appendDecor(dyn, rd);
-                }
+        if (decorOn_ && mapOn_ && !kEnableHub) {  // menus, dialogue, battles and the moving parts of the rooms: one dynamic mesh
+            DecorMesh dyn;
+            const float t = (float)lastFrameTime_.time_since_epoch().count() * 1e-9f;
+            const bool any = game_.buildDynamic(dyn, loco_.headWorld(), t);
+            if (any || dynShown_) {
                 renderer_.updateDynamicDecor(dyn);
-                storyDecorShown_ = storyAny;
-                ruinsNearPrev_ = ruinsNear;
+                dynShown_ = any;
             }
         }
 
@@ -258,8 +243,8 @@ void App::tick() {
             SceneFrame scene;
             buildScene(scene, frame, !avatarOn_, mapOn_);
             scene.avatar = avatarDraw;
-            scene.objectVisible = mapOn_ && story_.snappyVisible();
-            if (scene.objectVisible) scene.objectModel = story_.snappyMatrix();
+            scene.objectVisible = mapOn_ && game_.story().snappyVisible();
+            if (scene.objectVisible) scene.objectModel = game_.story().snappyMatrix();
             if (decorOn_ && kEnableHub && avatarOn_) {
                 scene.mirror = hub_.mirror();
                 glm::vec3 top;

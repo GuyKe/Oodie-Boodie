@@ -30,6 +30,10 @@ public:
     bool switchesSolved() const { return switchesSolved_; }
     bool gemsSolved() const { return gemsSolved_; }
     bool saved() const { return saved_; }
+    bool takeSaveTouch() { bool t = saveTouched_; saveTouched_ = false; return t; }
+    void showSaved() { messageClock_ = 7.0f; }
+    // restore progress from a save file: solved puzzles leave their gates open
+    void restore(bool switches, bool gems);
     float gateOpen(int i) const { return gate_[i]; }     // 0 closed .. 1 open
     glm::vec3 switchPos(int i) const;
     glm::vec3 gemPos(int i) const;
@@ -67,7 +71,7 @@ private:
     // gates, save point
     float gate_[2] = {0, 0};
     bool gateOpening_[2] = {false, false};
-    bool saved_ = false;
+    bool saved_ = false, saveTouched_ = false;
     float messageClock_ = 0;
     // touch tracking
     bool near_[2][10] = {};

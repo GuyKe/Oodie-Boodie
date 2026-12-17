@@ -34,11 +34,18 @@ MapLayout makeLayout() {
     l.snappy2Spot = {l.room2Center.x + 3.0f, kFloor1, kTunnelZ0};
     l.tunnel3Start = {l.room2Center.x + kRoom2R - 0.6f, kFloor1, kTunnelZ0};
     l.tunnel3End = {l.tunnel3Start.x + 6.0f, kFloor1, kTunnelZ0};
-    // x ranges: room 3, corridor 6, room 4, corridor 6, room 5; all centred on the tunnel's z
-    const float x3 = l.tunnel3End.x, x4 = x3 + 18.0f + 6.0f, x5 = x4 + 18.0f + 6.0f;
-    l.ruinMin[0] = {x3, kFloor1, kTunnelZ0 - 7.0f};  l.ruinMax[0] = {x3 + 18.0f, kFloor1 + 6.5f, kTunnelZ0 + 7.0f};
-    l.ruinMin[1] = {x4, kFloor1, kTunnelZ0 - 7.0f};  l.ruinMax[1] = {x4 + 18.0f, kFloor1 + 6.5f, kTunnelZ0 + 7.0f};
-    l.ruinMin[2] = {x5, kFloor1, kTunnelZ0 - 6.0f};  l.ruinMax[2] = {x5 + 14.0f, kFloor1 + 6.5f, kTunnelZ0 + 6.0f};
+    // rooms 3..9 (indices 0..6) along the tunnel's z, each joined to the next by a 6-long corridor
+    {
+        const float W[MapLayout::kRuinRooms] = {18, 18, 14, 22, 28, 24, 16};
+        const float HZ[MapLayout::kRuinRooms] = {7, 7, 6, 8, 10, 9, 6};
+        const float T[MapLayout::kRuinRooms] = {6.5f, 6.5f, 6.5f, 8.0f, 9.0f, 11.0f, 7.0f};
+        float x = l.tunnel3End.x;
+        for (int i = 0; i < MapLayout::kRuinRooms; ++i) {
+            l.ruinMin[i] = {x, kFloor1, kTunnelZ0 - HZ[i]};
+            l.ruinMax[i] = {x + W[i], kFloor1 + T[i], kTunnelZ0 + HZ[i]};
+            x += W[i] + 6.0f;
+        }
+    }
     l.arenaCenter = {200.0f, 0.0f, 60.0f};  // far from the ruins
     l.arenaHalf = {12.0f, 4.5f, 9.0f};
     return l;
@@ -493,7 +500,7 @@ const MapLayout& mapLayout() {
         a.arenaCenter *= k;
         a.tunnel3Start *= k;
         a.tunnel3End *= k;
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < MapLayout::kRuinRooms; ++i) {
             a.ruinMin[i] *= k;
             a.ruinMax[i] *= k;
         }
@@ -704,22 +711,29 @@ void finishMap(GltfStaticModel& model) {
             for (int i = 0; i < n; ++i) rect.push_back({x, y1 - (y1 - y0) * i / n, kTunnelZ0 - hw});
             addCollar(model, t3.last, rect, Mouth{0.0f, kTunnelZ0, kFloor1, 3.0f, 4.4f}, "DarkRock");
         }
-        {
+        const struct { const char* name; glm::vec4 tint; } kinds[4] = {
+            {"RuinBrick", {0.95f, 0.72f, 1.05f, 1.0f}},    // purple ruins
+            {"WardenBrick", {1.1f, 0.78f, 0.62f, 1.0f}},   // warm red brick: the Warden's hall
+            {"GlowBrick", {0.55f, 1.0f, 0.95f, 1.0f}},     // teal, mossy: Glowmere
+            {"LairBrick", {1.1f, 0.9f, 0.5f, 1.0f}},       // amber: the Lanternmother's home and the Overlook
+        };
+        for (const auto& k : kinds) {
             GltfMaterial ruin;
-            ruin.name = "RuinBrick";
+            ruin.name = k.name;
             ruin.baseColorImage = materialImage(model, "StoneBrick");
-            ruin.baseColor = glm::vec4(0.95f, 0.72f, 1.05f, 1.0f);  // purple ruins
+            ruin.baseColor = k.tint;
             ruin.doubleSided = true;
             model.materials.push_back(ruin);
         }
         const float dw = L.doorHalfW, dh = L.doorH;
         const WallSide solid{1, 0, 0}, open{0, 0, 0}, door{2, dw, dh};
         const WallSide tubeDoor{2, 2.8f, 3.9f};  // smaller than the round tunnel's end, which stops at this wall
-        addRuinBox(model, L.ruinMin[0], L.ruinMax[0], tubeDoor, door, kTunnelZ0, "RuinBrick");
-        addRuinBox(model, {L.ruinMax[0].x, kFloor1, kTunnelZ0 - dw}, {L.ruinMin[1].x, kFloor1 + dh, kTunnelZ0 + dw}, open, open, kTunnelZ0, "RuinBrick");
-        addRuinBox(model, L.ruinMin[1], L.ruinMax[1], door, door, kTunnelZ0, "RuinBrick");
-        addRuinBox(model, {L.ruinMax[1].x, kFloor1, kTunnelZ0 - dw}, {L.ruinMin[2].x, kFloor1 + dh, kTunnelZ0 + dw}, open, open, kTunnelZ0, "RuinBrick");
-        addRuinBox(model, L.ruinMin[2], L.ruinMax[2], door, solid, kTunnelZ0, "RuinBrick");
+        const char* roomMat[MapLayout::kRuinRooms] = {"RuinBrick", "RuinBrick", "RuinBrick", "WardenBrick", "GlowBrick", "LairBrick", "LairBrick"};
+        for (int i = 0; i < MapLayout::kRuinRooms; ++i) {
+            const bool last = i == MapLayout::kRuinRooms - 1;
+            addRuinBox(model, L.ruinMin[i], L.ruinMax[i], i == 0 ? tubeDoor : door, last ? solid : door, kTunnelZ0, roomMat[i]);
+            if (!last) addRuinBox(model, {L.ruinMax[i].x, kFloor1, kTunnelZ0 - dw}, {L.ruinMin[i + 1].x, kFloor1 + dh, kTunnelZ0 + dw}, open, open, kTunnelZ0, roomMat[i]);
+        }
     }
 
     // --- the training room: a closed stone box far away from the cave

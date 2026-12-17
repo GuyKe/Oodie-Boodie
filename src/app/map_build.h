@@ -26,7 +26,8 @@ struct MapLayout {
     // The ruins after the tutorial: a short round tunnel from the second room, then three brick rooms (switches, gems, save point)
     // joined by square corridors. Room boxes: min = (x, floor, z), max = (x, ceiling, z).
     glm::vec3 tunnel3Start{0}, tunnel3End{0};
-    glm::vec3 ruinMin[3]{}, ruinMax[3]{};
+    static constexpr int kRuinRooms = 7;  // 0 switches, 1 gems, 2 save, 3 Warden's Hall, 4 Glowmere, 5 Lanternmother's Lair, 6 the Overlook
+    glm::vec3 ruinMin[kRuinRooms]{}, ruinMax[kRuinRooms]{};
     float doorHalfW = 2.5f, doorH = 4.4f;        // the square doorways between the rooms
     glm::vec3 arenaCenter{0};      // centre of the stone training room's floor
     glm::vec3 arenaHalf{0};        // half extents of its inside (x, height, z)

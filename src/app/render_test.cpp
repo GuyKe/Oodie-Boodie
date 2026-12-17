@@ -16,12 +16,19 @@
 #include "level.h"
 #include "scene.h"
 #include "story/ruins.h"
+#include "story/deep.h"
+#include "game/battle.h"
 #include "world/world_decor.h"
 #include "map_build.h"
 #include "story/story.h"
 
 int runRenderTest(const char* outPath, bool thirdPerson, bool map) {
     Ruins ruinsView;
+    Deep deepView;
+    for (int i = 0; i < MapLayout::kRuinRooms; ++i) {
+        const MapLayout& ml = mapLayout();
+        LOGI("room %d: x %.1f..%.1f y %.2f..%.2f z %.2f..%.2f", i, ml.ruinMin[i].x, ml.ruinMax[i].x, ml.ruinMin[i].y, ml.ruinMax[i].y, ml.ruinMin[i].z, ml.ruinMax[i].z);
+    }
     VkContext vk;
     if (!vk.createStandalone()) return 1;
     const VkFormat fmt = VK_FORMAT_R8G8B8A8_SRGB;
@@ -153,6 +160,8 @@ int runRenderTest(const char* outPath, bool thirdPerson, bool map) {
         else {
             ruinsView.init(mapLayout());
             ruinsView.buildStatic(decor);
+            deepView.init(mapLayout());
+            { DecorMesh dd; deepView.buildStatic(dd); appendDecor(decor, dd); }
             decor.vertices.insert(decor.vertices.end(), 3, StaticVertex{glm::vec3(0.0f), glm::vec3(0, 1, 0), glm::vec2(0.0f)});
             decor.solid.insert(decor.solid.end(), {(uint32_t)decor.vertices.size() - 3, (uint32_t)decor.vertices.size() - 2, (uint32_t)decor.vertices.size() - 1});
         }
@@ -187,6 +196,41 @@ int runRenderTest(const char* outPath, bool thirdPerson, bool map) {
             DecorMesh rd;
             ruinsView.buildDynamic(rd, head, 1.0f);
             appendDecor(sd, rd);
+        }
+        r.updateDynamicDecor(sd);
+    } else if (map) {
+        DecorMesh sd;
+        ruinsView.buildDynamic(sd, head, 1.0f);
+        DecorMesh dd;
+        deepView.buildDynamic(dd, head, 1.0f);
+        appendDecor(sd, dd);
+        // OODIE_BATTLE=<enemy id>[,phase]: a fight in the arena, drawn from the player's side (phase: 0 menu, 1 enemy attack)
+        if (const char* bs = std::getenv("OODIE_BATTLE")) {
+            int en = 0, ph = 0;
+            std::sscanf(bs, "%d,%d", &en, &ph);
+            static Battle battle;
+            BattleOptions bo;
+            battle.start(&enemyDef(en), mapLayout(), bo);
+            HandIn bh[2];
+            bh[0].active = bh[1].active = true;
+            glm::vec3 bhead = battle.arenaStart() + glm::vec3(0, 1.5f, 0);
+            bh[0].pos = bhead + glm::vec3(-0.25f, -0.3f, -0.35f);
+            bh[1].pos = bhead + glm::vec3(0.3f, -0.3f, -0.35f);
+            bh[0].rot = bh[1].rot = glm::quatLookAt(glm::vec3(1, 0, 0), glm::vec3(0, 1, 0));
+            battle.setHands(bh);
+            for (int i = 0; i < 72 * 120; ++i) {
+                battle.update(1.0f / 72.0f, bhead, glm::vec3(1, 0, 0), i % 10 == 0);
+                battle.takeEvents();
+                if (battle.phase() == Battle::P_MENU && ph == 0 && i > 72) break;
+                if (battle.phase() == Battle::P_MENU && ph >= 1) battle.activate(Battle::MERCY_FLEE + 100);  // no-op
+                if (battle.phase() == Battle::P_MENU && ph >= 1) battle.activate(Battle::BTN_ACT);
+                if (battle.phase() == Battle::P_ACT_MENU && ph >= 1) battle.activate(Battle::ACT_BASE);  // CHECK
+                if (battle.phase() == Battle::P_ENEMY && battle.turn() > 0 && battle.bullets().size() > (size_t)(ph * 6)) break;
+            }
+            head = bhead;
+            DecorMesh bd;
+            buildBattleDecor(battle, head, 1.0f, bd);
+            appendDecor(sd, bd);
         }
         r.updateDynamicDecor(sd);
     }

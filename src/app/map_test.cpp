@@ -193,7 +193,7 @@ int runMapTest() {
         zones.push_back({"room 2", L.room2Center + glm::vec3(0, 1.0f, 0)});
         zones.push_back({"room 2 east", L.room2Center + glm::vec3(L.room2Radius * 0.7f, 1.0f, 0)});
         for (int i = 0; i <= 3; ++i) zones.push_back({"tunnel 3", L.tunnel3Start + glm::vec3(1.0f + 1.2f * i, 0.9f, 0)});
-        for (int i = 0; i < 3; ++i) zones.push_back({"ruin room", 0.5f * (L.ruinMin[i] + L.ruinMax[i]) + glm::vec3(0, -1.5f, 0)});
+        for (int i = 0; i < MapLayout::kRuinRooms; ++i) zones.push_back({"ruin room", 0.5f * (L.ruinMin[i] + L.ruinMax[i]) + glm::vec3(0, -1.5f, 0)});
         std::mt19937 rng(99);
         std::normal_distribution<float> g(0.0f, 1.0f);
         int bad = 0;
@@ -202,12 +202,12 @@ int runMapTest() {
             for (int i = 0; i < 1500; ++i) {
                 glm::vec3 d = glm::normalize(glm::vec3(g(rng), g(rng), g(rng)));
                 CastHit h;
-                if (!world.sphereCast(z.p, 0.01f, d, 90.0f, h)) {
+                if (!world.sphereCast(z.p, 0.01f, d, 400.0f, h)) {
                     ++escaped;
                     if (escaped <= 2) {
                         CastHit h2;
                         float rr = 0.0f, dist = -1.0f;
-                        for (float r : {0.05f, 0.1f, 0.2f, 0.4f}) if (world.sphereCast(z.p, r, d, 90.0f, h2)) { rr = r; dist = h2.distance; break; }
+                        for (float r : {0.05f, 0.1f, 0.2f, 0.4f}) if (world.sphereCast(z.p, r, d, 400.0f, h2)) { rr = r; dist = h2.distance; break; }
                         const glm::vec3 w = z.p + d * dist;
                         std::printf("   escape from %s (%.1f %.1f %.1f) along (%.2f %.2f %.2f); a %.2f sphere hits near (%.2f %.2f %.2f)\n", z.name, z.p.x, z.p.y, z.p.z, d.x, d.y, d.z, rr, w.x, w.y, w.z);
                     }
