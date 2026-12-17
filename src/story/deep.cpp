@@ -422,6 +422,50 @@ void Deep::buildStatic(DecorMesh& out) {
         sign(b, {lo.x + 0.04f, lo.y + 1.7f, zc + 1.6f}, {1, 0, 0}, {"THE OVERLOOK", "YOU CAME FAR,", "SMALL EMBER."}, 0.013f, DC_CREAM);
     }
 
+    // ---------- the stone arena, where every fight happens ----------
+    {
+        const glm::vec3 c = L_.arenaCenter, h = L_.arenaHalf;
+        const float y = c.y;
+        // a rune circle on the floor
+        for (int r = 0; r < 3; ++r) b.cylinder(glm::translate(glm::mat4(1.0f), {c.x, y + 0.004f + 0.002f * r, c.z}), 3.2f - 0.55f * r, 0.002f, 40, r == 1 ? DC_LAVENDER : DC_DEEP_PURPLE, r == 1);
+        for (int i = 0; i < 24; ++i) {
+            const float a = i * 6.2831853f / 24.0f;
+            b.box({c.x + std::cos(a) * 3.45f, y + 0.012f, c.z + std::sin(a) * 3.45f}, {0.07f, 0.01f, 0.07f}, a, i % 2 ? DC_GOLD : DC_VIOLET, true);
+        }
+        // a long carpet from where you appear to where the monster stands
+        b.box({c.x, y + 0.006f, c.z}, {h.x - 0.8f, 0.004f, 0.55f}, 0.0f, DC_RUBY);
+        for (int sgn : {-1, 1}) b.box({c.x, y + 0.008f, c.z + sgn * 0.6f}, {h.x - 0.8f, 0.004f, 0.03f}, 0.0f, DC_GOLD, true);
+        // torches, banners and a rune frieze on the long walls; braziers in the corners
+        for (int i = 0; i < 6; ++i) {
+            const float x = c.x - h.x + 1.6f + i * ((2 * h.x - 3.2f) / 5.0f);
+            for (int side : {-1, 1}) {
+                const float z = c.z + side * (h.z - 0.08f);
+                torch({x, y + 1.6f, z}, i % 2 ? DC_ORANGE : DC_EMBER);
+                b.box({x + 0.9f, y + 2.3f, c.z + side * (h.z - 0.03f)}, {0.26f, 0.6f, 0.012f}, 0.0f, i % 2 ? DC_DEEP_PURPLE : DC_RUBY);
+                b.box({x + 0.9f, y + 2.35f, c.z + side * (h.z - 0.045f)}, {0.1f, 0.1f, 0.008f}, 0.0f, DC_GOLD, true);
+            }
+        }
+        for (int i = 0; i < 20; ++i) b.box({c.x - h.x + 1.0f + i * ((2 * h.x - 2.0f) / 19.0f), y + 3.4f, c.z - h.z + 0.02f}, {0.07f, 0.07f, 0.01f}, 0.0f, i % 3 == 0 ? DC_VIOLET : DC_DEEP_PURPLE, i % 3 == 0);
+        for (int sx : {-1, 1})
+            for (int sz : {-1, 1}) {
+                const glm::vec3 p(c.x + sx * (h.x - 0.5f), y, c.z + sz * (h.z - 0.5f));
+                b.box(p + glm::vec3(0, 0.25f, 0), {0.22f, 0.25f, 0.22f}, 0.0f, DC_STONE);
+                b.pyramid(glm::translate(glm::mat4(1.0f), p + glm::vec3(0, 0.5f, 0)), {0.18f, 0.18f}, 0.35f, DC_ORANGE, true);
+                b.pyramid(glm::translate(glm::mat4(1.0f), p + glm::vec3(0, 0.52f, 0)), {0.09f, 0.09f}, 0.4f, DC_YELLOW, true);
+            }
+        // golden flowers where the monster stands, and lanterns overhead
+        for (int i = 0; i < 24; ++i) {
+            const float a = rng.range(0, 6.28f), r = rng.range(0.7f, 1.8f);
+            flower(b, {c.x + 4.3f + std::cos(a) * r * 0.8f, y, c.z + std::sin(a) * r}, rng.range(0.1f, 0.22f), DC_GOLD, DC_ORANGE);
+        }
+        for (int i = 0; i < 7; ++i) {
+            const glm::vec3 lp(c.x - h.x + 2.0f + i * ((2 * h.x - 4.0f) / 6.0f), y + 2 * h.y - 0.9f, c.z + (i % 2 ? 1.5f : -1.5f));
+            b.box(lp + glm::vec3(0, 0.45f, 0), {0.008f, 0.45f, 0.008f}, 0.0f, DC_IRON);
+            b.box(lp, {0.1f, 0.13f, 0.1f}, 0.0f, DC_AMBER, true);
+        }
+        for (int i = 0; i < 18; ++i) vine(b, {rng.range(c.x - h.x + 0.5f, c.x + h.x - 0.5f), y + 2 * h.y - 0.02f, rng.range(c.z - h.z + 0.3f, c.z + h.z - 0.3f)}, rng.range(0.3f, 1.0f), rng);
+    }
+
     solidPos_ = cb.collisionPositions();
     solidIdx_ = cb.collisionIndices();
     collisionDirty_ = true;
@@ -450,7 +494,13 @@ void Deep::buildDynamic(DecorMesh& out, const glm::vec3& eye, float time) const 
         const float dh = L_.doorH, sink = gate_[g] * (dh + 0.1f);
         const glm::vec3 c(hi.x - 0.125f, lo.y + dh * 0.5f - sink, 0.5f * (lo.z + hi.z));
         b.box(c, {0.125f, dh * 0.5f, L_.doorHalfW}, 0.0f, DC_STONE);
-        b.box(c + glm::vec3(-0.13f, 0, 0), {0.02f, 0.5f, 0.5f}, 0.0f, doorColors[g], true);
+        b.box(c + glm::vec3(-0.13f, -0.3f, 0), {0.02f, 0.3f, 0.3f}, 0.0f, doorColors[g], true);
+        // what it takes to open it
+        {
+            static const char* const hints[3][2] = {{"MAKE PEACE WITH", "THE WARDEN"}, {"WAKE THE", "GLOW-CAPS"}, {"MERCY OR", "STRENGTH"}};
+            for (int k = 0; k < 2; ++k)
+                b.textCentered(hints[g][k], c + glm::vec3(-0.27f, 0.55f - 0.16f * k, 0), glm::vec3(0, 0, 1), glm::vec3(0, 1, 0), 0.0105f, DC_WHITE, true);
+        }
         // a carved eye on the door that blinks
         b.box(c + glm::vec3(-0.13f, 0.9f, 0), {0.02f, 0.08f + 0.05f * std::sin(time * 2.0f + g), 0.3f}, 0.0f, doorColors[g], true);
     }

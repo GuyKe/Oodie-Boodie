@@ -113,9 +113,14 @@ void ArmLocomotion::update(float dt, const vec3& headLocal, const vec3 handLocal
             lastHand_[h] = handFree(h);
             wasTouching_[h] = false;
         }
-        vel_.x = vel_.z = 0;
-        vel_.y -= p_.gravity * dt;
-        moveBody(vel_ * dt, dt);
+        // Free mode (menus, the arena): the player stands at their real height on the floor under them. The body no longer sinks to
+        // the arm-locomotion rest height, so the hands and the view line up with what the player really does.
+        vel_ = vec3(0);
+        {
+            CastHit fh;
+            const vec3 from = rig_ + vec3(0, 0.9f, 0);
+            if (world_->sphereCast(from, 0.08f, vec3(0, -1, 0), 4.0f, fh)) rig_.y += (fh.point.y - rig_.y) * std::min(1.0f, 15.0f * dt);
+        }
         depenetrateBody();
         lastHead_ = headWorld();
         lastRig_ = rig_;

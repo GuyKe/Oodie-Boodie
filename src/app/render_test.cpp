@@ -18,6 +18,7 @@
 #include "story/ruins.h"
 #include "story/deep.h"
 #include "game/battle.h"
+#include "game/menu.h"
 #include "world/world_decor.h"
 #include "map_build.h"
 #include "story/story.h"
@@ -125,6 +126,7 @@ int runRenderTest(const char* outPath, bool thirdPerson, bool map) {
         storyHands[0] = hands[0];
         storyHands[1] = hands[1];
     }
+    LOGI("head %.2f %.2f %.2f", head.x, head.y, head.z);
     const glm::vec3 base = head - glm::vec3(0, 0.35f, 1.0f);  // the default scene shifted to where the player stands
     const glm::vec3 hands[2] = {base + glm::vec3(-0.28f, 0.05f, 0.45f), base + glm::vec3(0.55f, 0.55f, 0.55f)};
     // Dev aid: OODIE_CAM="x,y,z,tx,ty,tz" overrides the third-person camera position and look-at target.
@@ -231,6 +233,20 @@ int runRenderTest(const char* outPath, bool thirdPerson, bool map) {
             DecorMesh bd;
             buildBattleDecor(battle, head, 1.0f, bd);
             appendDecor(sd, bd);
+        }
+        // OODIE_MENU=<screen number>: a menu panel in front of the player (1 title, 2 files, 3 avatar, 4 settings, 5 extras, 6 bestiary, 7 credits, 8 pause)
+        if (const char* ms = std::getenv("OODIE_MENU")) {
+            static SaveFile sf;
+            sf.slots[0].used = true; sf.slots[0].star = 1; sf.slots[0].embers = 14; sf.slots[0].seconds = 3725; sf.slots[0].spared = 4; sf.slots[0].killed = 1;
+            sf.slots[0].seen = 0x1f; sf.slots[0].sparedMask = 0x5; sf.slots[0].killedMask = 0x2;
+            sf.settings.cosmetic = COS_CROWN;
+            static Menu menu;
+            menu.setSave(&sf);
+            menu.open((Menu::Screen)std::atoi(ms), head, glm::vec3(0, 0, -1));
+            if (std::atoi(ms) == Menu::SC_BESTIARY) menu.activate(Menu::BEST0 + 2);
+            DecorMesh md;
+            menu.buildDecor(head, 1.0f, md);
+            appendDecor(sd, md);
         }
         r.updateDynamicDecor(sd);
     }

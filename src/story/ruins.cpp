@@ -304,7 +304,12 @@ void Ruins::buildDynamic(DecorMesh& out, const glm::vec3& eye, float time) const
         const float dh = L_.doorH, sink = gate_[g] * (dh + 0.1f);
         const glm::vec3 c(hi.x - 0.125f, lo.y + dh * 0.5f - sink, 0.5f * (lo.z + hi.z));
         b.box(c, {0.125f, dh * 0.5f, L_.doorHalfW}, 0.0f, DC_STONE);
-        b.box(c + glm::vec3(-0.13f, 0, 0), {0.02f, 0.5f, 0.5f}, 0.0f, g == 0 ? DC_RED : DC_VIOLET, true);  // a seal on the inside face
+        b.box(c + glm::vec3(-0.13f, -0.3f, 0), {0.02f, 0.3f, 0.3f}, 0.0f, g == 0 ? DC_RED : DC_VIOLET, true);  // a seal on the inside face
+        {
+            static const char* const hints[2][2] = {{"SOLVE THE RIDDLE", "TO OPEN"}, {"REPEAT THE", "GEMS' PATTERN"}};
+            for (int k = 0; k < 2; ++k)
+                b.textCentered(hints[g][k], c + glm::vec3(-0.27f, 0.55f - 0.16f * k, 0), glm::vec3(0, 0, 1), glm::vec3(0, 1, 0), 0.0105f, DC_WHITE, true);
+        }
     }
     // the save point: a spinning star
     {
