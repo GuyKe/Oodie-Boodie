@@ -96,6 +96,7 @@ bool Audio::init() {
         if (!decodeWav(b.data, b.size, sounds_[i])) LOGW("Could not decode sound %d", i);
     }
     sounds_[SND_THUMP] = makeThump();
+    for (int i = SND_SELECT; i < SND_COUNT; ++i) sounds_[i] = makeSfx(i);
     decoder_ = std::thread([this] { decodeMusicThread(); });
 
 #ifdef __ANDROID__
@@ -129,11 +130,12 @@ bool Audio::init() {
 }
 
 void Audio::decodeMusicThread() {
-    static const BlobId ids[MUS_COUNT] = {BLOB_MUSIC_OPENING, BLOB_MUSIC_FRIENDLY};
+    static const BlobId ids[MUS_COUNT] = {BLOB_MUSIC_OPENING, BLOB_MUSIC_FRIENDLY, BLOB_MUSIC_MENU, BLOB_MUSIC_RUINS, BLOB_MUSIC_BATTLE, BLOB_MUSIC_BOSS, BLOB_MUSIC_GLOW, BLOB_MUSIC_FINALE};
     for (int i = 0; i < MUS_COUNT && !quit_; ++i) {
         Blob b = getBlob(ids[i]);
         SoundData d;
-        if (decodeMp3(b.data, b.size, d)) {
+        const bool wav = b.size > 12 && !std::memcmp(b.data, "RIFF", 4);
+        if (wav ? decodeWav(b.data, b.size, d) : decodeMp3(b.data, b.size, d)) {
             tracks_[i].data = std::move(d);
             musicReady_[i] = true;
             LOGI("Music %d decoded: %zu samples at %d Hz", i, tracks_[i].data.pcm.size(), tracks_[i].data.rate);
@@ -187,6 +189,7 @@ void Audio::mix(float* out, int frames, int outRate) {
     std::fill(out, out + frames * 2, 0.0f);
     std::unique_lock<std::mutex> lock(mu_, std::try_to_lock);
     if (!lock.owns_lock()) return;  // the game thread is changing the voice list: skip this (tiny) block
+    const float musicVol = musicVol_.load(), sfxVol = sfxVol_.load();
     for (int t = 0; t < MUS_COUNT; ++t) {
         Track& tr = tracks_[t];
         if (!musicReady_[t].load() || (tr.gain <= 0.0f && tr.target <= 0.0f)) continue;
@@ -199,7 +202,7 @@ void Audio::mix(float* out, int frames, int outRate) {
             size_t i0 = (size_t)tr.pos;
             float frac = (float)(tr.pos - (double)i0);
             size_t i1 = i0 + 1 < n ? i0 + 1 : 0;
-            float s = (pcm[i0] + (pcm[i1] - pcm[i0]) * frac) * (1.0f / 32768.0f) * tr.gain * 0.6f;
+            float s = (pcm[i0] + (pcm[i1] - pcm[i0]) * frac) * (1.0f / 32768.0f) * tr.gain * 0.6f * musicVol;
             out[i * 2] += s;
             out[i * 2 + 1] += s;
             tr.pos += inc;
@@ -214,7 +217,7 @@ void Audio::mix(float* out, int frames, int outRate) {
         for (; i < frames && vo.pos < (double)pcm.size() - 1; ++i) {
             size_t i0 = (size_t)vo.pos;
             float frac = (float)(vo.pos - (double)i0);
-            float s = (pcm[i0] + (pcm[i0 + 1] - pcm[i0]) * frac) * (1.0f / 32768.0f) * vo.gain;
+            float s = (pcm[i0] + (pcm[i0 + 1] - pcm[i0]) * frac) * (1.0f / 32768.0f) * vo.gain * sfxVol;
             out[i * 2] += s;
             out[i * 2 + 1] += s;
             vo.pos += inc;

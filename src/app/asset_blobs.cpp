@@ -24,6 +24,12 @@ OODIE_EMBED(evil2, "audio/flower_evil_blip_2.wav")
 OODIE_EMBED(opening, "audio/opening_theme.mp3")
 OODIE_EMBED(friendly, "audio/friendly_theme.mp3")
 OODIE_EMBED(snappy, "venus_flytrap.glb")
+OODIE_EMBED(mmenu, "audio/music_menu.wav")
+OODIE_EMBED(mruins, "audio/music_ruins.wav")
+OODIE_EMBED(mbattle, "audio/music_battle.wav")
+OODIE_EMBED(mboss, "audio/music_boss.wav")
+OODIE_EMBED(mglow, "audio/music_glow.wav")
+OODIE_EMBED(mfinale, "audio/music_finale.wav")
 
 Blob getBlob(BlobId id) {
 #define OODIE_BLOB(sym) return {oodie_##sym##_begin, (size_t)(oodie_##sym##_end - oodie_##sym##_begin)};
@@ -38,6 +44,12 @@ Blob getBlob(BlobId id) {
     case BLOB_MUSIC_OPENING: OODIE_BLOB(opening)
     case BLOB_MUSIC_FRIENDLY: OODIE_BLOB(friendly)
     case BLOB_SNAPPY_GLB: OODIE_BLOB(snappy)
+    case BLOB_MUSIC_MENU: OODIE_BLOB(mmenu)
+    case BLOB_MUSIC_RUINS: OODIE_BLOB(mruins)
+    case BLOB_MUSIC_BATTLE: OODIE_BLOB(mbattle)
+    case BLOB_MUSIC_BOSS: OODIE_BLOB(mboss)
+    case BLOB_MUSIC_GLOW: OODIE_BLOB(mglow)
+    case BLOB_MUSIC_FINALE: OODIE_BLOB(mfinale)
     default: return {nullptr, 0};
     }
 }

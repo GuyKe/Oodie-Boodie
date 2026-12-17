@@ -1,5 +1,7 @@
 #include "decor.h"
 
+#include <cmath>
+
 #include <glm/gtc/matrix_transform.hpp>
 
 namespace {
@@ -22,22 +24,39 @@ const Rgb kPalette[DC_COUNT] = {
     {0.70f, 0.60f, 0.40f},  // tan
     {0.38f, 0.38f, 0.41f},  // stone
     {0.02f, 0.02f, 0.03f},  // black
+    {1.00f, 0.55f, 0.75f},  // pink
+    {1.00f, 0.50f, 0.10f},  // orange
+    {0.40f, 0.25f, 0.14f},  // brown
+    {0.12f, 0.65f, 0.62f},  // teal
+    {0.74f, 0.66f, 1.00f},  // lavender
+    {0.62f, 0.95f, 0.80f},  // mint
+    {0.98f, 0.92f, 0.78f},  // cream
+    {0.20f, 0.10f, 0.32f},  // deep purple
+    {1.00f, 0.80f, 0.20f},  // gold
+    {0.22f, 0.45f, 0.18f},  // moss
+    {0.88f, 0.84f, 0.74f},  // bone
+    {0.55f, 0.08f, 0.14f},  // ruby
+    {0.06f, 0.10f, 0.28f},  // navy
+    {0.50f, 0.34f, 0.52f},  // brick
+    {0.55f, 0.80f, 1.00f},  // sky
+    {1.00f, 0.38f, 0.10f},  // ember
 };
-constexpr int kSwatch = 32, kGrid = 4;
+constexpr int kSwatch = 32, kGridX = 8, kGridY = 4;
 
 glm::vec2 swatchUv(int color) {
     color = color < 0 ? 0 : (color >= DC_COUNT ? DC_COUNT - 1 : color);
-    return {((color % kGrid) + 0.5f) / kGrid, ((color / kGrid) + 0.5f) / kGrid};
+    return {((color % kGridX) + 0.5f) / kGridX, ((color / kGridX) + 0.5f) / kGridY};
 }
 }  // namespace
 
 GltfImage decorPaletteImage() {
     GltfImage img;
-    img.width = img.height = kSwatch * kGrid;
+    img.width = kSwatch * kGridX;
+    img.height = kSwatch * kGridY;
     img.rgba.resize((size_t)img.width * img.height * 4);
     for (int y = 0; y < img.height; ++y)
         for (int x = 0; x < img.width; ++x) {
-            const Rgb& c = kPalette[(y / kSwatch) * kGrid + (x / kSwatch)];
+            const Rgb& c = kPalette[(y / kSwatch) * kGridX + (x / kSwatch)];
             uint8_t* p = &img.rgba[((size_t)y * img.width + x) * 4];
             p[0] = (uint8_t)(c.r * 255.0f + 0.5f);
             p[1] = (uint8_t)(c.g * 255.0f + 0.5f);
@@ -62,6 +81,34 @@ void DecorBuilder::quad(const glm::vec3& a, const glm::vec3& b, const glm::vec3&
     glm::vec3 n = glm::cross(b - a, d - a);
     const float l = glm::length(n);
     addQuad(p, l > 1e-12f ? n / l : glm::vec3(0, 1, 0), color, glow);
+}
+
+void DecorBuilder::pyramid(const glm::mat4& m, const glm::vec2& hb, float height, int color, bool glow) {
+    const glm::vec3 c[4] = {{-hb.x, 0, -hb.y}, {hb.x, 0, -hb.y}, {hb.x, 0, hb.y}, {-hb.x, 0, hb.y}};
+    const glm::vec3 apex(0, height, 0);
+    auto W = [&](const glm::vec3& p) { return glm::vec3(m * glm::vec4(p, 1.0f)); };
+    for (int i = 0; i < 4; ++i) quad(W(c[(i + 1) % 4]), W(c[i]), W(apex), W(apex), color, glow);
+    quad(W(c[0]), W(c[1]), W(c[2]), W(c[3]), color, glow);
+}
+
+void DecorBuilder::gem(const glm::mat4& m, float r, int color, bool glow) {
+    auto W = [&](const glm::vec3& p) { return glm::vec3(m * glm::vec4(p * r, 1.0f)); };
+    const glm::vec3 e[4] = {{1, 0, 0}, {0, 0, 1}, {-1, 0, 0}, {0, 0, -1}};
+    for (int i = 0; i < 4; ++i) {
+        quad(W(e[(i + 1) % 4]), W(e[i]), W({0, 1, 0}), W({0, 1, 0}), color, glow);
+        quad(W(e[i]), W(e[(i + 1) % 4]), W({0, -1, 0}), W({0, -1, 0}), color, glow);
+    }
+}
+
+void DecorBuilder::cylinder(const glm::mat4& m, float r, float hh, int segs, int color, bool glow) {
+    auto W = [&](const glm::vec3& p) { return glm::vec3(m * glm::vec4(p, 1.0f)); };
+    for (int i = 0; i < segs; ++i) {
+        const float a0 = 6.2831853f * i / segs, a1 = 6.2831853f * (i + 1) / segs;
+        const glm::vec3 p0(std::cos(a0) * r, 0, std::sin(a0) * r), p1(std::cos(a1) * r, 0, std::sin(a1) * r);
+        quad(W(p1 + glm::vec3(0, -hh, 0)), W(p0 + glm::vec3(0, -hh, 0)), W(p0 + glm::vec3(0, hh, 0)), W(p1 + glm::vec3(0, hh, 0)), color, glow);
+        quad(W({0, hh, 0}), W(p1 + glm::vec3(0, hh, 0)), W(p0 + glm::vec3(0, hh, 0)), W(p0 + glm::vec3(0, hh, 0)), color, glow);
+        quad(W({0, -hh, 0}), W(p0 + glm::vec3(0, -hh, 0)), W(p1 + glm::vec3(0, -hh, 0)), W(p1 + glm::vec3(0, -hh, 0)), color, glow);
+    }
 }
 
 void DecorBuilder::boxM(const glm::mat4& m, const glm::vec3& h, int color, bool glow, bool collide) {

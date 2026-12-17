@@ -16,10 +16,10 @@
 //         ACT and FIGHT buttons on your wrists, a laser pointer, a timing bar for FIGHT, ACT options (and SPARE once
 //         the dummy likes you). Afterwards he says "You're ready!" and sinks back into the ground.
 struct StoryEvent {
-    enum Type { Blip, Thump, Music, Teleport, Haptic, Hit } type;
+    enum Type { Blip, Thump, Music, Teleport, Haptic, Hit, Sfx } type;
     int id = 0;            // Blip: SoundId; Music: MusicId; Haptic: hand (0, 1) or -1 for both
     glm::vec3 pos{0};      // Teleport: floor point the player is moved to
-    float amount = 0;      // Blip: pitch (0 = normal); Haptic: strength; Teleport: 1 = stand at the real height (rooms), 0 = crawl height (caves)
+    float amount = 0;      // Sfx: pitch (0 = 1); pos.x = gain (0 = 1). Blip: pitch (0 = normal); Haptic: strength; Teleport: 1 = stand at the real height (rooms), 0 = crawl height (caves)
 };
 
 struct Pellet {

@@ -9,7 +9,9 @@
 // Colours come from a tiny palette texture (each vertex's UV points at a swatch), so one mesh needs no vertex colours.
 enum DecorColor {
     DC_WOOD_DARK = 0, DC_WOOD, DC_IRON, DC_BOARD, DC_WHITE, DC_AMBER, DC_CYAN, DC_MAGENTA,
-    DC_GREEN, DC_RED, DC_VIOLET, DC_YELLOW, DC_GLASS, DC_TAN, DC_STONE, DC_BLACK, DC_COUNT
+    DC_GREEN, DC_RED, DC_VIOLET, DC_YELLOW, DC_GLASS, DC_TAN, DC_STONE, DC_BLACK,
+    DC_PINK, DC_ORANGE, DC_BROWN, DC_TEAL, DC_LAVENDER, DC_MINT, DC_CREAM, DC_DEEP_PURPLE,
+    DC_GOLD, DC_MOSS, DC_BONE, DC_RUBY, DC_NAVY, DC_BRICK, DC_SKY, DC_EMBER, DC_COUNT
 };
 
 struct DecorMesh {
@@ -23,7 +25,7 @@ struct DecorMesh {
 // Adds `src` to `dst` (indices are shifted).
 void appendDecor(DecorMesh& dst, const DecorMesh& src);
 
-GltfImage decorPaletteImage();  // 128x128, one 32x32 swatch per DecorColor
+GltfImage decorPaletteImage();  // 256x128, one 32x32 swatch per DecorColor (8 per row)
 
 class DecorBuilder {
 public:
@@ -36,6 +38,12 @@ public:
     void box(const glm::vec3& center, const glm::vec3& half, float yaw, int color, bool glow = false, bool collide = false);
     // Box under an arbitrary rigid transform (half-extents in the box's own frame).
     void boxM(const glm::mat4& m, const glm::vec3& half, int color, bool glow = false, bool collide = false);
+    // Four-sided pyramid: a square base of half-size `halfBase` in the local x/z plane at y = 0, apex at y = height.
+    void pyramid(const glm::mat4& m, const glm::vec2& halfBase, float height, int color, bool glow = false);
+    // Octahedron ("gem") with radius r (stretched by the transform).
+    void gem(const glm::mat4& m, float r, int color, bool glow = false);
+    // Upright prism with `segs` sides, radius r, from y = -halfH to +halfH.
+    void cylinder(const glm::mat4& m, float r, float halfH, int segs, int color, bool glow = false);
     // A flat quad with corners a,b,c,d going round once (normal = (b-a) x (d-a)).
     void quad(const glm::vec3& a, const glm::vec3& b, const glm::vec3& c, const glm::vec3& d, int color, bool glow = false);
     // Flat text made of quads (5x7 block font, upper case). origin = lower-left of the first letter; right/up are unit

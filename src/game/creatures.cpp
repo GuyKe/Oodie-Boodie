@@ -1,0 +1,218 @@
+#include <algorithm>
+#include <cmath>
+
+#include <glm/gtc/matrix_transform.hpp>
+
+#include "enemies.h"
+
+// The monsters, built out of palette-coloured boxes (and a few pyramids and gems) so they match the rest of the world's blocky,
+// storybook look. Each one has an idle animation, a wind-up pose when it attacks, and reacts to being hurt, spared or defeated.
+namespace {
+struct Rig {
+    DecorBuilder& b;
+    glm::mat4 M;
+    const CreatureState& st;
+    float flash;  // 0/1: the body flashes white when hurt
+    int tint(int c) const { return flash > 0.5f ? (int)DC_WHITE : c; }
+    void box(glm::vec3 c, glm::vec3 h, int col, bool glow = false, float rotZ = 0, float rotX = 0, float rotY = 0) {
+        glm::mat4 m = M * glm::translate(glm::mat4(1.0f), c);
+        if (rotY != 0) m = m * glm::rotate(glm::mat4(1.0f), rotY, glm::vec3(0, 1, 0));
+        if (rotX != 0) m = m * glm::rotate(glm::mat4(1.0f), rotX, glm::vec3(1, 0, 0));
+        if (rotZ != 0) m = m * glm::rotate(glm::mat4(1.0f), rotZ, glm::vec3(0, 0, 1));
+        b.boxM(m, h, glow ? col : tint(col), glow);
+    }
+    void pyr(glm::vec3 c, glm::vec2 hb, float h, int col, bool glow = false, float rotZ = 0, float rotX = 0) {
+        glm::mat4 m = M * glm::translate(glm::mat4(1.0f), c);
+        if (rotX != 0) m = m * glm::rotate(glm::mat4(1.0f), rotX, glm::vec3(1, 0, 0));
+        if (rotZ != 0) m = m * glm::rotate(glm::mat4(1.0f), rotZ, glm::vec3(0, 0, 1));
+        b.pyramid(m, hb, h, glow ? col : tint(col), glow);
+    }
+    void gem(glm::vec3 c, glm::vec3 scale, int col, bool glow = false) {
+        glm::mat4 m = M * glm::translate(glm::mat4(1.0f), c) * glm::scale(glm::mat4(1.0f), scale);
+        b.gem(m, 1.0f, glow ? col : tint(col), glow);
+    }
+    void cyl(glm::vec3 c, float r, float hh, int col, int segs = 10, bool glow = false) {
+        glm::mat4 m = M * glm::translate(glm::mat4(1.0f), c);
+        b.cylinder(m, r, hh, segs, glow ? col : tint(col), glow);
+    }
+    // two eyes on the front (+z) of a body: white with a pupil that follows `look`
+    void eyes(glm::vec3 c, float sep, float size, float look, bool angry, bool happy) {
+        for (int s = -1; s <= 1; s += 2) {
+            box(c + glm::vec3(s * sep, 0, 0), {size, size * 1.15f, 0.02f}, DC_WHITE, true);
+            box(c + glm::vec3(s * sep + look * size * 0.5f, -size * 0.1f, 0.025f), {size * 0.5f, size * 0.62f, 0.015f}, DC_BLACK);
+            if (angry) box(c + glm::vec3(s * sep, size * 1.5f, 0.03f), {size * 1.3f, size * 0.22f, 0.015f}, DC_BLACK, false, -s * 0.5f);
+            if (happy) box(c + glm::vec3(s * sep, size * 1.35f, 0.03f), {size * 1.2f, size * 0.18f, 0.015f}, DC_BLACK, false, s * 0.25f);
+        }
+    }
+};
+
+float wave(float t, float f, float ph = 0) { return std::sin(t * f + ph); }
+}  // namespace
+
+void buildCreature(DecorBuilder& b, int look, const glm::vec3& pos, float yaw, const CreatureState& st) {
+    const float vanish = std::max(st.spared, st.defeated);
+    const float sc = std::max(0.02f, 1.0f - (st.defeated * 0.85f + st.spared * 0.5f));
+    float lift = st.spared * 0.9f;
+    glm::mat4 M = glm::translate(glm::mat4(1.0f), pos + glm::vec3(0, lift, 0)) * glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0, 1, 0)) *
+                  glm::scale(glm::mat4(1.0f), glm::vec3(1.0f, sc, 1.0f) * glm::vec3(1.0f));
+    const float hurtWobble = st.hurt * 0.3f * std::sin(st.time * 40.0f);
+    M = M * glm::rotate(glm::mat4(1.0f), hurtWobble, glm::vec3(0, 0, 1));
+    Rig r{b, M, st, (st.hurt > 0.2f && std::fmod(st.time * 18.0f, 2.0f) < 1.0f) ? 1.0f : 0.0f};
+    const float t = st.time;
+    const bool angry = st.mood < -0.3f, happy = st.mood > 0.3f;
+    const float windup = st.attack;
+
+    switch (look) {
+    case LOOK_MOSSLING: {
+        const float bob = 0.04f * wave(t, 2.6f), squash = 1.0f - 0.08f * windup;
+        r.box({-0.2f, 0.05f, 0.05f}, {0.1f, 0.05f, 0.14f}, DC_BROWN);
+        r.box({0.2f, 0.05f, 0.05f}, {0.1f, 0.05f, 0.14f}, DC_BROWN);
+        r.box({0, 0.34f + bob, 0}, {0.38f, 0.3f * squash, 0.34f}, DC_MOSS);
+        r.box({0, 0.64f + bob, 0}, {0.3f, 0.1f, 0.28f}, DC_GREEN);
+        r.box({-0.2f, 0.22f + bob, 0.02f}, {0.2f, 0.14f, 0.36f}, DC_MOSS);                 // fuzzy patches
+        r.box({0.22f, 0.5f + bob, -0.02f}, {0.17f, 0.12f, 0.35f}, DC_MINT);
+        r.eyes({0, 0.4f + bob, 0.35f}, 0.14f, 0.07f, 0.4f * wave(t, 0.7f), angry, happy);
+        r.box({0, 0.26f + bob, 0.355f}, {happy ? 0.09f : 0.05f, 0.015f, 0.01f}, DC_BLACK);
+        for (int i = 0; i < 3; ++i) r.pyr({(i - 1) * 0.14f, 0.72f + bob, 0}, {0.05f, 0.05f}, 0.22f + 0.05f * i, DC_MOSS, false, 0.15f * (i - 1) + 0.1f * wave(t, 2.0f, i));
+        if (happy) {                                                                         // the tuft blooms
+            for (int i = 0; i < 5; ++i) {
+                const float a = 6.2831853f * i / 5.0f;
+                r.box({0.3f * std::cos(a) * 0.4f, 1.0f + bob + 0.09f * std::sin(a), 0.1f * std::sin(a)}, {0.05f, 0.05f, 0.02f}, DC_PINK, true);
+            }
+            r.box({0, 1.0f + bob, 0}, {0.035f, 0.035f, 0.035f}, DC_YELLOW, true);
+        } else {
+            r.gem({0, 0.98f + bob, 0}, {0.07f, 0.1f, 0.07f}, DC_PINK);
+        }
+        break;
+    }
+    case LOOK_WICKLING: {
+        const float bob = 0.05f * std::fabs(wave(t, 3.1f)), flick = 1.0f + 0.2f * wave(t, 17.0f) + 0.15f * windup;
+        r.cyl({0, 0.06f, 0}, 0.3f, 0.06f, DC_BROWN, 12);
+        r.cyl({0, 0.45f + bob, 0}, 0.22f, 0.36f, DC_CREAM, 12);
+        for (int i = 0; i < 3; ++i) r.box({0.2f * std::cos(i * 2.1f + 0.5f), 0.7f + bob - 0.1f * i, 0.2f * std::sin(i * 2.1f + 0.5f)}, {0.04f, 0.1f + 0.03f * i, 0.04f}, DC_CREAM);
+        r.eyes({0, 0.5f + bob, 0.225f}, 0.09f, 0.045f, 0.3f * wave(t, 0.9f), angry, happy);
+        r.box({0, 0.38f + bob, 0.225f}, {happy ? 0.06f : 0.035f, 0.012f, 0.01f}, DC_BLACK);
+        r.box({-0.28f, 0.45f + bob, 0.02f}, {0.05f, 0.03f, 0.03f}, DC_CREAM, false, 0, 0, 0);
+        r.box({0.28f, 0.45f + bob, 0.02f}, {0.05f, 0.03f, 0.03f}, DC_CREAM, false, 0, 0, 0);
+        r.box({0, 0.84f + bob, 0}, {0.012f, 0.05f, 0.012f}, DC_BLACK);                        // the wick
+        r.pyr({0, 0.86f + bob, 0}, {0.13f * flick, 0.13f * flick}, 0.42f * flick * (angry ? 1.25f : 1.0f), angry ? DC_RED : DC_EMBER, true, 0.12f * wave(t, 9.0f));
+        r.pyr({0, 0.87f + bob, 0}, {0.07f * flick, 0.07f * flick}, 0.26f * flick, DC_YELLOW, true);
+        break;
+    }
+    case LOOK_MORTAR: {
+        const float breath = 0.025f * wave(t, 1.3f), arm = -0.15f - 1.1f * windup + 0.06f * wave(t, 1.3f);
+        const float cracks = 1.0f - st.hpFrac;
+        for (int s = -1; s <= 1; s += 2) {
+            r.box({s * 0.42f, 0.55f, 0}, {0.28f, 0.55f, 0.3f}, DC_BRICK);
+            r.box({s * 0.42f, 0.04f, 0.08f}, {0.34f, 0.04f, 0.4f}, DC_STONE);
+        }
+        r.box({0, 1.5f + breath, 0}, {0.82f, 0.55f, 0.46f}, DC_BRICK);
+        for (int row = 0; row < 4; ++row) r.box({0, 1.1f + row * 0.28f + breath, 0.465f}, {0.82f, 0.014f, 0.01f}, DC_DEEP_PURPLE);   // brick lines
+        for (int col = -2; col <= 2; ++col) r.box({col * 0.33f + ((col & 1) ? 0.0f : 0.16f), 1.5f + breath, 0.465f}, {0.012f, 0.55f, 0.01f}, DC_DEEP_PURPLE);
+        r.box({0, 1.55f + breath, 0.47f}, {0.22f, 0.22f, 0.01f}, DC_CYAN, true);                // a glowing chest stone
+        r.box({0, 1.55f + breath, 0.475f}, {0.12f, 0.12f, 0.01f}, DC_WHITE, true);
+        r.box({-1.0f, 2.0f + breath, 0}, {0.3f, 0.2f, 0.34f}, DC_STONE);                       // shoulders
+        r.box({1.0f, 2.0f + breath, 0}, {0.3f, 0.2f, 0.34f}, DC_STONE);
+        for (int s = -1; s <= 1; s += 2) {
+            glm::mat4 save = r.M;
+            r.M = r.M * glm::translate(glm::mat4(1.0f), {s * 1.0f, 1.9f + breath, 0.0f}) * glm::rotate(glm::mat4(1.0f), arm * (s < 0 ? 1.0f : 1.0f), glm::vec3(1, 0, 0));
+            r.box({0, -0.55f, 0}, {0.2f, 0.55f, 0.22f}, DC_BRICK);
+            r.box({0, -1.18f, 0.02f}, {0.3f, 0.26f, 0.3f}, DC_STONE);
+            r.M = save;
+        }
+        r.box({0, 2.35f + breath, 0.0f}, {0.36f, 0.34f, 0.36f}, DC_STONE);                      // head
+        r.box({0, 2.72f + breath, 0.0f}, {0.4f, 0.06f, 0.4f}, DC_BRICK);                        // helmet rim
+        r.pyr({0, 2.78f + breath, 0}, {0.3f, 0.3f}, 0.28f, DC_BRICK);
+        const int eyeCol = angry ? DC_RED : happy ? DC_MINT : DC_CYAN;
+        r.box({-0.16f, 2.4f + breath, 0.365f}, {0.1f, angry ? 0.04f : 0.07f, 0.012f}, eyeCol, true, angry ? 0.3f : 0.0f);
+        r.box({0.16f, 2.4f + breath, 0.365f}, {0.1f, angry ? 0.04f : 0.07f, 0.012f}, eyeCol, true, angry ? -0.3f : 0.0f);
+        for (int i = -2; i <= 2; ++i) r.box({i * 0.1f, 2.2f + breath, 0.365f}, {0.025f, 0.05f, 0.01f}, DC_GOLD, true);  // mouth grille
+        for (int i = 0; i < 6; ++i) {                                                           // cracks and loose bricks as it gets hurt
+            if (cracks * 6.0f < i + 0.5f) break;
+            r.box({-0.7f + i * 0.28f, 1.3f + 0.2f * std::sin(i * 2.0f) + breath, 0.47f}, {0.02f, 0.22f, 0.01f}, DC_BLACK, false, 0.4f * std::sin(i * 3.0f));
+        }
+        for (int i = 0; i < (int)(cracks * 6.0f); ++i) {
+            const float a = t * 1.1f + i * 1.7f;
+            r.box({1.5f * std::cos(a), 1.8f + 0.5f * std::sin(a * 1.3f + i), 0.9f * std::sin(a)}, {0.11f, 0.07f, 0.07f}, DC_BRICK, false, a);
+        }
+        break;
+    }
+    case LOOK_DRIP: {
+        const float sq = 0.12f * wave(t, 4.0f) + 0.1f * windup;
+        const float jump = 0.12f * std::fabs(wave(t, 2.0f));
+        r.gem({0, 0.5f + jump, 0}, {0.36f - sq * 0.5f, 0.58f + sq, 0.34f - sq * 0.5f}, DC_SKY);
+        r.gem({0, 0.5f + jump, 0}, {0.26f - sq * 0.5f, 0.45f + sq, 0.24f - sq * 0.5f}, DC_CYAN, true);
+        r.pyr({0, 1.0f + jump + sq * 0.6f, 0}, {0.1f, 0.1f}, 0.28f, DC_SKY);
+        r.eyes({0, 0.5f + jump, 0.26f}, 0.12f, 0.06f, 0.4f * wave(t, 0.8f), angry, happy);
+        r.box({0, 0.36f + jump, 0.29f}, {happy ? 0.08f : 0.04f, 0.012f, 0.01f}, DC_NAVY);
+        for (int i = 0; i < 3; ++i) r.gem({0.5f * std::cos(t * 1.4f + i * 2.1f), 0.1f, 0.5f * std::sin(t * 1.4f + i * 2.1f)}, {0.045f, 0.065f, 0.045f}, DC_SKY, true);
+        break;
+    }
+    case LOOK_LUMOTH: {
+        const float hover = 1.0f + 0.12f * wave(t, 2.0f), flap = 0.8f * wave(t, 11.0f + 8.0f * windup);
+        r.cyl({0, hover + 0.1f, 0}, 0.16f, 0.3f, DC_CREAM, 8);
+        r.cyl({0, hover + 0.5f, 0.05f}, 0.14f, 0.14f, DC_CREAM, 8);
+        r.eyes({0, hover + 0.55f, 0.18f}, 0.075f, 0.055f, 0.3f * wave(t, 1.1f), angry, happy);
+        for (int s = -1; s <= 1; s += 2) {
+            r.box({s * 0.1f, hover + 0.78f, 0.05f}, {0.012f, 0.16f, 0.012f}, DC_BROWN, false, s * -0.35f);   // antennae
+            r.gem({s * 0.2f, hover + 0.96f, 0.05f}, {0.03f, 0.03f, 0.03f}, DC_YELLOW, true);
+            for (int w = 0; w < 2; ++w) {                                                                     // two wing pairs
+                glm::mat4 save = r.M;
+                r.M = r.M * glm::translate(glm::mat4(1.0f), {s * 0.14f, hover + 0.28f + w * 0.12f, -0.02f}) * glm::rotate(glm::mat4(1.0f), s * (0.35f + flap) * (w ? 0.8f : 1.0f), glm::vec3(0, 0, 1));
+                const float len = w ? 0.42f : 0.58f;
+                r.box({s * len, w ? -0.2f : 0.1f, 0}, {len, w ? 0.22f : 0.3f, 0.012f}, w ? DC_LAVENDER : DC_PINK, true);
+                r.box({s * len * 1.1f, w ? -0.2f : 0.12f, 0.02f}, {len * 0.4f, 0.1f, 0.008f}, DC_GOLD, true);
+                for (int d = 0; d < 3; ++d) r.gem({s * (len * (0.5f + d * 0.4f)), (w ? -0.2f : 0.1f) + 0.08f * (d - 1), 0.03f}, {0.03f, 0.03f, 0.03f}, DC_WHITE, true);
+                r.M = save;
+            }
+        }
+        break;
+    }
+    case LOOK_LANTERNMOTHER: {
+        const float sway = 0.12f * wave(t, 0.8f), breath = 0.04f * wave(t, 1.1f);
+        const int body = DC_NAVY, rim = DC_DEEP_PURPLE;
+        r.cyl({0, 0.35f + breath, 0}, 1.55f, 0.35f, rim, 14);
+        r.cyl({0, 0.95f + breath, 0}, 1.4f, 0.3f, body, 14);
+        r.cyl({0, 1.55f + breath, 0}, 1.1f, 0.3f, body, 14);
+        r.cyl({0, 2.1f + breath, 0}, 0.75f, 0.25f, rim, 12);
+        for (int i = 0; i < 9; ++i) {                                                                       // dorsal spikes
+            const float a = -1.4f + i * 0.35f;
+            r.pyr({1.2f * std::sin(a) * 0.9f, 2.3f + breath - 0.25f * std::fabs(a), -0.5f}, {0.11f, 0.11f}, 0.5f + 0.1f * (i % 3), DC_TEAL, false, -a * 0.35f);
+        }
+        const float tl = windup;
+        r.box({0, 1.1f + breath, 1.35f}, {0.95f, 0.38f, 0.18f}, DC_BLACK);                                  // the big grin
+        for (int i = -4; i <= 4; ++i) {
+            r.pyr({i * 0.2f, 1.32f + breath, 1.46f}, {0.05f, 0.04f}, -0.16f - 0.04f * tl, DC_BONE, false, 0, 3.14159f);
+            r.pyr({i * 0.2f, 0.9f + breath, 1.46f}, {0.05f, 0.04f}, 0.15f, DC_BONE);
+        }
+        for (int row = 0; row < 2; ++row)                                                                   // dozens of small eyes
+            for (int i = -4; i <= 4; ++i)
+                r.box({i * 0.27f, 1.75f + row * 0.3f + breath, 1.0f - 0.07f * i * i * 0.1f}, {0.05f, 0.05f, 0.02f}, (i + row + (int)(t * 1.5f)) % 5 == 0 ? DC_WHITE : DC_TEAL, true);
+        r.eyes({0, 1.55f + breath, 1.12f}, 0.38f, 0.14f, 0.3f * wave(t, 0.6f), angry, happy);
+        // the lure: a stalk curving over her head, ending in a big warm lantern
+        const int lamp = angry ? DC_RED : happy ? DC_PINK : DC_GOLD;
+        glm::vec3 p(0, 2.2f + breath, 0.2f);
+        for (int i = 0; i < 6; ++i) {
+            const float u = i / 5.0f;
+            glm::vec3 q(0.35f * sway * u, 2.2f + breath + 0.9f * std::sin(u * 1.5f) , 0.2f + 1.5f * u);
+            r.box((p + q) * 0.5f, {0.04f, 0.04f, glm::length(q - p) * 0.55f}, DC_RUBY, false, 0, std::atan2(q.y - p.y, q.z - p.z) * -1.0f);
+            p = q;
+        }
+        r.gem(p + glm::vec3(0, -0.1f, 0), {0.3f + 0.04f * wave(t, 6.0f), 0.38f, 0.3f + 0.04f * wave(t, 6.0f)}, lamp, true);
+        r.gem(p + glm::vec3(0, -0.1f, 0), {0.5f, 0.6f, 0.5f}, lamp, true);
+        r.gem(p + glm::vec3(0, -0.1f, 0), {0.18f, 0.22f, 0.18f}, DC_WHITE, true);
+        for (int s = -1; s <= 1; s += 2) {                                                                  // side fins
+            r.box({s * 1.75f, 0.9f + breath, 0.2f}, {0.35f, 0.07f, 0.55f}, DC_TEAL, false, s * (0.3f + 0.15f * wave(t, 2.0f)));
+            r.box({s * 2.15f, 0.85f + breath, 0.3f}, {0.25f, 0.05f, 0.4f}, DC_DEEP_PURPLE, false, s * (0.5f + 0.15f * wave(t, 2.0f)));
+        }
+        break;
+    }
+    }
+    if (st.spared > 0.01f) {                                                                              // mercy: a rising sparkle of tiny stars
+        for (int i = 0; i < 10; ++i) {
+            const float a = i * 2.4f + t * 2.0f;
+            b.box(pos + glm::vec3(0.5f * std::cos(a), 0.3f + 1.6f * st.spared * (0.4f + 0.06f * i), 0.5f * std::sin(a)), glm::vec3(0.035f), a, i % 2 ? DC_YELLOW : DC_WHITE, true);
+        }
+    }
+    (void)vanish;
+}
