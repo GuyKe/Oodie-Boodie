@@ -421,7 +421,8 @@ void Battle::spawn(const Emitter& e, int index) {
         break;
     }
     case Emitter::RAIN: {
-        glm::vec3 p(head_.x + (rnd() - 0.5f) * 5.0f, ceilY - 0.2f, head_.z + (rnd() - 0.5f) * 4.5f);
+        const bool aimedDrop = rnd() < 0.4f;  // some drops fall right where you stand now, so standing still never works
+        glm::vec3 p(head_.x + (rnd() - 0.5f) * (aimedDrop ? 0.2f : 3.2f), ceilY - 0.2f, head_.z + (rnd() - 0.5f) * (aimedDrop ? 0.2f : 3.2f));
         p.x = std::clamp(p.x, arenaMin_.x + 0.5f, arenaMax_.x - 0.5f);
         p.z = std::clamp(p.z, arenaMin_.z + 0.4f, arenaMax_.z - 0.4f);
         push(p, glm::vec3(0, -sp, 0), 0, 6.0f);

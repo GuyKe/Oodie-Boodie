@@ -103,6 +103,7 @@ add_library(oodie_core STATIC
   src/avatar/avatar_asset.cpp
   src/app/avatar_test.cpp
   src/app/story_test.cpp
+  src/app/battle_test.cpp
   src/platform/xr_runtime.cpp
   src/app/app.cpp
   src/app/scene.cpp
