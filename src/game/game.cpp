@@ -232,6 +232,7 @@ void Game::update(const Input& in) {
     prevPause_ = in.pauseDown;
     stateT_ += dt;
 
+    if (!menu_.isOpen()) menuAge_ = 0;
     if (needOpen_) {
         needOpen_ = false;
         menu_.open(Menu::SC_TITLE, head_, fwd_);
@@ -239,6 +240,9 @@ void Game::update(const Input& in) {
     }
 
     if (menu_.isOpen()) {
+        // the body settles to standing height just after the menu opens: keep the panel at eye level until then
+        menuAge_ += dt;
+        if (menuAge_ < 0.9f) menu_.recenter(head_, fwd_);
         menu_.setHands(hands_);
         menu_.update(dt, in.pauseDown);
         collect(menu_.takeEvents());

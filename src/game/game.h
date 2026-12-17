@@ -75,7 +75,7 @@ private:
     glm::vec3 spawn_{0};
     SaveFile save_;
     State state_ = G_MENU;
-    float stateT_ = 0, playClock_ = 0;
+    float stateT_ = 0, playClock_ = 0, menuAge_ = 0;
     bool stateTeleported_ = false;
     std::vector<StoryEvent> events_;
     Story story_;

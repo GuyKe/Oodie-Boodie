@@ -57,6 +57,15 @@ void Menu::open(Screen s, const glm::vec3& head, const glm::vec3& fwd) {
     go(s);
 }
 
+void Menu::recenter(const glm::vec3& head, const glm::vec3& fwd) {
+    glm::vec3 f = fwd;
+    f.y = 0;
+    f = glm::length(f) > 1e-3f ? glm::normalize(f) : -n_;
+    n_ = -f;
+    r_ = glm::normalize(glm::cross(glm::vec3(0, 1, 0), n_));
+    c_ = head + f * 1.9f + glm::vec3(0, -0.05f, 0);
+}
+
 void Menu::go(Screen s) {
     if (s == SC_SETTINGS) from_ = screen_ == SC_PAUSE ? SC_PAUSE : SC_TITLE;
     screen_ = s;

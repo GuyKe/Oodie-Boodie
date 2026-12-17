@@ -23,6 +23,7 @@ public:
     void setSave(SaveFile* f) { save_ = f; }
     void open(Screen s, const glm::vec3& head, const glm::vec3& headForward);
     void close() { screen_ = SC_NONE; }
+    void recenter(const glm::vec3& head, const glm::vec3& headForward);  // move the panel in front of the head without changing the screen
     bool isOpen() const { return screen_ != SC_NONE; }
     Screen screen() const { return screen_; }
     void setHands(const HandIn h[2]) { hands_[0] = h[0]; hands_[1] = h[1]; }
