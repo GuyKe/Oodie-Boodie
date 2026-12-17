@@ -112,6 +112,7 @@ add_library(oodie_core STATIC
   src/app/asset_blobs.cpp
   src/audio/audio.cpp
   src/story/story.cpp
+  src/story/ruins.cpp
   src/app/map_test.cpp
   src/app/loco_test.cpp
   src/locomotion/collision_world.cpp

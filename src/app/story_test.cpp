@@ -10,6 +10,7 @@
 #include "app/asset_blobs.h"
 #include "app/map_build.h"
 #include "audio/audio.h"
+#include "story/ruins.h"
 #include "story/story.h"
 
 namespace {
@@ -349,6 +350,47 @@ int runStoryTest() {
         DecorMesh bm;
         buildStoryDecor(big.story, big.head, 0.0f, bm);
         check(bm.vertices.size() < 24000 && bm.solid.size() + bm.glow.size() < 72000, "the longest sentence fits too", (double)bm.vertices.size(), (double)(bm.solid.size() + bm.glow.size()));
+    }
+    std::printf("R. The ruins puzzles\n");
+    {
+        Ruins ru;
+        ru.init(L);
+        DecorMesh st;
+        ru.buildStatic(st);
+        std::vector<glm::vec3> cp;
+        std::vector<uint32_t> ci;
+        check(ru.takeCollision(cp, ci) && !cp.empty(), "pillars and closed gates provide collision");
+        const size_t closedTris = ci.size();
+        auto touch = [&](const glm::vec3& p) {
+            HandIn h[2];
+            h[1].active = true;
+            h[1].pos = p + glm::vec3(0, 0, 0.8f);
+            for (int i = 0; i < 6; ++i) ru.update(1.0f / 60.0f, h);
+            h[1].pos = p;
+            for (int i = 0; i < 6; ++i) ru.update(1.0f / 60.0f, h);
+            h[1].pos = p + glm::vec3(0, 0, 0.8f);
+            for (int i = 0; i < 40; ++i) ru.update(1.0f / 60.0f, h);
+        };
+        touch(ru.switchPos(0));
+        touch(ru.switchPos(1));
+        check(!ru.switchesSolved(), "the wrong order does not solve the switches");
+        for (int i : Ruins::kSwitchSolution) touch(ru.switchPos(i));
+        check(ru.switchesSolved(), "the right order solves the switches");
+        HandIn hz[2];
+        for (int i = 0; i < 180; ++i) ru.update(1.0f / 60.0f, hz);
+        check(ru.gateOpen(0) >= 0.99f, "the first gate opens");
+        check(ru.takeCollision(cp, ci) && ci.size() < closedTris, "an open gate no longer blocks");
+        touch(ru.startPos());
+        for (int i = 0; i < 60 * 10 && !ru.waitingForInput(); ++i) ru.update(1.0f / 60.0f, hz);
+        check(ru.waitingForInput() && ru.sequence().size() == 3, "a 3-step pattern is shown, then it waits for input");
+        const std::vector<int> seq = ru.sequence();
+        for (int g : seq) touch(ru.gemPos(g));
+        check(ru.gemsSolved(), "repeating the pattern solves the gems");
+        touch(ru.starPos());
+        check(ru.saved(), "touching the star saves");
+        DecorMesh dm;
+        ru.buildDynamic(dm, glm::vec3(0, 1, 0), 1.0f);
+        check(dm.vertices.size() < 24000 && dm.solid.size() + dm.glow.size() < 72000, "ruins dynamic decor within caps");
     }
     std::printf("%s (%d failures)\n", g_fail ? "STORY TEST FAILED" : "story test passed", g_fail);
     return g_fail ? 1 : 0;

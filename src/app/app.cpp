@@ -63,9 +63,11 @@ bool App::init(const PlatformInfo& platform) {
         if (mapOn_) {
             DecorMesh decor;
             if (kEnableHub) buildWorldDecor(world_, spawn_, mapLo_, mapHi_, hub_, decor);
-            else {  // nothing but the map for now: a single degenerate triangle keeps the decor pipeline (and the sun beam) alive
-                decor.vertices.assign(3, StaticVertex{glm::vec3(0.0f), glm::vec3(0, 1, 0), glm::vec2(0.0f)});
-                decor.solid = {0, 1, 2};
+            else {  // the ruins' pillars, signs and torches (and a degenerate triangle in case there were none)
+                ruins_.init(mapLayout());
+                ruins_.buildStatic(decor);
+                decor.vertices.insert(decor.vertices.end(), 3, StaticVertex{glm::vec3(0.0f), glm::vec3(0, 1, 0), glm::vec2(0.0f)});
+                decor.solid.insert(decor.solid.end(), {(uint32_t)decor.vertices.size() - 3, (uint32_t)decor.vertices.size() - 2, (uint32_t)decor.vertices.size() - 1});
             }
             if (renderer_.initDecor(decorPaletteImage(), decor, kDecorDynVertices, kDecorDynIndices)) {
                 decorOn_ = true;
@@ -157,6 +159,27 @@ void App::tick() {
             }
         }
 
+        // ---- the ruins: puzzles you solve by touching things with your hands ----
+        if (mapOn_ && !kEnableHub) {
+            HandIn hw[2];
+            for (int h = 0; h < 2; ++h) {
+                hw[h].active = frame.hands[h].active;
+                hw[h].pos = loco_.handWorld(h);
+            }
+            ruins_.update(dt, hw);
+            for (const StoryEvent& ev : ruins_.takeEvents()) {
+                if (ev.type == StoryEvent::Blip) audio_.playSound(ev.id, 0.8f, ev.amount > 0 ? ev.amount : 1.0f);
+                else if (ev.type == StoryEvent::Thump) audio_.playSound(SND_THUMP, 0.8f, 1.2f);
+                else if (ev.type == StoryEvent::Haptic) {
+                    if (ev.id != 1) xr_.vibrate(HAND_LEFT, ev.amount, 0.15f);
+                    if (ev.id != 0) xr_.vibrate(HAND_RIGHT, ev.amount, 0.15f);
+                }
+            }
+            std::vector<glm::vec3> cp;
+            std::vector<uint32_t> ci;
+            if (ruins_.takeCollision(cp, ci)) world_.setExtraMesh(cp, ci);
+        }
+
         // Haptic tap when a hand lands on a surface.
         for (int h = 0; h < 2; ++h) {
             bool touch = loco_.handTouching(h);
@@ -184,13 +207,21 @@ void App::tick() {
             if (hub_.takeSaveRequest() && !saveProfile(profilePath_, hub_.profile())) LOGW("Could not save profile to %s", profilePath_.c_str());
         }
 
-        if (decorOn_ && mapOn_ && !kEnableHub) {  // the dialogue box, pellets and blackout live in the dynamic decor mesh
-            const bool any = story_.boxVisible() || story_.blackout() || !story_.pellets().empty() || story_.battleOn() || !story_.buttons().empty();
-            if (any || storyDecorShown_) {
+        if (decorOn_ && mapOn_ && !kEnableHub) {  // dialogue box, pellets, battle, and the ruins' moving parts: one dynamic mesh
+            const bool storyAny = story_.boxVisible() || story_.blackout() || !story_.pellets().empty() || story_.battleOn() || !story_.buttons().empty();
+            const bool ruinsNear = loco_.headWorld().x > mapLayout().tunnel3Start.x - 3.0f && loco_.headWorld().x < mapLayout().arenaCenter.x - 20.0f;
+            if (storyAny || ruinsNear || storyDecorShown_ || ruinsNearPrev_) {
                 DecorMesh dyn;
-                buildStoryDecor(story_, loco_.headWorld(), (float)lastFrameTime_.time_since_epoch().count() * 1e-9f, dyn);
+                const float t = (float)lastFrameTime_.time_since_epoch().count() * 1e-9f;
+                buildStoryDecor(story_, loco_.headWorld(), t, dyn);
+                if (ruinsNear) {
+                    DecorMesh rd;
+                    ruins_.buildDynamic(rd, loco_.headWorld(), t);
+                    appendDecor(dyn, rd);
+                }
                 renderer_.updateDynamicDecor(dyn);
-                storyDecorShown_ = any;
+                storyDecorShown_ = storyAny;
+                ruinsNearPrev_ = ruinsNear;
             }
         }
 

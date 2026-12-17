@@ -31,7 +31,14 @@ MapLayout makeLayout() {
     l.room2Center = {l.tunnel2End.x + kRoom2R - 0.2f, kFloor1, kTunnelZ0};
     l.room2Radius = kRoom2R;
     l.snappy2Spot = {l.room2Center.x + 3.0f, kFloor1, kTunnelZ0};
-    l.arenaCenter = {200.0f, 0.0f, 0.0f};
+    l.tunnel3Start = {l.room2Center.x + kRoom2R - 0.6f, kFloor1, kTunnelZ0};
+    l.tunnel3End = {l.tunnel3Start.x + 6.0f, kFloor1, kTunnelZ0};
+    // x ranges: room 3, corridor 6, room 4, corridor 6, room 5; all centred on the tunnel's z
+    const float x3 = l.tunnel3End.x, x4 = x3 + 18.0f + 6.0f, x5 = x4 + 18.0f + 6.0f;
+    l.ruinMin[0] = {x3, kFloor1, kTunnelZ0 - 7.0f};  l.ruinMax[0] = {x3 + 18.0f, kFloor1 + 6.5f, kTunnelZ0 + 7.0f};
+    l.ruinMin[1] = {x4, kFloor1, kTunnelZ0 - 7.0f};  l.ruinMax[1] = {x4 + 18.0f, kFloor1 + 6.5f, kTunnelZ0 + 7.0f};
+    l.ruinMin[2] = {x5, kFloor1, kTunnelZ0 - 6.0f};  l.ruinMax[2] = {x5 + 14.0f, kFloor1 + 6.5f, kTunnelZ0 + 6.0f};
+    l.arenaCenter = {200.0f, 0.0f, 60.0f};  // far from the ruins
     l.arenaHalf = {12.0f, 4.5f, 9.0f};
     return l;
 }
@@ -148,11 +155,14 @@ void addNoiseMaterial(GltfStaticModel& m, const char* name, glm::vec3 mean, floa
     m.materials.push_back(mat);
 }
 
+int materialImage(const GltfStaticModel& m, const char* name);
 int materialIndex(const GltfStaticModel& m, const char* name) {
     for (size_t i = 0; i < m.materials.size(); ++i)
         if (m.materials[i].name == name) return (int)i;
     return 0;
 }
+
+int materialImage(const GltfStaticModel& m, const char* name) { return m.materials[materialIndex(m, name)].baseColorImage; }
 
 struct MeshOut {
     std::vector<StaticVertex> v;
@@ -297,6 +307,46 @@ void addDome(GltfStaticModel& model, const glm::vec3& C, float R, float H, const
         }
     addPrimitive(model, rim, material, true);
 }
+
+// One wall of a brick room: kind 0 = open (no wall), 1 = solid, 2 = with a square doorway of half width hw, height h
+struct WallSide {
+    int kind;
+    float hw, h;
+};
+void rquad(MeshOut& mo, glm::vec3 o, glm::vec3 du, glm::vec3 dv, glm::vec3 n) {  // UVs in 4-unit tiles
+    if (glm::length(du) < 1e-4f || glm::length(dv) < 1e-4f) return;
+    uint32_t b = (uint32_t)mo.v.size();
+    float lu = glm::length(du) / 4.0f, lv = glm::length(dv) / 4.0f;
+    mo.v.push_back({o, n, {0, 0}});
+    mo.v.push_back({o + du, n, {lu, 0}});
+    mo.v.push_back({o + dv, n, {0, lv}});
+    mo.v.push_back({o + du + dv, n, {lu, lv}});
+    mo.idx.insert(mo.idx.end(), {b, b + 1, b + 2, b + 1, b + 3, b + 2});
+}
+// An axis-aligned brick room (or corridor), faces inward. The doorway edges of neighbouring boxes coincide exactly, so
+// nothing shows between them.
+void addRuinBox(GltfStaticModel& model, glm::vec3 lo, glm::vec3 hi, WallSide west, WallSide east, float zc, const char* material) {
+    MeshOut mo;
+    const float W = hi.x - lo.x, D = hi.z - lo.z, T = hi.y - lo.y;
+    rquad(mo, lo, {W, 0, 0}, {0, 0, D}, {0, 1, 0});                                   // floor
+    rquad(mo, lo + glm::vec3(0, T, 0), {W, 0, 0}, {0, 0, D}, {0, -1, 0});             // ceiling
+    rquad(mo, lo, {W, 0, 0}, {0, T, 0}, {0, 0, 1});                                   // wall at -z
+    rquad(mo, lo + glm::vec3(0, 0, D), {W, 0, 0}, {0, T, 0}, {0, 0, -1});             // wall at +z
+    for (int side = 0; side < 2; ++side) {
+        const WallSide& w = side == 0 ? west : east;
+        const float x = side == 0 ? lo.x : hi.x;
+        const glm::vec3 n = side == 0 ? glm::vec3(1, 0, 0) : glm::vec3(-1, 0, 0);
+        if (w.kind == 1) {
+            rquad(mo, {x, lo.y, lo.z}, {0, 0, D}, {0, T, 0}, n);
+        } else if (w.kind == 2) {
+            const float z0 = zc - w.hw, z1 = zc + w.hw;
+            rquad(mo, {x, lo.y, lo.z}, {0, 0, z0 - lo.z}, {0, T, 0}, n);          // left of the door
+            rquad(mo, {x, lo.y, z1}, {0, 0, hi.z - z1}, {0, T, 0}, n);            // right of the door
+            rquad(mo, {x, lo.y + w.h, z0}, {0, 0, z1 - z0}, {0, T - w.h, 0}, n);  // over the door
+        }
+    }
+    addPrimitive(model, mo, material, true);
+}
 }  // namespace
 
 glm::vec3 tunnelCentre(float ss) {
@@ -330,6 +380,14 @@ const MapLayout& mapLayout() {
         a.room2Radius *= k;
         a.snappy2Spot *= k;
         a.arenaCenter *= k;
+        a.tunnel3Start *= k;
+        a.tunnel3End *= k;
+        for (int i = 0; i < 3; ++i) {
+            a.ruinMin[i] *= k;
+            a.ruinMax[i] *= k;
+        }
+        a.doorHalfW *= k;
+        a.doorH *= k;
         a.arenaHalf *= k;
         return a;
     }();
@@ -463,7 +521,29 @@ void finishMap(GltfStaticModel& model) {
         const glm::vec3 t0 = L.tunnel2Start;
         addTube(model, [t0](float s) { return t0 + glm::vec3(s, 0, 0); }, 0.0f, kTunnel2Len, 40, 0.25f, 0.25f, 3.0f, nullptr, "DarkRock");
         addDisc(model, L.room2Center + glm::vec3(0, 0.04f, 0), L.room2Radius + 0.6f, "CourtGrass");
-        addDome(model, L.room2Center, L.room2Radius, 13.0f, {Mouth{kPi, kTunnelZ0, kFloor1, 3.6f, 4.55f}}, "DarkRock");
+        addDome(model, L.room2Center, L.room2Radius, 13.0f, {Mouth{kPi, kTunnelZ0, kFloor1, 3.6f, 4.55f}, Mouth{0.0f, kTunnelZ0, kFloor1, 3.6f, 4.55f}}, "DarkRock");
+    }
+
+    // --- the ruins: a round tunnel from the second room into brick rooms joined by square corridors
+    {
+        const glm::vec3 t0 = L.tunnel3Start;
+        addTube(model, [t0](float s) { return t0 + glm::vec3(s, 0, 0); }, 0.0f, 6.0f, 30, 0.25f, 0.0f, 3.0f, nullptr, "DarkRock");
+        {
+            GltfMaterial ruin;
+            ruin.name = "RuinBrick";
+            ruin.baseColorImage = materialImage(model, "StoneBrick");
+            ruin.baseColor = glm::vec4(0.95f, 0.72f, 1.05f, 1.0f);  // purple ruins
+            ruin.doubleSided = true;
+            model.materials.push_back(ruin);
+        }
+        const float dw = L.doorHalfW, dh = L.doorH;
+        const WallSide solid{1, 0, 0}, open{0, 0, 0}, door{2, dw, dh};
+        const WallSide tubeDoor{2, 2.8f, 3.9f};  // smaller than the round tunnel's end, which stops at this wall
+        addRuinBox(model, L.ruinMin[0], L.ruinMax[0], tubeDoor, door, kTunnelZ0, "RuinBrick");
+        addRuinBox(model, {L.ruinMax[0].x, kFloor1, kTunnelZ0 - dw}, {L.ruinMin[1].x, kFloor1 + dh, kTunnelZ0 + dw}, open, open, kTunnelZ0, "RuinBrick");
+        addRuinBox(model, L.ruinMin[1], L.ruinMax[1], door, door, kTunnelZ0, "RuinBrick");
+        addRuinBox(model, {L.ruinMax[1].x, kFloor1, kTunnelZ0 - dw}, {L.ruinMin[2].x, kFloor1 + dh, kTunnelZ0 + dw}, open, open, kTunnelZ0, "RuinBrick");
+        addRuinBox(model, L.ruinMin[2], L.ruinMax[2], door, solid, kTunnelZ0, "RuinBrick");
     }
 
     // --- the training room: a closed stone box far away from the cave

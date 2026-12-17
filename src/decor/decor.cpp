@@ -124,3 +124,10 @@ float DecorBuilder::textCentered(const std::string& s, const glm::vec3& center, 
     const float w = textWidth(s, pixel), h = textHeight(pixel);
     return text(s, center - right * (w * 0.5f) - up * (h * 0.5f), right, up, pixel, color, glow);
 }
+
+void appendDecor(DecorMesh& dst, const DecorMesh& src) {
+    const uint32_t base = (uint32_t)dst.vertices.size();
+    dst.vertices.insert(dst.vertices.end(), src.vertices.begin(), src.vertices.end());
+    for (uint32_t i : src.solid) dst.solid.push_back(base + i);
+    for (uint32_t i : src.glow) dst.glow.push_back(base + i);
+}

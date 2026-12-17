@@ -15,11 +15,13 @@
 #include "render/xr_math.h"
 #include "level.h"
 #include "scene.h"
+#include "story/ruins.h"
 #include "world/world_decor.h"
 #include "map_build.h"
 #include "story/story.h"
 
 int runRenderTest(const char* outPath, bool thirdPerson, bool map) {
+    Ruins ruinsView;
     VkContext vk;
     if (!vk.createStandalone()) return 1;
     const VkFormat fmt = VK_FORMAT_R8G8B8A8_SRGB;
@@ -149,8 +151,10 @@ int runRenderTest(const char* outPath, bool thirdPerson, bool map) {
         DecorMesh decor;
         if (std::getenv("OODIE_HUB")) buildWorldDecor(cw, spawn, mapLo, mapHi, hub, decor);  // the hub is off by default, as in the app
         else {
-            decor.vertices.assign(3, StaticVertex{glm::vec3(0.0f), glm::vec3(0, 1, 0), glm::vec2(0.0f)});
-            decor.solid = {0, 1, 2};
+            ruinsView.init(mapLayout());
+            ruinsView.buildStatic(decor);
+            decor.vertices.insert(decor.vertices.end(), 3, StaticVertex{glm::vec3(0.0f), glm::vec3(0, 1, 0), glm::vec2(0.0f)});
+            decor.solid.insert(decor.solid.end(), {(uint32_t)decor.vertices.size() - 3, (uint32_t)decor.vertices.size() - 2, (uint32_t)decor.vertices.size() - 1});
         }
         LOGI("scatter: %d lanterns, %d arches, %d crate piles, %d signs, %zu verts", g_scatterStats.lanterns, g_scatterStats.arches, g_scatterStats.crates, g_scatterStats.signs, decor.vertices.size());
         if (!r.initDecor(decorPaletteImage(), decor, kDecorDynVertices, kDecorDynIndices)) {
@@ -179,6 +183,11 @@ int runRenderTest(const char* outPath, bool thirdPerson, bool map) {
         scene.objectModel = story.snappyMatrix();
         DecorMesh sd;
         buildStoryDecor(story, head, 0.0f, sd);
+        {
+            DecorMesh rd;
+            ruinsView.buildDynamic(rd, head, 1.0f);
+            appendDecor(sd, rd);
+        }
         r.updateDynamicDecor(sd);
     }
     glm::quat rots[2] = {glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0)};

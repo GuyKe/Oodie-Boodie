@@ -119,3 +119,7 @@ culling would otherwise show the inside of the arms. Not done: the normal map is
 - Turning (`Turn()` in the reference) is not ported; there is no thumbstick action yet.
 - An untracked controller is treated as released and tucked near the chest, so it cannot leave a phantom grip.
 - The reference's slip factor is used per box (`LevelBox::slip`); there are no other surface types yet.
+
+## The ruins (after the Snappy tutorial)
+
+Past room 2 a short tunnel leads into brick-walled ruins: room 3 (three coloured switches — touch them in the order the wall riddle says: fire, sky, grass), room 4 (touch the violet crystal, watch the gem pattern, repeat it), and room 5 (a save star: "the shimmering light fills you with determination"). Gates in the doorways open when a puzzle is solved. Logic lives in `src/story/ruins.{h,cpp}` and is covered by `--story-test`.

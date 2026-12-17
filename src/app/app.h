@@ -7,6 +7,7 @@
 #include "locomotion/arm_locomotion.h"
 #include "platform/xr_runtime.h"
 #include "render/renderer.h"
+#include "story/ruins.h"
 #include "story/story.h"
 #include "world/hub.h"
 
@@ -34,6 +35,8 @@ private:
     Audio audio_;
     bool audioOn_ = false;
     Story story_;
+    Ruins ruins_;
+    bool ruinsNearPrev_ = false;
     bool prevPress_ = false, storyDecorShown_ = false;
     float storyClock_ = 0;
     bool decorOn_ = false;

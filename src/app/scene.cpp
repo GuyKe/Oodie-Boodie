@@ -33,6 +33,13 @@ void buildScene(SceneFrame& out, const XrFrame& frame, bool handMarkers, bool ma
             glm::vec3 p = tunnelPoint(0.2f + 0.3f * i) + glm::vec3(0, 3.0f * kMapScale, 0);
             out.lights[2 + i] = {{p.x, p.y, p.z, 13.0f * kMapScale}, {1.0f, 0.65f, 0.25f, 0.8f}};  // lanterns along the tunnel
         }
+        if (out.eyePos[0].x > L.room2Center.x + L.room2Radius * 0.5f) {  // in the ruins: warm torchlight in each brick room
+            for (int i = 0; i < 3; ++i) {
+                const glm::vec3 c = 0.5f * (L.ruinMin[i] + L.ruinMax[i]);
+                out.lights[i] = {{c.x, L.ruinMin[i].y + 2.2f, c.z, 11.0f}, i == 2 ? glm::vec4(1.0f, 0.95f, 0.6f, 1.1f) : glm::vec4(1.0f, 0.78f, 0.95f, 0.95f)};
+            }
+            out.lights[3] = {};
+        }
         out.beamColor = glm::vec4(1.0f, 0.85f, 0.5f, 0.0f) * 0.10f;
     } else {
         // Floor: 40 m square with a 1 m grid. y = 0 is the real floor (STAGE space).

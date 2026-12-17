@@ -20,6 +20,9 @@ struct DecorMesh {
     bool empty() const { return vertices.empty(); }
 };
 
+// Adds `src` to `dst` (indices are shifted).
+void appendDecor(DecorMesh& dst, const DecorMesh& src);
+
 GltfImage decorPaletteImage();  // 128x128, one 32x32 swatch per DecorColor
 
 class DecorBuilder {
