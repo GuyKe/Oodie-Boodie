@@ -119,7 +119,7 @@ void ArmLocomotion::update(float dt, const vec3& headLocal, const vec3 handLocal
         {
             CastHit fh;
             const vec3 from = rig_ + vec3(0, 0.9f, 0);
-            if (world_->sphereCast(from, 0.08f, vec3(0, -1, 0), 4.0f, fh)) rig_.y += (fh.point.y - rig_.y) * std::min(1.0f, 15.0f * dt);
+            if (world_->sphereCast(from, 0.08f, vec3(0, -1, 0), 14.0f, fh)) rig_.y += (fh.point.y + hover_ - rig_.y) * std::min(1.0f, (hover_ > 0 ? 2.0f : 15.0f) * dt);
         }
         depenetrateBody();
         lastHead_ = headWorld();

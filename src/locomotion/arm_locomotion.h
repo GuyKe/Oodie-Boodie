@@ -43,6 +43,7 @@ public:
     LocoParams& params() { return p_; }
     // Free hands: the hands are not pinned to surfaces and do not move the body (used for menus, battles and puzzles you
     // touch with your hands). The body still falls to the floor and is kept out of walls; walk() moves it (thumbstick).
+    void setHover(float h) { hover_ = h; }  // free mode: float this far above the floor (the title menu)
     void setFreeHands(bool f);
     bool freeHands() const { return free_; }
     void walk(const glm::vec3& delta, float dt) { moveBody(delta, dt); }
@@ -66,4 +67,5 @@ private:
     std::vector<glm::vec3> history_;
     int histIdx_ = 0;
     glm::vec3 avgVel_{0}, lastRig_{0};
+    float hover_ = 0.0f;
 };

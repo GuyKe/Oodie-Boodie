@@ -98,7 +98,7 @@ void Game::startSlot(int slot) {
         applyProgress(fresh);
         checkpoint_ = SaveSlot{};
         cur_.name = save_.settings.name;
-        emit(StoryEvent::Teleport, 0, spawn_, -1.0f);  // -1: crawl height, the caves
+        emit(StoryEvent::Teleport, 0, spawn_ + glm::vec3(0, 3.0f, 0), -2.0f);  // -2: drop in from the menu's height, crawl height, the caves
         emit(StoryEvent::Music, MUS_OPENING);
     }
 }

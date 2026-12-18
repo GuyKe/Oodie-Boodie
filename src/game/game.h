@@ -30,6 +30,7 @@ public:
     State state() const { return state_; }
     bool inMenu() const { return menu_.isOpen(); }
     bool freeMode() const;                 // hands free + thumbstick walking (menu, arena, battles)
+    float hoverHeight() const { return state_ == G_MENU ? 3.0f : 0.0f; }  // the title menu floats you above the ground
     bool blackout() const;                 // the view is covered
     bool takeSaveRequest() { bool r = saveRequested_; saveRequested_ = false; return r; }
     const SaveFile& saveFile() const { return save_; }

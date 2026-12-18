@@ -124,6 +124,7 @@ void App::tick() {
         // pointers and the dodging impossible. Everywhere else the arm locomotion is untouched.
         const bool freeMode = mapOn_ && game_.freeMode();
         loco_.setFreeHands(freeMode);
+        loco_.setHover(mapOn_ ? game_.hoverHeight() : 0.0f);
         loco_.update(dt, frame.head, handLocal);
         if (freeMode) {
             glm::vec2 st(0.0f);
@@ -179,10 +180,11 @@ void App::tick() {
                     // that the floor feels like it is up to your chin. Snap onto the real floor under the target point.
                     // amount < 0: the caves, where the normal crawl height applies.
                     loco_.params().restHeight = ev.amount < 0 ? defaultRest_ : 0.75f;
+                    const bool drop = ev.amount < -1.5f;  // keep the height: gravity brings you down
                     glm::vec3 origin = ev.pos;
                     {
                         CastHit fh;
-                        if (world_.sphereCast(ev.pos + glm::vec3(0, 0.8f, 0), 0.05f, {0, -1, 0}, 3.0f, fh)) origin.y = fh.point.y;
+                        if (!drop && world_.sphereCast(ev.pos + glm::vec3(0, 0.8f, 0), 0.05f, {0, -1, 0}, 3.0f, fh)) origin.y = fh.point.y;
                     }
                     loco_.reset(frame.head, handLocal, origin);
                     lastRig_ = loco_.rig();
