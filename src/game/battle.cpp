@@ -676,11 +676,55 @@ void buildBattleDecor(const Battle& s, const glm::vec3& eye, float time, DecorMe
             b.boxM(basis(c, right, up), {w + 0.03f, 0.055f, 0.006f}, DC_WHITE, true);
             b.boxM(basis(c + n * 0.006f, right, up), {w, 0.04f, 0.006f}, DC_RUBY, true);
             if (frac > 0) b.boxM(basis(c + n * 0.012f - right * (w * (1.0f - frac)), right, up), {w * frac, 0.04f, 0.006f}, DC_YELLOW, true);
+            if (def.boss)   // the phase marks, and a crown over the name
+                for (float m : {0.66f, 0.33f}) b.boxM(basis(c + n * 0.016f + right * (w * (2.0f * m - 1.0f)), right, up), {0.006f, 0.05f, 0.004f}, DC_WHITE, true);
+            b.textCentered(def.name, c + up * 0.11f + n * 0.01f, right, up, def.boss ? 0.0075f : 0.0055f, def.boss ? DC_GOLD : DC_WHITE, true);
+        }
+    }
+    // ---- the arena breathes: drifting motes, a pulse of light on the floor when the monster attacks ----
+    {
+        const glm::vec3 lo = s.arenaMin(), hi = s.arenaMax();
+        const int col = def.boss ? (def.look == LOOK_MORTAR ? DC_ORANGE : def.look == LOOK_LANTERNMOTHER ? DC_AMBER : DC_SKY) : DC_LAVENDER;
+        for (int i = 0; i < 28; ++i) {
+            const float u = std::fmod(time * (0.03f + 0.01f * (i % 5)) + i * 0.0357f, 1.0f);
+            const float x = lo.x + (hi.x - lo.x) * std::fmod(i * 0.618f + 0.05f * std::sin(time * 0.4f + i), 1.0f);
+            const float z = lo.z + (hi.z - lo.z) * std::fmod(i * 0.382f + 0.2f, 1.0f);
+            b.box({x, lo.y + 0.2f + (hi.y - lo.y - 0.3f) * u, z}, glm::vec3(0.012f), time + i, col, true);
+        }
+    }
+    // ---- impact bursts: where the monster is struck, and around you when you are hit ----
+    {
+        const CreatureState cs = s.creature();
+        if (cs.hurt > 0.15f) {
+            const glm::vec3 c = s.enemyPos() + glm::vec3(0, def.height * def.scale * 0.55f, 0);
+            const float k = 1.0f - cs.hurt;
+            for (int i = 0; i < 10; ++i) {
+                const float a = i * 0.6283f + 0.3f;
+                const glm::vec3 d(std::cos(a), 0.4f * std::sin(a * 2.0f), std::sin(a));
+                b.box(c + d * (0.25f + 0.9f * k * def.scale), {0.015f, 0.015f, 0.1f * (1.0f - k)}, -a, i % 2 ? DC_YELLOW : DC_WHITE, true);
+            }
+        }
+        if (s.invulnerable() > 0.7f) {
+            const float k = (1.2f - s.invulnerable()) / 0.5f;   // 0..1 over the first half second after a hit
+            const glm::vec3 c = s.head() + glm::vec3(0, -0.1f, 0);
+            for (int i = 0; i < 12; ++i) {
+                const float a = i * 0.5236f;
+                b.box(c + glm::vec3(std::cos(a), 0, std::sin(a)) * (0.3f + 0.8f * k) + glm::vec3(0, 0.15f * std::sin(a * 3.0f), 0), glm::vec3(0.02f * (1.0f - k) + 0.006f), a, DC_RED, true);
+            }
         }
     }
     // ---- bullets ----
     for (const Bullet& bl : s.bullets()) {
         const float spin = time * 3.0f + bl.age * 2.0f;
+        {   // a fading tail behind the bullet and a shadow on the floor
+            const float sp = glm::length(bl.vel);
+            if (sp > 0.01f) {
+                const glm::vec3 dir = bl.vel / sp;
+                for (int k = 1; k <= 2; ++k) b.box(bl.pos - dir * (0.07f * k * (1.0f + sp * 0.15f)), glm::vec3(bl.radius * (0.7f - 0.22f * k)), spin, bl.color, true);
+            }
+            const float gy = s.arenaMin().y + 0.006f, hh = bl.pos.y - gy;
+            if (hh > 0.02f && hh < 3.0f) b.box({bl.pos.x, gy, bl.pos.z}, {bl.radius * (0.9f - 0.2f * hh), 0.002f, bl.radius * (0.9f - 0.2f * hh)}, 0.0f, DC_BLACK);
+        }
         glm::mat4 m = glm::translate(glm::mat4(1.0f), bl.pos) * glm::rotate(glm::mat4(1.0f), spin, glm::vec3(0, 1, 0));
         switch (bl.kind) {
         case BK_ORB: b.gem(m, bl.radius * 1.15f, bl.color, true); b.gem(m * glm::scale(glm::mat4(1.0f), glm::vec3(0.55f)), bl.radius, DC_WHITE, true); break;

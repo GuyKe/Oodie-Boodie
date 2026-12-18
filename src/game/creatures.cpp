@@ -258,6 +258,68 @@ void buildCreature(DecorBuilder& b, int look, const glm::vec3& pos, float yaw, c
         break;
     }
     }
+    // ---------- details shared by every monster: a shadow, idle particles, the glow of a wind-up ----------
+    {
+        const bool bossLook = look == LOOK_MORTAR || look == LOOK_LANTERNMOTHER || look == LOOK_ECHOKING;
+        const float sr = bossLook ? 1.25f : 0.5f;
+        const float fade = std::max(0.0f, 1.0f - st.defeated);
+        b.cylinder(glm::translate(glm::mat4(1.0f), pos + glm::vec3(0, 0.004f, 0)), sr * fade, 0.002f, 16, DC_BLACK);
+        b.cylinder(glm::translate(glm::mat4(1.0f), pos + glm::vec3(0, 0.006f, 0)), sr * 0.62f * fade, 0.002f, 16, DC_BLACK);
+        static const int idleColor[] = {DC_MINT, DC_ORANGE, DC_RUBY, DC_SKY, DC_YELLOW, DC_AMBER, DC_LAVENDER, DC_PINK, DC_SKY};
+        const int pc = idleColor[look % 9];
+        const int n = bossLook ? 14 : 7;
+        for (int i = 0; i < n; ++i) {   // slow motes that drift up around the body and fade at the top
+            const float u = std::fmod(t * (0.12f + 0.02f * (i % 4)) + i * 0.137f, 1.0f);
+            const float a = i * 2.399f + t * 0.4f, rad = sr * (0.5f + 0.5f * std::fmod(i * 0.37f, 1.0f));
+            const float hgt = (bossLook ? 3.2f : 1.5f) * u;
+            const float k = 0.016f * (1.0f - u) + 0.004f;
+            b.box(pos + glm::vec3(std::cos(a) * rad, 0.1f + hgt, std::sin(a) * rad), glm::vec3(k), a, pc, true);
+        }
+        if (windup > 0.25f) {            // a starburst of light flares from the body as it winds up an attack
+            const int rays = bossLook ? 12 : 8;
+            for (int i = 0; i < rays; ++i) {
+                const float a = i * 6.2831853f / rays + t * 1.5f, r0 = (bossLook ? 0.9f : 0.45f) * (0.6f + windup);
+                const float hy = (bossLook ? 1.6f : 0.7f);
+                b.box(pos + glm::vec3(std::cos(a) * r0, hy + 0.1f * std::sin(a * 3.0f), std::sin(a) * r0), {0.012f, 0.012f, (bossLook ? 0.22f : 0.12f) * windup}, -a + 1.5708f, pc, true);
+            }
+        }
+    }
+    // ---------- the three bosses get an aura that grows with each phase ----------
+    if (look == LOOK_MORTAR || look == LOOK_LANTERNMOTHER || look == LOOK_ECHOKING) {
+        const int phase = st.hpFrac < 0.33f ? 3 : st.hpFrac < 0.66f ? 2 : 1;
+        const int col = look == LOOK_MORTAR ? DC_ORANGE : look == LOOK_LANTERNMOTHER ? DC_AMBER : DC_SKY;
+        const int col2 = look == LOOK_MORTAR ? DC_RUBY : look == LOOK_LANTERNMOTHER ? DC_YELLOW : DC_LAVENDER;
+        const float spin = t * (0.5f + 0.35f * phase);
+        // a rotating rune circle on the floor
+        for (int ring = 0; ring < 2; ++ring) {
+            const int cnt = 10 + 4 * ring, rad = 0;
+            (void)rad;
+            const float R = 1.5f + 0.7f * ring;
+            for (int i = 0; i < cnt; ++i) {
+                const float a = i * 6.2831853f / cnt + (ring ? -spin : spin);
+                b.box(pos + glm::vec3(std::cos(a) * R, 0.012f, std::sin(a) * R), {0.07f, 0.008f, 0.025f}, -a, i % 2 ? col : col2, true);
+            }
+        }
+        // pillars of light that rise at the edge of the aura from phase two
+        if (phase >= 2)
+            for (int i = 0; i < 4 * (phase - 1); ++i) {
+                const float a = i * 6.2831853f / (4 * (phase - 1)) - spin * 0.6f, R = 2.2f;
+                const float hh = 1.1f + 0.4f * std::sin(t * 2.0f + i);
+                b.box(pos + glm::vec3(std::cos(a) * R, hh, std::sin(a) * R), {0.018f, hh, 0.018f}, a, i % 2 ? col : col2, true);
+            }
+        // phase three: the whole creature crackles and sheds sparks
+        if (phase == 3)
+            for (int i = 0; i < 16; ++i) {
+                const float u = std::fmod(t * 0.9f + i * 0.0625f, 1.0f), a = i * 2.1f;
+                b.box(pos + glm::vec3(std::cos(a) * (0.5f + u), 0.4f + 3.0f * u, std::sin(a) * (0.5f + u)), glm::vec3(0.02f * (1 - u) + 0.005f), a, DC_WHITE, true);
+            }
+        // a halo: the boss's heartbeat
+        const float beat = 0.5f + 0.5f * std::sin(t * (2.5f + phase));
+        for (int i = 0; i < 18; ++i) {
+            const float a = i * 0.349f + spin * 0.3f;
+            b.box(pos + glm::vec3(std::cos(a) * (1.0f + 0.1f * beat), 0.05f, std::sin(a) * (1.0f + 0.1f * beat)), {0.02f, 0.012f + 0.01f * beat, 0.02f}, a, col, true);
+        }
+    }
     if (st.spared > 0.01f) {                                                                              // mercy: a rising sparkle of tiny stars
         for (int i = 0; i < 10; ++i) {
             const float a = i * 2.4f + t * 2.0f;

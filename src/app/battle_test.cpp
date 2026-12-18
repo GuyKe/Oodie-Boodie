@@ -20,6 +20,7 @@ struct Outcome {
     BattleResult result = BR_NONE;
     int hits = 0, hpLeft = 0, turns = 0, bullets = 0, maxBullets = 0;
     float time = 0;
+    size_t maxVerts = 0;
 };
 
 Outcome fight(int enemy, BattleBot::Strategy strat, bool dodge, uint32_t seed) {
@@ -39,6 +40,11 @@ Outcome fight(int enemy, BattleBot::Strategy strat, bool dodge, uint32_t seed) {
         o.maxBullets = std::max(o.maxBullets, (int)b.bullets().size());
         o.time += dt;
         b.takeEvents();
+        if (f % 6 == 0) {
+            DecorMesh dm;
+            buildBattleDecor(b, head, o.time, dm);
+            o.maxVerts = std::max(o.maxVerts, dm.vertices.size());
+        }
     }
     o.result = b.finished() ? b.result() : BR_NONE;
     o.hits = b.hitsTaken();
@@ -63,6 +69,8 @@ int runBattleTest() {
         check(sp.result == BR_WON_SPARE, "sparing wins", sp.result);
         check(sp.bullets > 0, "enemy actually attacks", sp.bullets);
         check(sp.maxBullets <= 260, "bullet cap", sp.maxBullets);
+        check(sp.maxVerts < 60000, "battle decor fits the dynamic mesh", (double)sp.maxVerts);
+        std::printf("     decor peak: %zu vertices\n", sp.maxVerts);
         Outcome kl = fight(e, BattleBot::KILL, true, 5);
         std::printf("     kill run:  result=%d turns=%d hits=%d hp=%d bullets=%d time=%.0fs\n", kl.result, kl.turns, kl.hits, kl.hpLeft, kl.bullets, kl.time);
         check(kl.result == BR_WON_KILL || kl.result == BR_DIED, "fighting ends", kl.result);
