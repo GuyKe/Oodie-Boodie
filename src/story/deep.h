@@ -6,13 +6,14 @@
 #include "decor/decor.h"
 #include "story/story.h"
 
-// The rooms after the save point: the Warden's Hall, Glowmere, the Lanternmother's Lair and the Overlook, the scenery of every
+// The rooms after the save point: the Warden's Hall, Glowmere, the Lanternmother's Lair, the Overlook, the Whisper Garden and the Throne of Echoes, the scenery of every
 // ruin room, the encounter spots (a monster waits in each area), the doors that stay shut until their room's trial is done,
 // the glow-cap puzzle and the save stars. Pure logic plus geometry (testable headless).
 class Deep {
 public:
-    static constexpr int kEncounters = 6;
-    static constexpr int kStars = 3;  // 0: the ruins' save point (room 2), 1: Glowmere, 2: the Overlook
+    static constexpr int kEncounters = 9;
+    static constexpr int kGates = 4;
+    static constexpr int kStars = 4;  // 0: the ruins' save point (room 2), 1: Glowmere, 2: the Overlook, 3: the Throne of Echoes
     struct Encounter {
         int enemy;
         int room;
@@ -48,7 +49,7 @@ public:
     bool ending() const { return ending_; }
     float endingTime() const { return endingClock_; }
     // Gates and puzzle
-    float gateOpen(int i) const { return gate_[i]; }  // 0 closed .. 1 open (i: east of room 3, 4, 5)
+    float gateOpen(int i) const { return gate_[i]; }  // 0 closed .. 1 open (i: east of rooms 3, 4, 5, 7)
     glm::vec3 capPos(int i) const;
     int capsPressed() const { return (int)pressed_.size(); }
     static constexpr int kCapSolution[5] = {1, 3, 0, 4, 2};  // press the caps in this left-to-right order of their positions
@@ -65,12 +66,12 @@ private:
     float clock_ = 0, cooldown_ = 0, messageClock_ = 0, endingClock_ = 0;
     uint32_t done_ = 0;
     bool chime_ = false, ending_ = false;
-    float gate_[3] = {0, 0, 0};
-    bool gateOpening_[3] = {false, false, false};
+    float gate_[kGates] = {};
+    bool gateOpening_[kGates] = {};
     std::vector<int> pressed_;
     bool capLit_[5] = {false, false, false, false, false};
     float capFlash_[5] = {0, 0, 0, 0, 0};
-    bool near_[2][8] = {};
+    bool near_[2][12] = {};
     int starTouched_ = -1, messageStar_ = 0;
     bool collisionDirty_ = true;
     std::vector<glm::vec3> solidPos_;

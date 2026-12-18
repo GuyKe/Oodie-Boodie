@@ -36,9 +36,9 @@ MapLayout makeLayout() {
     l.tunnel3End = {l.tunnel3Start.x + 6.0f, kFloor1, kTunnelZ0};
     // rooms 3..9 (indices 0..6) along the tunnel's z, each joined to the next by a 6-long corridor
     {
-        const float W[MapLayout::kRuinRooms] = {18, 18, 14, 22, 28, 24, 16};
-        const float HZ[MapLayout::kRuinRooms] = {7, 7, 6, 8, 10, 9, 6};
-        const float T[MapLayout::kRuinRooms] = {6.5f, 6.5f, 6.5f, 8.0f, 9.0f, 11.0f, 7.0f};
+        const float W[MapLayout::kRuinRooms] = {18, 18, 14, 22, 28, 24, 16, 26, 24};
+        const float HZ[MapLayout::kRuinRooms] = {7, 7, 6, 8, 10, 9, 6, 10, 9};
+        const float T[MapLayout::kRuinRooms] = {6.5f, 6.5f, 6.5f, 8.0f, 9.0f, 11.0f, 7.0f, 8.0f, 12.0f};
         float x = l.tunnel3End.x;
         for (int i = 0; i < MapLayout::kRuinRooms; ++i) {
             l.ruinMin[i] = {x, kFloor1, kTunnelZ0 - HZ[i]};
@@ -711,11 +711,13 @@ void finishMap(GltfStaticModel& model) {
             for (int i = 0; i < n; ++i) rect.push_back({x, y1 - (y1 - y0) * i / n, kTunnelZ0 - hw});
             addCollar(model, t3.last, rect, Mouth{0.0f, kTunnelZ0, kFloor1, 3.0f, 4.4f}, "DarkRock");
         }
-        const struct { const char* name; glm::vec4 tint; } kinds[4] = {
+        const struct { const char* name; glm::vec4 tint; } kinds[6] = {
             {"RuinBrick", {0.95f, 0.72f, 1.05f, 1.0f}},    // purple ruins
             {"WardenBrick", {1.1f, 0.78f, 0.62f, 1.0f}},   // warm red brick: the Warden's hall
             {"GlowBrick", {0.55f, 1.0f, 0.95f, 1.0f}},     // teal, mossy: Glowmere
             {"LairBrick", {1.1f, 0.9f, 0.5f, 1.0f}},       // amber: the Lanternmother's home and the Overlook
+            {"GardenBrick", {1.1f, 0.7f, 0.9f, 1.0f}},     // rose: the Whisper Garden
+            {"EchoBrick", {0.6f, 0.75f, 1.15f, 1.0f}},     // cold blue-grey: the Throne of Echoes
         };
         for (const auto& k : kinds) {
             GltfMaterial ruin;
@@ -728,7 +730,7 @@ void finishMap(GltfStaticModel& model) {
         const float dw = L.doorHalfW, dh = L.doorH;
         const WallSide solid{1, 0, 0}, open{0, 0, 0}, door{2, dw, dh};
         const WallSide tubeDoor{2, 2.8f, 3.9f};  // smaller than the round tunnel's end, which stops at this wall
-        const char* roomMat[MapLayout::kRuinRooms] = {"RuinBrick", "RuinBrick", "RuinBrick", "WardenBrick", "GlowBrick", "LairBrick", "LairBrick"};
+        const char* roomMat[MapLayout::kRuinRooms] = {"RuinBrick", "RuinBrick", "RuinBrick", "WardenBrick", "GlowBrick", "LairBrick", "LairBrick", "GardenBrick", "EchoBrick"};
         for (int i = 0; i < MapLayout::kRuinRooms; ++i) {
             const bool last = i == MapLayout::kRuinRooms - 1;
             addRuinBox(model, L.ruinMin[i], L.ruinMax[i], i == 0 ? tubeDoor : door, last ? solid : door, kTunnelZ0, roomMat[i]);

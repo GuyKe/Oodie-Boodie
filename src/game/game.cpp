@@ -192,8 +192,8 @@ void Game::zoneMusic(const glm::vec3& head) {
     lastRoom_ = room;
     switch (room) {
     case 0: case 1: case 2: case 3: emit(StoryEvent::Music, MUS_RUINS); break;
-    case 4: case 5: emit(StoryEvent::Music, MUS_GLOW); break;
-    case 6: emit(StoryEvent::Music, MUS_FINALE); break;
+    case 4: case 5: case 7: emit(StoryEvent::Music, MUS_GLOW); break;
+    case 6: case 8: emit(StoryEvent::Music, MUS_FINALE); break;
     default: break;
     }
 }

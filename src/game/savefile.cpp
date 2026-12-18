@@ -60,7 +60,7 @@ bool parseSave(const std::string& text, SaveFile& out) {
             s.used = true;
             s.name = sanitizeSaveName(n).empty() ? "OODIE" : sanitizeSaveName(n);
             s.tutorialDone = tut != 0; s.switches = sw != 0; s.gems = gm != 0; s.chime = ch != 0; s.ending = en != 0;
-            s.star = std::clamp(s.star, -1, 2);
+            s.star = std::clamp(s.star, -1, 3);
             s.maxHp = std::clamp(s.maxHp, 10, 99);
             s.hp = std::clamp(s.hp, 1, s.maxHp);
             s.spared = std::max(0, s.spared); s.killed = std::max(0, s.killed); s.embers = std::max(0, s.embers); s.seconds = std::max(0, s.seconds);
@@ -108,6 +108,7 @@ std::string areaName(int star) {
     case 0: return "THE RUINS";
     case 1: return "GLOWMERE";
     case 2: return "THE OVERLOOK";
+    case 3: return "THE THRONE";
     default: return "THE CAVES";
     }
 }

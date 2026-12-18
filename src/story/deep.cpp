@@ -12,11 +12,13 @@ namespace {
 constexpr float kTouch = 0.28f;
 constexpr float kWallHeight = 0.55f;
 constexpr float kGateSeconds = 1.8f;
+constexpr int kGateRoom[Deep::kGates] = {3, 4, 5, 7};
 constexpr int kCapColors[5] = {DC_MINT, DC_PINK, DC_LAVENDER, DC_ORANGE, DC_SKY};  // by position, left to right
 const char* const kCapNames[5] = {"MOSS", "ROSE", "DUSK", "EMBER", "SKY"};
 
 const Deep::Encounter kEnc[Deep::kEncounters] = {
     {EN_MOSSLING, 0, 5.0f}, {EN_WICKLING, 1, 5.0f}, {EN_MORTAR, 3, 7.0f}, {EN_DRIP, 4, 6.0f}, {EN_LUMOTH, 4, 16.0f}, {EN_LANTERNMOTHER, 5, 7.0f},
+    {EN_HUSHLING, 7, 5.0f}, {EN_THISTLE, 7, 15.0f}, {EN_ECHOKING, 8, 7.0f},
 };
 
 struct Rng {
@@ -85,8 +87,8 @@ void Deep::init(const MapLayout& layout) {
     events_.clear();
     done_ = 0;
     chime_ = ending_ = false;
-    gate_[0] = gate_[1] = gate_[2] = 0;
-    gateOpening_[0] = gateOpening_[1] = gateOpening_[2] = false;
+    for (float& g : gate_) g = 0;
+    for (bool& g : gateOpening_) g = false;
     pressed_.clear();
     for (bool& c : capLit_) c = false;
     for (auto& r : near_)
@@ -102,15 +104,15 @@ void Deep::restore(uint32_t mask, bool chime) {
     pressed_.clear();
     for (int i = 0; i < 5; ++i) capLit_[i] = chime;
     refreshGates();
-    for (int g = 0; g < 3; ++g)
+    for (int g = 0; g < kGates; ++g)
         if (gateOpening_[g]) gate_[g] = 1.0f;
         else gate_[g] = 0.0f;
     collisionDirty_ = true;
 }
 
 void Deep::refreshGates() {
-    const bool open[3] = {isDone(2), chime_, isDone(5)};
-    for (int g = 0; g < 3; ++g)
+    const bool open[kGates] = {isDone(2), chime_, isDone(5), isDone(6) && isDone(7)};
+    for (int g = 0; g < kGates; ++g)
         if (open[g] && !gateOpening_[g]) {
             gateOpening_[g] = true;
             collisionDirty_ = true;
@@ -125,6 +127,7 @@ glm::vec3 Deep::capPos(int i) const { return pos(4, 5.0f + 1.6f * i, kWallHeight
 
 glm::vec3 Deep::starPos(int i) const {
     if (i == 0) return 0.5f * (L_.ruinMin[2] + L_.ruinMax[2]) * glm::vec3(1, 0, 1) + glm::vec3(0, L_.ruinMin[2].y + 0.75f, 0);
+    if (i == 3) return glm::vec3(L_.ruinMax[8].x - 2.4f, L_.ruinMin[8].y + 0.75f, 0.5f * (L_.ruinMin[8].z + L_.ruinMax[8].z) + 2.4f);
     if (i == 1) return pos(4, 3.0f, 0.75f, 0.5f * (L_.ruinMax[4].z - L_.ruinMin[4].z) + 2.5f);
     return 0.5f * (L_.ruinMin[6] + L_.ruinMax[6]) * glm::vec3(1, 0, 1) + glm::vec3(0, L_.ruinMin[6].y + 0.75f, 0) + glm::vec3(2.0f, 0, 0);
 }
@@ -203,6 +206,7 @@ void Deep::update(float dt, const HandIn hands[2], const glm::vec3& head) {
     for (int i = 0; i < 5; ++i) targets.push_back({i, capPos(i), kTouch});
     targets.push_back({5, starPos(1), 0.4f});
     targets.push_back({6, starPos(2), 0.4f});
+    targets.push_back({7, starPos(3), 0.4f});
     (void)head;
     for (int h = 0; h < 2; ++h)
         for (const Target& t : targets) {
@@ -213,12 +217,12 @@ void Deep::update(float dt, const HandIn hands[2], const glm::vec3& head) {
             if (t.slot < 5) touchCap(t.slot, h);
             else {
                 starTouched_ = t.slot - 4;
-                if (t.slot == 6 && isDone(5)) ending_ = true;
+                if (t.slot == 7 && isDone(8)) ending_ = true;
                 emit(StoryEvent::Haptic, -1, 0.6f);
             }
             cooldown_ = 0.15f;
         }
-    for (int g = 0; g < 3; ++g)
+    for (int g = 0; g < kGates; ++g)
         if (gateOpening_[g] && gate_[g] < 1.0f) gate_[g] = std::min(1.0f, gate_[g] + dt / kGateSeconds);
 }
 
@@ -229,9 +233,9 @@ bool Deep::takeCollision(std::vector<glm::vec3>& p, std::vector<uint32_t>& idx) 
     idx = solidIdx_;
     DecorMesh scratch;
     DecorBuilder b(&scratch);
-    for (int g = 0; g < 3; ++g) {
+    for (int g = 0; g < kGates; ++g) {
         if (gateOpening_[g]) continue;
-        const int room = 3 + g;
+        const int room = kGateRoom[g];
         const glm::vec3 lo = L_.ruinMin[room], hi = L_.ruinMax[room];
         b.box({hi.x - 0.125f, lo.y + L_.doorH * 0.5f, 0.5f * (lo.z + hi.z)}, {0.125f, L_.doorH * 0.5f, L_.doorHalfW}, 0.0f, DC_STONE, false, true);
     }
@@ -422,6 +426,100 @@ void Deep::buildStatic(DecorMesh& out) {
         sign(b, {lo.x + 0.04f, lo.y + 1.7f, zc + 1.6f}, {1, 0, 0}, {"THE OVERLOOK", "YOU CAME FAR,", "SMALL EMBER."}, 0.013f, DC_CREAM);
     }
 
+    // ---------- room 7: the Whisper Garden ----------
+    {
+        const glm::vec3 lo = L_.ruinMin[7], hi = L_.ruinMax[7];
+        const glm::vec3 mid(0.5f * (lo.x + hi.x), lo.y, zc);
+        const int petals[4] = {DC_PINK, DC_LAVENDER, DC_CREAM, DC_SKY};
+        // flower beds everywhere except the path down the middle
+        for (int i = 0; i < 150; ++i) {
+            const glm::vec3 p(rng.range(lo.x + 0.4f, hi.x - 0.4f), lo.y, rng.range(lo.z + 0.3f, hi.z - 0.3f));
+            if (std::fabs(p.z - zc) < 0.9f) continue;
+            if (std::fabs(p.x - mid.x) < 1.4f && std::fabs(p.z - zc) < 1.9f) continue;
+            flower(b, p, rng.range(0.12f, 0.32f), petals[(int)(rng.next() * 4) % 4], i % 3 ? DC_YELLOW : DC_WHITE);
+        }
+        // a stepping-stone path
+        for (int i = 0; i < 14; ++i) b.box({lo.x + 0.5f + i * ((hi.x - lo.x - 1.0f) / 13.0f), lo.y + 0.008f, zc + 0.08f * std::sin(i * 1.7f)}, {0.26f, 0.008f, 0.22f}, rng.range(0, 1), i % 2 ? DC_STONE : DC_CREAM);
+        // a fountain of glowing petals in the middle
+        b.cylinder(glm::translate(glm::mat4(1.0f), mid + glm::vec3(0, 0.1f, 0)), 1.0f, 0.1f, 20, DC_STONE);
+        b.cylinder(glm::translate(glm::mat4(1.0f), mid + glm::vec3(0, 0.21f, 0)), 0.85f, 0.015f, 20, DC_TEAL, true);
+        b.cylinder(glm::translate(glm::mat4(1.0f), mid + glm::vec3(0, 0.45f, 0)), 0.12f, 0.35f, 8, DC_STONE);
+        b.cylinder(glm::translate(glm::mat4(1.0f), mid + glm::vec3(0, 0.82f, 0)), 0.38f, 0.03f, 12, DC_STONE);
+        b.gem(glm::translate(glm::mat4(1.0f), mid + glm::vec3(0, 1.1f, 0)), 0.14f, DC_PINK, true);
+        cb.box(mid + glm::vec3(0, 0.15f, 0), {0.8f, 0.15f, 0.8f}, 0.0f, DC_STONE, false, true);
+        // hedges along both walls, with benches and lamps
+        for (int side : {-1, 1}) {
+            const float z = side < 0 ? lo.z + 0.35f : hi.z - 0.35f;
+            for (int i = 0; i < 6; ++i) {
+                const float x = lo.x + 1.2f + i * 2.0f;
+                b.box({x, lo.y + 0.3f, z}, {0.85f, 0.3f, 0.25f}, 0.0f, i % 2 ? DC_MOSS : DC_GREEN);
+                for (int k = 0; k < 4; ++k) b.box({x + rng.range(-0.7f, 0.7f), lo.y + 0.62f, z + rng.range(-0.15f, 0.15f)}, {0.04f, 0.03f, 0.04f}, 0.0f, petals[k], true);
+            }
+            b.box({mid.x - 2.6f, lo.y + 0.22f, z + side * -0.0f - side * 0.55f}, {0.5f, 0.04f, 0.18f}, 0.0f, DC_WOOD);
+            b.box({mid.x - 2.9f, lo.y + 0.11f, z - side * 0.55f}, {0.04f, 0.11f, 0.16f}, 0.0f, DC_WOOD_DARK);
+            b.box({mid.x - 2.3f, lo.y + 0.11f, z - side * 0.55f}, {0.04f, 0.11f, 0.16f}, 0.0f, DC_WOOD_DARK);
+        }
+        for (int i = 0; i < 5; ++i) torch({lo.x + 1.2f + i * 2.4f, lo.y + 1.2f, i % 2 ? lo.z + 0.1f : hi.z - 0.1f}, DC_PINK);
+        // hanging blossoms from the ceiling
+        for (int i = 0; i < 34; ++i) {
+            const float x = rng.range(lo.x + 0.4f, hi.x - 0.4f), z = rng.range(lo.z + 0.4f, hi.z - 0.4f), len = rng.range(0.3f, 1.2f);
+            b.box({x, hi.y - len * 0.5f, z}, {0.008f, len * 0.5f, 0.008f}, 0.0f, DC_MOSS);
+            b.box({x, hi.y - len, z}, {0.05f, 0.04f, 0.05f}, rng.range(0, 3), petals[i % 4], true);
+        }
+        // little ear-shaped lanterns on the walls: the flowers are listening
+        for (int i = 0; i < 8; ++i) b.gem(glm::translate(glm::mat4(1.0f), {lo.x + 1.5f + i * 1.5f, lo.y + 1.9f + 0.2f * std::sin(i * 2.0f), lo.z + 0.05f}), 0.09f, petals[i % 4], true);
+        sign(b, {lo.x + 0.04f, lo.y + 1.5f, zc - 1.6f}, {1, 0, 0}, {"THE WHISPER GARDEN", "SHHH. THE FLOWERS", "ARE LISTENING."}, 0.013f, DC_PINK);
+        sign(b, {hi.x - 0.04f, lo.y + 2.9f, zc}, {-1, 0, 0}, {"TWO GARDENERS", "KEEP THIS PLACE."}, 0.013f, DC_CREAM);
+    }
+
+    // ---------- room 8: the Throne of Echoes ----------
+    {
+        const glm::vec3 lo = L_.ruinMin[8], hi = L_.ruinMax[8];
+        const float h = hi.y - lo.y;
+        // two rows of tall pillars, each with a pale echo beside it
+        for (int i = 0; i < 4; ++i)
+            for (int s : {-1, 1}) {
+                const float x = lo.x + 2.0f + i * 2.2f;
+                pillar({x, lo.y + h * 0.5f, zc + s * 3.0f}, h, 0.24f, DC_STONE);
+                b.box({x + 0.3f, lo.y + h * 0.5f, zc + s * 3.0f}, {0.03f, h * 0.5f, 0.2f}, 0.0f, DC_SKY, true);
+            }
+        // concentric rings of echo on the floor, centred on the throne
+        const glm::vec3 tc(hi.x - 1.3f, lo.y, zc);
+        for (int r = 0; r < 5; ++r) b.cylinder(glm::translate(glm::mat4(1.0f), tc + glm::vec3(0, 0.004f + 0.002f * r, 0)), 5.2f - 1.0f * r, 0.002f, 40, r % 2 ? DC_NAVY : DC_DEEP_PURPLE, false);
+        for (int i = 0; i < 16; ++i) b.box({lo.x + 0.6f + i * ((hi.x - lo.x - 1.2f) / 15.0f), lo.y + 0.01f, zc}, {0.35f, 0.01f, 0.5f - 0.025f * i}, 0.0f, i % 2 ? DC_SKY : DC_NAVY, i % 4 == 0);   // the carpet narrows with distance
+        // the throne
+        b.box(tc + glm::vec3(0, 0.15f, 0), {0.8f, 0.15f, 1.2f}, 0.0f, DC_STONE);
+        b.box(tc + glm::vec3(0.0f, 0.35f, 0), {0.6f, 0.05f, 0.9f}, 0.0f, DC_DEEP_PURPLE);
+        b.box(tc + glm::vec3(0.4f, 1.1f, 0), {0.1f, 0.8f, 0.45f}, 0.0f, DC_NAVY);
+        b.pyramid(glm::translate(glm::mat4(1.0f), tc + glm::vec3(0.4f, 1.9f, 0)), {0.1f, 0.45f}, 0.55f, DC_GOLD, true);
+        for (int s : {-1, 1}) {
+            b.box(tc + glm::vec3(0.05f, 0.65f, s * 0.5f), {0.15f, 0.12f, 0.06f}, 0.0f, DC_GOLD, true);
+            b.box(tc + glm::vec3(0.4f, 1.5f, s * 0.5f), {0.1f, 0.5f, 0.06f}, 0.0f, DC_STONE);
+        }
+        cb.box(tc + glm::vec3(0, 0.3f, 0), {0.8f, 0.3f, 1.2f}, 0.0f, DC_STONE, false, true);
+        // a hollow crown hung over the throne
+        for (int i = 0; i < 6; ++i) {
+            const float a = i * 1.0472f;
+            b.pyramid(glm::translate(glm::mat4(1.0f), {hi.x - 1.7f + std::cos(a) * 0.3f, hi.y - 1.2f, zc + std::sin(a) * 0.3f}), {0.05f, 0.05f}, 0.3f, DC_GOLD, true);
+        }
+        b.box({hi.x - 1.7f, hi.y - 0.7f, zc}, {0.008f, 0.35f, 0.008f}, 0.0f, DC_IRON);
+        // hanging crystals and drifting stars in the high ceiling
+        for (int i = 0; i < 22; ++i) {
+            const float x = rng.range(lo.x + 0.5f, hi.x - 0.5f), z = rng.range(lo.z + 0.5f, hi.z - 0.5f), len = rng.range(0.4f, 1.6f);
+            b.pyramid(glm::translate(glm::mat4(1.0f), {x, hi.y, z}) * glm::rotate(glm::mat4(1.0f), 3.14159f, glm::vec3(1, 0, 0)), {0.07f, 0.07f}, len, i % 3 ? DC_SKY : DC_LAVENDER, true);
+        }
+        for (int i = 0; i < 90; ++i) b.box({rng.range(lo.x + 0.3f, hi.x - 0.3f), hi.y - 0.015f, rng.range(lo.z + 0.3f, hi.z - 0.3f)}, {0.02f, 0.006f, 0.02f}, rng.range(0, 3), rng.next() < 0.6f ? DC_WHITE : DC_SKY, true);
+        for (int i = 0; i < 6; ++i) torch({lo.x + 1.0f + i * 1.8f, lo.y + 1.7f, i % 2 ? lo.z + 0.1f : hi.z - 0.1f}, DC_SKY);
+        // the save star's cushion
+        const glm::vec3 sp = starPos(3);
+        b.box({sp.x, lo.y + 0.15f, sp.z}, {0.3f, 0.15f, 0.3f}, 0.0f, DC_STONE);
+        for (int i = 0; i < 10; ++i) {
+            const float a = rng.range(0, 6.28f), r = rng.range(0.5f, 1.0f);
+            flower(b, {sp.x + std::cos(a) * r, lo.y, sp.z + std::sin(a) * r}, rng.range(0.1f, 0.2f), DC_SKY, DC_WHITE);
+        }
+        sign(b, {lo.x + 0.04f, lo.y + 1.9f, zc - 2.0f}, {1, 0, 0}, {"THE THRONE OF ECHOES", "SPEAK, AND HE WILL", "ANSWER. ALWAYS."}, 0.013f, DC_SKY);
+    }
+
     // ---------- the stone arena, where every fight happens ----------
     {
         const glm::vec3 c = L_.arenaCenter, h = L_.arenaHalf;
@@ -486,10 +584,10 @@ void Deep::buildDynamic(DecorMesh& out, const glm::vec3& eye, float time) const 
         (void)kCapNames;
     }
     // gates
-    const int doorColors[3] = {DC_RUBY, DC_SKY, DC_AMBER};
-    for (int g = 0; g < 3; ++g) {
+    const int doorColors[kGates] = {DC_RUBY, DC_SKY, DC_AMBER, DC_PINK};
+    for (int g = 0; g < kGates; ++g) {
         if (gate_[g] >= 1.0f) continue;
-        const int room = 3 + g;
+        const int room = kGateRoom[g];
         const glm::vec3 lo = L_.ruinMin[room], hi = L_.ruinMax[room];
         const float dh = L_.doorH, sink = gate_[g] * (dh + 0.1f);
         const glm::vec3 c(hi.x - 0.125f, lo.y + dh * 0.5f - sink, 0.5f * (lo.z + hi.z));
@@ -497,7 +595,7 @@ void Deep::buildDynamic(DecorMesh& out, const glm::vec3& eye, float time) const 
         b.box(c + glm::vec3(-0.13f, -0.3f, 0), {0.02f, 0.3f, 0.3f}, 0.0f, doorColors[g], true);
         // what it takes to open it
         {
-            static const char* const hints[3][2] = {{"MAKE PEACE WITH", "THE WARDEN"}, {"WAKE THE", "GLOW-CAPS"}, {"MERCY OR", "STRENGTH"}};
+            static const char* const hints[kGates][2] = {{"MAKE PEACE WITH", "THE WARDEN"}, {"WAKE THE", "GLOW-CAPS"}, {"MERCY OR", "STRENGTH"}, {"HUSH THE TWO", "GARDENERS"}};
             for (int k = 0; k < 2; ++k)
                 b.textCentered(hints[g][k], c + glm::vec3(-0.27f, 0.55f - 0.16f * k, 0), glm::vec3(0, 0, 1), glm::vec3(0, 1, 0), 0.0105f, DC_WHITE, true);
         }
@@ -521,14 +619,14 @@ void Deep::buildDynamic(DecorMesh& out, const glm::vec3& eye, float time) const 
         }
     }
     // floating ember dust in the lair and the overlook
-    for (int room : {5, 6, 4}) {
+    for (int room : {5, 6, 4, 7, 8}) {
         const glm::vec3 lo = L_.ruinMin[room], hi = L_.ruinMax[room];
         if (eye.x < lo.x - 3.0f || eye.x > hi.x + 3.0f) continue;
         for (int i = 0; i < 24; ++i) {
             const float u = std::fmod(time * (0.04f + 0.01f * (i % 5)) + i * 0.0417f, 1.0f);
             const glm::vec3 p(lo.x + 1.0f + (hi.x - lo.x - 2.0f) * std::fmod(i * 0.381966f + 0.1f * std::sin(time * 0.3f + i), 1.0f), lo.y + 0.3f + (hi.y - lo.y - 0.6f) * u,
                               lo.z + 1.0f + (hi.z - lo.z - 2.0f) * std::fmod(i * 0.618034f, 1.0f));
-            b.box(p, {0.011f, 0.011f, 0.011f}, time, room == 6 ? DC_WHITE : room == 4 ? DC_MINT : DC_AMBER, true);
+            b.box(p, {0.011f, 0.011f, 0.011f}, time, room == 6 ? DC_WHITE : room == 4 ? DC_MINT : room == 7 ? DC_PINK : room == 8 ? DC_SKY : DC_AMBER, true);
         }
     }
     // "FILE SAVED" message
@@ -547,9 +645,9 @@ void Deep::buildDynamic(DecorMesh& out, const glm::vec3& eye, float time) const 
     }
     // the ending
     if (ending_) {
-        const glm::vec3 sp = starPos(2);
+        const glm::vec3 sp = starPos(3);
         const float k = std::min(1.0f, endingClock_ / 3.0f);
-        const std::vector<std::string> lines = {"THE DEEP IS QUIET NOW.", "", "TO BE CONTINUED..."};
+        const std::vector<std::string> lines = {"THE DEEP IS QUIET NOW.", "THE ECHOES REST.", "", "TO BE CONTINUED..."};
         const float px = 0.022f;
         const glm::vec3 c = sp + glm::vec3(0, 1.3f, 0);
         const glm::vec3 nrm = flat(eye - c);
@@ -557,6 +655,6 @@ void Deep::buildDynamic(DecorMesh& out, const glm::vec3& eye, float time) const 
         const float w = 24 * 6 * px, hh = lines.size() * 10.0f * px + 0.2f;
         b.boxM(basis(c, right, up), {w * 0.5f * k, hh * 0.5f, 0.012f}, DC_BLACK, false);
         if (k >= 1.0f)
-            for (size_t i = 0; i < lines.size(); ++i) b.textCentered(lines[i], c + nrm * 0.02f + up * (hh * 0.5f - 0.1f - 7.0f * px - (float)i * 10.0f * px), right, up, px, i == 2 ? DC_YELLOW : DC_WHITE, true);
+            for (size_t i = 0; i < lines.size(); ++i) b.textCentered(lines[i], c + nrm * 0.02f + up * (hh * 0.5f - 0.1f - 7.0f * px - (float)i * 10.0f * px), right, up, px, i == 3 ? DC_YELLOW : DC_WHITE, true);
     }
 }

@@ -40,7 +40,8 @@ void buildScene(SceneFrame& out, const XrFrame& frame, bool handMarkers, bool ma
             struct Zone { glm::vec4 color; float lift, radius; };
             static const Zone zones[MapLayout::kRuinRooms] = {
                 {{1.0f, 0.78f, 0.95f, 0.95f}, 2.2f, 11.0f}, {{1.0f, 0.78f, 0.95f, 0.95f}, 2.2f, 11.0f}, {{1.0f, 0.95f, 0.6f, 1.1f}, 2.2f, 10.0f},
-                {{1.0f, 0.62f, 0.4f, 1.05f}, 2.6f, 13.0f}, {{0.45f, 1.0f, 0.85f, 1.15f}, 3.0f, 16.0f}, {{1.0f, 0.82f, 0.4f, 1.2f}, 3.5f, 15.0f}, {{1.0f, 0.93f, 0.7f, 1.2f}, 2.6f, 12.0f}};
+                {{1.0f, 0.62f, 0.4f, 1.05f}, 2.6f, 13.0f}, {{0.45f, 1.0f, 0.85f, 1.15f}, 3.0f, 16.0f}, {{1.0f, 0.82f, 0.4f, 1.2f}, 3.5f, 15.0f}, {{1.0f, 0.93f, 0.7f, 1.2f}, 2.6f, 12.0f},
+                {{1.0f, 0.7f, 0.9f, 1.15f}, 3.0f, 16.0f}, {{0.55f, 0.75f, 1.0f, 1.25f}, 4.0f, 18.0f}};
             int order[MapLayout::kRuinRooms];
             for (int i = 0; i < MapLayout::kRuinRooms; ++i) order[i] = i;
             auto dist = [&](int i) { return std::fabs(out.eyePos[0].x - 0.5f * (L.ruinMin[i].x + L.ruinMax[i].x)); };

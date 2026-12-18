@@ -263,7 +263,7 @@ int runGameTest() {
         check(!g.slots[0].used && !g.slots[2].used, "empty slots stay empty");
         SaveFile bad;
         check(!parseSave("garbage", bad), "garbage is rejected");
-        check(parseSave("primal_soul_save 1\nmusic 99\nslot 0 X 9 1 1 1 1 7 1 1 1 1 -5 0 0 0 0 0\nslot 7 Y\n", bad) && bad.settings.music == 1.0f && bad.slots[0].star == 2 && bad.slots[0].hp >= 1, "values are clamped, bad slots ignored");
+        check(parseSave("primal_soul_save 1\nmusic 99\nslot 0 X 9 1 1 1 1 7 1 1 1 1 -5 0 0 0 0 0\nslot 7 Y\n", bad) && bad.settings.music == 1.0f && bad.slots[0].star == 3 && bad.slots[0].hp >= 1, "values are clamped, bad slots ignored");
         check(playTime(3725) == "1:02:05" && playTime(125) == "2:05", "play time formatting");
     }
 
@@ -401,14 +401,28 @@ int runGameTest() {
         d = sim.walkTo(roomCentre(6) + glm::vec3(-2.0f, 0, 0));
         check(d < 0.8f, "the last door opens", d);
         sim.touch(sim.game.deep().starPos(2));
-        check(sim.game.deep().ending(), "the Overlook's star ends the story");
-        check(sim.game.saveFile().slots[0].star == 2, "and saves");
-        std::vector<int> expectLog = {0, 1, 2, 3, 4, 5};
-        check(sim.encounterLog == expectLog, "the six encounters came in order", (double)sim.encounterLog.size());
+        check(!sim.game.deep().ending(), "the Overlook is not the end any more");
+        check(sim.game.saveFile().slots[0].star == 2, "but it saves");
+        // the Whisper Garden
+        d = sim.walkTo(roomCentre(7) + glm::vec3(-5.0f, 0, 0));
+        check(d < 0.8f, "the Overlook's east door leads on to the Whisper Garden", d);
+        d = sim.walkTo(roomCentre(7) + glm::vec3(5.0f, 0, 0));
+        check(sim.game.deep().isDone(6) && sim.game.deep().isDone(7), "the Hushling and the Thistle both greet you", d);
+        for (int i = 0; i < 72 * 3; ++i) sim.tick();
+        d = sim.walkTo(roomCentre(8) + glm::vec3(-3.0f, 0, 0));
+        check(d < 0.8f, "the garden gate opens once both gardeners are calm", d);
+        d = sim.walkTo(roomCentre(8) + glm::vec3(1.0f, 0, 0));
+        check(sim.game.deep().isDone(8), "the Echo King is faced");
+        for (int i = 0; i < 72 * 3; ++i) sim.tick();
+        sim.touch(sim.game.deep().starPos(3));
+        check(sim.game.deep().ending(), "the Throne's star ends the story");
+        check(sim.game.saveFile().slots[0].star == 3, "and saves");
+        std::vector<int> expectLog = {0, 1, 2, 3, 4, 5, 6, 7, 8};
+        check(sim.encounterLog == expectLog, "the nine encounters came in order", (double)sim.encounterLog.size());
         int spared = 0;
         for (BattleResult r : sim.results) spared += r == BR_WON_SPARE;
         check((size_t)spared == sim.results.size() - 0 && nres == 6, "every fight was won by mercy", (double)spared);
-        check(sim.game.saveFile().slots[0].spared >= 6 || sim.game.progress().spared >= 6, "the file counts the spared monsters", sim.game.progress().spared);
+        check(sim.game.saveFile().slots[0].spared >= 9 || sim.game.progress().spared >= 9, "the file counts the spared monsters", sim.game.progress().spared);
         // dynamic decor fits
         DecorMesh dyn;
         sim.game.buildDynamic(dyn, sim.head(), 1.0f);
