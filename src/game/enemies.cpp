@@ -146,6 +146,68 @@ std::vector<EnemyDef> buildDefs() {
         e.taunts = {"Stay. Stay in the light.", "Do you not like my lantern?", "I only wanted... company."};
         e.reward = 25;
     }
+    // ---- HUSHLING: a shy ghost in a bedsheet who never speaks above a whisper ---------------------------------------------
+    {
+        EnemyDef& e = d[EN_HUSHLING];
+        e.id = EN_HUSHLING; e.name = "HUSHLING"; e.look = LOOK_HUSHLING; e.maxHp = 26; e.atk = 6; e.def = 2; e.height = 1.7f; e.scale = 1.1f;
+        e.voiceSound = SND_BLIP3; e.voicePitch = 0.6f; e.music = MUS_BATTLE;
+        e.intro = "* A HUSHLING drifts out of the flowers, finger to where its lips would be.";
+        e.check = "* HUSHLING - ATK 6 DEF 2. Has not said a word in a hundred years. Is not sorry.";
+        e.flavor = {"* The HUSHLING says nothing. Loudly.", "* It is very quiet. You can hear your own ember.", "* The HUSHLING straightens its sheet.", "* ...", "* A single, polite cough. Not from the HUSHLING."};
+        e.acts = {{"WAVE", "* You wave. The HUSHLING slowly waves back.", "...", 50, true, false},
+                  {"WHISPER", "* You whisper hello. It nods, very slightly.", "...hi.", 50, true, false},
+                  {"BOO", "* You shout BOO. The HUSHLING shushes you. With force.", "SHHH!!", -30, false, true}};
+        e.attacks = {{6.0f, {E(Emitter::FAN, 1.2f, 2.1f, BK_ORB, DC_LAVENDER, 0.11f, 3, 7, 1.7f)}, ""},
+                     {6.5f, {E(Emitter::RING, 1.9f, 1.7f, BK_ORB, DC_WHITE, 0.1f, 3, 16, 1.1f), E(Emitter::AIMED, 1.4f, 2.6f, BK_ORB, DC_LAVENDER, 0.11f, 3, 1, 0, 0.7f)}, ""}};
+        e.spareLine = "* The HUSHLING gives you a tiny, silent bow and fades into the flowers.";
+        e.killLine = "* The HUSHLING falls quiet. Quieter than before.";
+        e.fleeLine = "* You tiptoe away. The HUSHLING approves.";
+        e.taunts = {"...", "..."};
+        e.reward = 4;
+    }
+    // ---- THISTLE: a prickly flower in a pot; all spikes, no malice ----------------------------------------------------------
+    {
+        EnemyDef& e = d[EN_THISTLE];
+        e.id = EN_THISTLE; e.name = "THISTLE"; e.look = LOOK_THISTLE; e.maxHp = 30; e.atk = 7; e.def = 3; e.height = 1.5f; e.scale = 1.15f;
+        e.voiceSound = SND_BLIP1; e.voicePitch = 1.1f; e.music = MUS_BATTLE;
+        e.intro = "* A THISTLE hops out of its pot and bristles at you.";
+        e.check = "* THISTLE - ATK 7 DEF 3. Prickly because nobody ever hugged it. Reasonable.";
+        e.flavor = {"* The THISTLE bristles.", "* A spike lands near your foot. An accident, probably.", "* The THISTLE sniffs. Pollen, mostly.", "* It looks like it wants a hug and a hundred miles of space."};
+        e.acts = {{"WATER", "* You sprinkle some water on its petals. Its spikes droop.", "...ah. Thank you.", 50, true, false},
+                  {"ADMIRE", "* You admire its petals. It blushes bright pink.", "I-I'm not THAT pretty!", 50, true, false},
+                  {"PLUCK", "* You pluck a petal. The THISTLE gasps in horror.", "HOW RUDE!", -30, false, true}};
+        e.attacks = {{6.5f, {E(Emitter::SPIRAL, 0.16f, 2.0f, BK_SPIKE, DC_PINK, 0.09f, 3, 1, 0.5f)}, ""},
+                     {7.0f, {E(Emitter::LANES, 1.7f, 2.0f, BK_SPIKE, DC_LAVENDER, 0.1f, 3, 5), E(Emitter::RAIN, 0.7f, 1.8f, BK_SPIKE, DC_PINK, 0.09f, 3)}, ""}};
+        e.spareLine = "* The THISTLE hops back into its pot, spikes soft as petals.";
+        e.killLine = "* The THISTLE wilts.";
+        e.fleeLine = "* You back away from the THISTLE's spikes.";
+        e.taunts = {"Don't touch!", "Stay back, I mean it!"};
+        e.reward = 5;
+    }
+    // ---- THE ECHO KING: a hollow ruler who only repeats what he hears -------------------------------------------------------
+    {
+        EnemyDef& e = d[EN_ECHOKING];
+        e.id = EN_ECHOKING; e.name = "THE ECHO KING"; e.look = LOOK_ECHOKING; e.maxHp = 140; e.atk = 9; e.def = 6; e.boss = true; e.height = 3.4f; e.scale = 1.0f;
+        e.voiceSound = SND_EVIL1; e.voicePitch = 0.7f; e.music = MUS_BOSS;
+        e.intro = "* THE ECHO KING rises from his throne. Every footstep rings twice.";
+        e.check = "* THE ECHO KING - ATK 9 DEF 6. Ruled a kingdom of silence. Now the silence repeats him.";
+        e.flavor = {"* Your breath echoes. Echoes. Echoes.", "* The crown hums a hollow note.", "* The throne room is very large. And very empty.", "* THE ECHO KING watches you. His eyes repeat."};
+        e.acts = {{"LISTEN", "* You listen to the echoes. They are all saying the same thing: hello?", "...hello? ...hello?", 25, true, false},
+                  {"ECHO BACK", "* You repeat his words back to him. He pauses. Nobody ever did that.", "...you... heard me?", 25, true, false},
+                  {"APPLAUD", "* You applaud. The throne room applauds back. Forever.", "...so many of me. So... loud.", 25, true, false},
+                  {"SIT BESIDE", "* You sit on the steps beside his throne. It is quieter there.", "...it is quieter. With two.", 25, true, false},
+                  {"LAUGH", "* You laugh at his crown. The laugh comes back at you. Ouch.", "HA. HA. HA. HA.", -30, false, true}};
+        e.attacks = {{7.0f, {E(Emitter::WALL, 3.6f, 1.6f, BK_NOTE, DC_GOLD, 0.15f, 4, 1, 1.7f), E(Emitter::WALL, 3.6f, 1.6f, BK_NOTE, DC_SKY, 0.15f, 4, 1, 1.7f, 1.8f)}, "I only repeat what I hear."},
+                     {7.0f, {E(Emitter::FAN, 1.6f, 2.1f, BK_NOTE, DC_GOLD, 0.11f, 3, 5, 1.0f), E(Emitter::FAN, 1.6f, 2.1f, BK_NOTE, DC_SKY, 0.11f, 3, 5, 1.0f, 0.8f)}, ""}};
+        e.attacks2 = {{7.5f, {E(Emitter::BAR, 3.2f, 1.4f, BK_STAR, DC_GOLD, 0.12f, 4, 1, 1.5f), E(Emitter::RING, 2.6f, 1.6f, BK_NOTE, DC_SKY, 0.11f, 3, 12, 1.0f)}, "Echo. Echo. Echo."},
+                      {7.5f, {E(Emitter::SEEK, 1.3f, 1.3f, BK_NOTE, DC_LAVENDER, 0.14f, 3), E(Emitter::RAIN, 0.6f, 1.8f, BK_NOTE, DC_GOLD, 0.1f, 3)}, ""}};
+        e.attacks3 = {{8.0f, {E(Emitter::WALL, 3.4f, 1.8f, BK_NOTE, DC_GOLD, 0.15f, 4, 1, 1.3f), E(Emitter::SPIRAL, 0.24f, 1.8f, BK_STAR, DC_WHITE, 0.09f, 2, 1, 0.5f)}, "Please... say something new."}};
+        e.spareLine = "* THE ECHO KING's voice stops echoing. For once, only one voice remains: his own.";
+        e.killLine = "* THE ECHO KING's crown rings once, falls, and finally goes quiet.";
+        e.fleeLine = "* The echoes block the door. There is no leaving.";
+        e.taunts = {"I only repeat what I hear.", "Echo. Echo. Echo.", "Please... say something new."};
+        e.reward = 30;
+    }
     return d;
 }
 }  // namespace

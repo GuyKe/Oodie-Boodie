@@ -207,6 +207,56 @@ void buildCreature(DecorBuilder& b, int look, const glm::vec3& pos, float yaw, c
         }
         break;
     }
+    case LOOK_HUSHLING: {
+        const float bob = 0.07f * wave(t, 1.6f), sway = 0.05f * wave(t, 1.1f);
+        for (int i = 0; i < 5; ++i) r.box({sway * i * 0.3f, 0.55f + 0.22f * i + bob, 0}, {0.3f - 0.02f * i, 0.13f, 0.26f - 0.015f * i}, i < 2 ? DC_CREAM : DC_WHITE);   // the sheet
+        for (int i = -2; i <= 2; ++i) r.box({i * 0.14f, 0.28f + bob + 0.05f * wave(t, 2.5f, i), 0}, {0.07f, 0.16f, 0.24f}, DC_WHITE);                                   // wavy hem
+        r.box({-0.36f, 0.85f + bob, 0.06f}, {0.07f, 0.12f, 0.07f}, DC_WHITE, false, 0.4f + 0.2f * windup);
+        r.box({0.36f, 0.85f + bob, 0.06f}, {0.07f, 0.12f, 0.07f}, DC_WHITE, false, -0.4f - 0.2f * windup);
+        for (int s = -1; s <= 1; s += 2) r.box({s * 0.12f, 1.28f + bob, 0.24f}, {0.045f, angry ? 0.04f : 0.07f, 0.02f}, DC_BLACK);
+        r.box({0, 1.1f + bob, 0.245f}, {happy ? 0.07f : 0.03f, 0.02f, 0.01f}, DC_BLACK);
+        if (happy) for (int s = -1; s <= 1; s += 2) r.box({s * 0.2f, 1.18f + bob, 0.245f}, {0.05f, 0.03f, 0.01f}, DC_PINK, true);
+        r.box({0.0f, 1.62f + bob, 0}, {0.03f + 0.02f * windup, 0.025f, 0.03f}, DC_LAVENDER, true);   // a little shh-spark
+        break;
+    }
+    case LOOK_THISTLE: {
+        const float bob = 0.03f * std::fabs(wave(t, 3.0f)), spike = 1.0f + 0.5f * windup;
+        r.cyl({0, 0.22f, 0}, 0.3f, 0.22f, DC_BROWN, 10);
+        r.cyl({0, 0.46f, 0}, 0.34f, 0.04f, DC_WOOD, 10);
+        r.box({0, 0.7f + bob, 0}, {0.04f, 0.25f, 0.04f}, DC_MOSS);
+        r.box({-0.18f, 0.6f + bob, 0}, {0.16f, 0.03f, 0.03f}, DC_GREEN, false, 0.5f);
+        r.box({0.18f, 0.68f + bob, 0}, {0.16f, 0.03f, 0.03f}, DC_GREEN, false, -0.5f);
+        r.gem({0, 1.15f + bob, 0}, {0.42f, 0.4f, 0.42f}, happy ? DC_PINK : DC_LAVENDER);
+        for (int i = 0; i < 12; ++i) {
+            const float a = i * 0.5236f;
+            r.pyr({0.4f * spike * std::cos(a) * 0.9f, 1.15f + bob + 0.3f * std::sin(a * 2.0f) * 0.3f, 0.4f * spike * std::sin(a) * 0.9f}, {0.05f, 0.05f}, 0.22f * spike, DC_PINK, false, -std::cos(a) * 1.4f, std::sin(a) * 1.4f);
+        }
+        r.eyes({0, 1.2f + bob, 0.4f}, 0.12f, 0.06f, 0.3f * wave(t, 0.8f), angry, happy);
+        r.box({0, 0.38f, 0.31f}, {happy ? 0.08f : 0.05f, 0.015f, 0.01f}, DC_BLACK);
+        break;
+    }
+    case LOOK_ECHOKING: {
+        const float bob = 0.1f * wave(t, 1.0f), breath = 0.03f * wave(t, 1.7f);
+        r.cyl({0, 0.9f + bob, 0}, 0.95f, 0.9f, DC_NAVY, 14);                                  // the cloak
+        r.cyl({0, 1.9f + bob + breath, 0}, 0.7f, 0.2f, DC_DEEP_PURPLE, 14);
+        r.cyl({0, 0.25f + bob, 0}, 1.1f, 0.12f, DC_DEEP_PURPLE, 14);
+        r.box({0, 2.35f + bob, 0.05f}, {0.42f, 0.42f, 0.38f}, DC_BLACK);                      // hollow face
+        r.eyes({0, 2.4f + bob, 0.43f}, 0.17f, 0.09f, 0.3f * wave(t, 0.6f), angry, happy);
+        for (int s = -1; s <= 1; s += 2) {                                                     // hands that drift and echo
+            const float h = 1.5f + bob + 0.15f * wave(t, 1.3f, s) + 0.4f * windup;
+            r.box({s * 1.15f, h, 0.45f}, {0.14f, 0.14f, 0.14f}, DC_BONE);
+            r.box({s * 1.15f, h, 0.45f}, {0.2f, 0.2f, 0.2f}, DC_SKY, true, 0, 0, t);
+        }
+        for (int i = 0; i < 5; ++i) {                                                          // a crown of orbiting shards, each with an echo
+            const float a = t * 0.9f + i * 1.2566f;
+            for (int k = 0; k < 2; ++k) {
+                const float aa = a - 0.35f * k;
+                r.pyr({0.6f * std::cos(aa), 3.0f + bob + 0.06f * wave(t, 2.0f, i), 0.6f * std::sin(aa)}, {0.07f, 0.07f}, 0.38f - 0.1f * k, k ? DC_SKY : DC_GOLD, true);
+            }
+        }
+        for (int i = 1; i <= 3; ++i) r.box({0, 2.35f + bob, 0.05f - 0.0f}, {0.42f + 0.18f * i + 0.1f * windup, 0.42f + 0.18f * i, 0.005f}, DC_SKY, true, 0, 0, 0);   // echo rings
+        break;
+    }
     }
     if (st.spared > 0.01f) {                                                                              // mercy: a rising sparkle of tiny stars
         for (int i = 0; i < 10; ++i) {

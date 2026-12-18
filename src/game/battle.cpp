@@ -378,6 +378,7 @@ void Battle::spawn(const Emitter& e, int index) {
     const glm::vec3 from = enemyPos_ + glm::vec3(-0.5f * scale, std::min(def_->height * scale * 0.55f, 1.6f), 0);
     const float floorY = arenaMin_.y, ceilY = arenaMax_.y;
     auto push = [&](glm::vec3 pos, glm::vec3 vel, float homing = 0, float life = 9.0f) {
+        if (bullets_.size() >= kMaxBullets) return;
         Bullet b;
         b.pos = pos;
         b.vel = vel;

@@ -7,7 +7,7 @@
 
 // The monsters of the Deep and how they fight. Data only (plus the code that draws them): the battle engine in battle.cpp runs
 // whatever is described here. All designs, names and lines are this game's own.
-enum EnemyId { EN_MOSSLING, EN_WICKLING, EN_MORTAR, EN_DRIP, EN_LUMOTH, EN_LANTERNMOTHER, EN_COUNT };
+enum EnemyId { EN_MOSSLING, EN_WICKLING, EN_MORTAR, EN_DRIP, EN_LUMOTH, EN_LANTERNMOTHER, EN_HUSHLING, EN_THISTLE, EN_ECHOKING, EN_COUNT };
 
 enum BulletKind { BK_ORB, BK_SPIKE, BK_SPORE, BK_FLAME, BK_DROP, BK_BRICK, BK_NOTE, BK_STAR };
 
@@ -45,7 +45,7 @@ struct ActDef {
     bool angers = false;    // the monster's next attack is harsher
 };
 
-enum Look { LOOK_MOSSLING, LOOK_WICKLING, LOOK_MORTAR, LOOK_DRIP, LOOK_LUMOTH, LOOK_LANTERNMOTHER };
+enum Look { LOOK_MOSSLING, LOOK_WICKLING, LOOK_MORTAR, LOOK_DRIP, LOOK_LUMOTH, LOOK_LANTERNMOTHER, LOOK_HUSHLING, LOOK_THISTLE, LOOK_ECHOKING };
 
 struct EnemyDef {
     int id = 0;
