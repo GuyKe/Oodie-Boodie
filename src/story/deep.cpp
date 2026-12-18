@@ -521,8 +521,8 @@ void Deep::buildStatic(DecorMesh& out) {
     }
 
     // ---------- the stone arena, where every fight happens ----------
-    {
-        const glm::vec3 c = L_.arenaCenter, h = L_.arenaHalf;
+    for (int arena = 0; arena < 2; ++arena) {
+        const glm::vec3 c = arena ? L_.bossCenter : L_.arenaCenter, h = arena ? L_.bossHalf : L_.arenaHalf;
         const float y = c.y;
         // a rune circle on the floor
         for (int r = 0; r < 3; ++r) b.cylinder(glm::translate(glm::mat4(1.0f), {c.x, y + 0.004f + 0.002f * r, c.z}), 3.2f - 0.55f * r, 0.002f, 40, r == 1 ? DC_LAVENDER : DC_DEEP_PURPLE, r == 1);

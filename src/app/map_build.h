@@ -31,6 +31,8 @@ struct MapLayout {
     float doorHalfW = 2.5f, doorH = 4.4f;        // the square doorways between the rooms
     glm::vec3 arenaCenter{0};      // centre of the stone training room's floor
     glm::vec3 arenaHalf{0};        // half extents of its inside (x, height, z)
+    glm::vec3 bossCenter{0};       // the bigger stone arena the boss fights happen in
+    glm::vec3 bossHalf{0};
 };
 
 // World-space layout (already scaled). authoringLayout() is the same in the map file's own units.

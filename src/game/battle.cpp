@@ -37,7 +37,7 @@ void Battle::start(const EnemyDef* def, const MapLayout& layout, const BattleOpt
     L_ = layout;
     opt_ = opt;
     rng_ = opt.seed * 2654435761u + 12345u;
-    const glm::vec3 c = L_.arenaCenter, h = L_.arenaHalf;
+    const glm::vec3 c = def->boss ? L_.bossCenter : L_.arenaCenter, h = def->boss ? L_.bossHalf : L_.arenaHalf;
     arenaMin_ = {c.x - h.x, c.y, c.z - h.z};
     arenaMax_ = {c.x + h.x, c.y + 2 * h.y, c.z + h.z};
     arenaStart_ = c + glm::vec3(-0.72f * h.x, 0, 0);
@@ -242,10 +242,11 @@ void Battle::updatePointers() {
 }
 
 const std::vector<AttackDef>& Battle::currentAttacks() const {
-    float progress = std::max(1.0f - (float)hp_ / (float)def_->maxHp, (float)mercy_ / 100.0f);
+    // bosses change their attacks by health alone: phase 2 at half, phase 3 at a quarter
+    const float frac = (float)hp_ / (float)def_->maxHp;
     if (def_->boss) {
-        if (progress >= 0.7f && !def_->attacks3.empty()) return def_->attacks3;
-        if (progress >= 0.35f && !def_->attacks2.empty()) return def_->attacks2;
+        if (frac <= 0.25f && !def_->attacks3.empty()) return def_->attacks3;
+        if (frac <= 0.5f && !def_->attacks2.empty()) return def_->attacks2;
     }
     return def_->attacks;
 }
@@ -677,7 +678,7 @@ void buildBattleDecor(const Battle& s, const glm::vec3& eye, float time, DecorMe
             b.boxM(basis(c + n * 0.006f, right, up), {w, 0.04f, 0.006f}, DC_RUBY, true);
             if (frac > 0) b.boxM(basis(c + n * 0.012f - right * (w * (1.0f - frac)), right, up), {w * frac, 0.04f, 0.006f}, DC_YELLOW, true);
             if (def.boss)   // the phase marks, and a crown over the name
-                for (float m : {0.66f, 0.33f}) b.boxM(basis(c + n * 0.016f + right * (w * (2.0f * m - 1.0f)), right, up), {0.006f, 0.05f, 0.004f}, DC_WHITE, true);
+                for (float m : {0.5f, 0.25f}) b.boxM(basis(c + n * 0.016f + right * (w * (2.0f * m - 1.0f)), right, up), {0.006f, 0.05f, 0.004f}, DC_WHITE, true);
             b.textCentered(def.name, c + up * 0.11f + n * 0.01f, right, up, def.boss ? 0.0075f : 0.0055f, def.boss ? DC_GOLD : DC_WHITE, true);
         }
     }

@@ -48,6 +48,8 @@ MapLayout makeLayout() {
     }
     l.arenaCenter = {200.0f, 0.0f, 60.0f};  // far from the ruins
     l.arenaHalf = {12.0f, 4.5f, 9.0f};
+    l.bossCenter = {200.0f, 0.0f, 140.0f};
+    l.bossHalf = {22.0f, 7.5f, 16.0f};
     return l;
 }
 
@@ -507,6 +509,8 @@ const MapLayout& mapLayout() {
         a.doorHalfW *= k;
         a.doorH *= k;
         a.arenaHalf *= k;
+        a.bossCenter *= k;
+        a.bossHalf *= k;
         return a;
     }();
     return l;
@@ -738,10 +742,10 @@ void finishMap(GltfStaticModel& model) {
         }
     }
 
-    // --- the training room: a closed stone box far away from the cave
-    {
+    // --- the training room and the boss arena: closed stone boxes far away from the cave
+    for (int arena = 0; arena < 2; ++arena) {
         MeshOut mo;
-        const glm::vec3 c = L.arenaCenter, h = L.arenaHalf;
+        const glm::vec3 c = arena ? L.bossCenter : L.arenaCenter, h = arena ? L.bossHalf : L.arenaHalf;
         auto face = [&](glm::vec3 o, glm::vec3 du, glm::vec3 dv, glm::vec3 n) {  // quad o + du*[0,1] + dv*[0,1], UVs in 4-unit tiles
             uint32_t b = (uint32_t)mo.v.size();
             float lu = glm::length(du) / 4.0f, lv = glm::length(dv) / 4.0f;

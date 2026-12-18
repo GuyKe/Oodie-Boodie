@@ -286,7 +286,7 @@ void buildCreature(DecorBuilder& b, int look, const glm::vec3& pos, float yaw, c
     }
     // ---------- the three bosses get an aura that grows with each phase ----------
     if (look == LOOK_MORTAR || look == LOOK_LANTERNMOTHER || look == LOOK_ECHOKING) {
-        const int phase = st.hpFrac < 0.33f ? 3 : st.hpFrac < 0.66f ? 2 : 1;
+        const int phase = st.hpFrac <= 0.25f ? 3 : st.hpFrac <= 0.5f ? 2 : 1;
         const int col = look == LOOK_MORTAR ? DC_ORANGE : look == LOOK_LANTERNMOTHER ? DC_AMBER : DC_SKY;
         const int col2 = look == LOOK_MORTAR ? DC_RUBY : look == LOOK_LANTERNMOTHER ? DC_YELLOW : DC_LAVENDER;
         const float spin = t * (0.5f + 0.35f * phase);
