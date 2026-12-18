@@ -21,6 +21,7 @@ struct Outcome {
     int hits = 0, hpLeft = 0, turns = 0, bullets = 0, maxBullets = 0;
     float time = 0;
     size_t maxVerts = 0;
+    int turnViolations = 0, enemyTurns = 0;   // bullets while it is your turn, or a usable button while it is not
 };
 
 Outcome fight(int enemy, BattleBot::Strategy strat, bool dodge, uint32_t seed) {
@@ -33,11 +34,17 @@ Outcome fight(int enemy, BattleBot::Strategy strat, bool dodge, uint32_t seed) {
     bot.strategy = strat;
     bot.dodge = dodge;
     Outcome o;
+    bool wasEnemy = false;
     const float dt = 1.0f / 72.0f;
     for (int f = 0; f < 72 * 600 && !b.finished(); ++f) {
         const bool skip = bot.step(b, head, dt);
         b.update(dt, head, glm::vec3(1, 0, 0), skip);
         o.maxBullets = std::max(o.maxBullets, (int)b.bullets().size());
+        if (b.playerTurn() && !b.bullets().empty()) ++o.turnViolations;
+        if (!b.playerTurn() && b.laserOn(0)) ++o.turnViolations;
+        if (b.enemyTurn()) for (const StoryButton& bt : b.buttons()) if (bt.enabled) ++o.turnViolations;
+        if (b.enemyTurn() && !wasEnemy) ++o.enemyTurns;
+        wasEnemy = b.enemyTurn();
         o.time += dt;
         b.takeEvents();
         if (f % 6 == 0) {
@@ -68,6 +75,8 @@ int runBattleTest() {
         std::printf("     spare run: result=%d turns=%d hits=%d hp=%d bullets=%d peak=%d time=%.0fs\n", sp.result, sp.turns, sp.hits, sp.hpLeft, sp.bullets, sp.maxBullets, sp.time);
         check(sp.result == BR_WON_SPARE, "sparing wins", sp.result);
         check(sp.bullets > 0, "enemy actually attacks", sp.bullets);
+        check(sp.turnViolations == 0, "turns never overlap: no bullets on your turn, no actions on theirs", sp.turnViolations);
+        check(sp.enemyTurns >= 2, "the monster takes turns", sp.enemyTurns);
         check(sp.maxBullets <= 260, "bullet cap", sp.maxBullets);
         check(sp.maxVerts < 60000, "battle decor fits the dynamic mesh", (double)sp.maxVerts);
         std::printf("     decor peak: %zu vertices\n", sp.maxVerts);

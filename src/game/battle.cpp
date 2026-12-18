@@ -138,7 +138,8 @@ void Battle::placeBoard() {
 void Battle::layoutButtons() {
     buttons_.clear();
     const bool menu = phase_ == P_MENU, act = phase_ == P_ACT_MENU, mercy = phase_ == P_MERCY_MENU, skill = phase_ == P_SKILL;
-    if (!(menu || act || mercy || skill)) return;
+    const bool locked = phase_ == P_ENEMY || phase_ == P_TALK;   // during the monster's turn the buttons stay on your wrists, greyed out
+    if (!(menu || act || mercy || skill || locked)) return;
     for (int h = 0; h < 2; ++h) {  // ACT on the left wrist, FIGHT on the right
         if (!hands_[h].active) continue;
         const glm::vec3 p = hands_[h].pos + hands_[h].rot * glm::vec3(0.0f, 0.08f, 0.11f);
@@ -147,7 +148,7 @@ void Battle::layoutButtons() {
         right = safeDir(right, glm::vec3(1, 0, 0));
         StoryButton b;
         b.id = h == 0 ? BTN_ACT : BTN_FIGHT;
-        b.label = h == 0 ? "ACT" : "FIGHT";
+        b.label = locked ? "LOCKED" : h == 0 ? "ACT" : "FIGHT";
         b.center = p;
         b.right = right;
         b.up = glm::cross(n, right);
@@ -485,6 +486,7 @@ void Battle::startEnemyTurn() {
     t_ = 0;
     cs_.attack = 0;
     emit(StoryEvent::Haptic, -1, glm::vec3(0), 0.2f);
+    emit(StoryEvent::Sfx, SND_ENCOUNTER, glm::vec3(0.5f, 0, 0), 1.4f);   // your turn is over: dodge!
 }
 
 void Battle::nextTurnOrMenu() {
@@ -505,6 +507,7 @@ void Battle::nextTurnOrMenu() {
     } else {
         phase_ = P_MENU;
         t_ = 0;
+        if (turn_ > 0) emit(StoryEvent::Sfx, SND_CONFIRM, glm::vec3(0.5f, 0, 0), 1.3f);   // your turn again
     }
 }
 
@@ -537,6 +540,13 @@ void Battle::updateBullets(float dt) {
         if (gone) bullets_.erase(bullets_.begin() + i);
         else ++i;
     }
+}
+
+float Battle::enemyTurnLeft() const {
+    if (phase_ != P_ENEMY || !def_) return 0.0f;
+    const std::vector<AttackDef>& list = currentAttacks();
+    const AttackDef& a = list[(size_t)(attackIndex_ - 1) % list.size()];
+    return std::clamp(1.0f - turnT_ / (a.duration + 1.2f), 0.0f, 1.0f);
 }
 
 void Battle::updateEnemyTurn(float dt) {
@@ -750,6 +760,19 @@ void buildBattleDecor(const Battle& s, const glm::vec3& eye, float time, DecorMe
         b.boxM(basis(c + n * 0.003f, right, up), {0.095f, 0.021f, 0.003f}, DC_BLACK, false);
         if (frac > 0) b.boxM(basis(c + n * 0.006f - right * (0.095f * (1.0f - frac)), right, up), {0.095f * frac, 0.021f, 0.003f}, flash ? DC_RED : DC_EMBER, true);
         b.textCentered("HP " + std::to_string(s.playerHp()) + "/" + std::to_string(s.playerMaxHp()), c + up * 0.05f + n * 0.01f, right, up, 0.005f, DC_WHITE, true);
+    }
+    // ---- whose turn is it? a banner by your wrist: green YOUR TURN, or a red bar draining as the attack runs out ----
+    if (s.playerTurn() || s.enemyTurn()) {
+        glm::vec3 c = s.hand(0).active ? s.hand(0).pos + s.hand(0).rot * glm::vec3(0.0f, 0.27f, 0.06f) : s.head() + flat(s.headFwd()) * 0.6f + glm::vec3(-0.3f, -0.3f, 0);
+        const glm::vec3 n = safeDir(s.head() - c, glm::vec3(0, 0, 1));
+        glm::vec3 right = safeDir(glm::cross(glm::vec3(0, 1, 0), n), glm::vec3(1, 0, 0));
+        const glm::vec3 up = glm::cross(n, right);
+        const bool mine = s.playerTurn();
+        b.boxM(basis(c, right, up), {0.1f, 0.03f, 0.003f}, mine ? DC_GREEN : DC_RED, true);
+        b.boxM(basis(c + n * 0.003f, right, up), {0.095f, 0.025f, 0.003f}, DC_BLACK, false);
+        if (!mine) b.boxM(basis(c + n * 0.006f - right * (0.09f * (1.0f - s.enemyTurnLeft())), right, up), {0.09f * s.enemyTurnLeft(), 0.008f, 0.003f}, DC_RUBY, true);
+        b.textCentered(mine ? "YOUR TURN" : "DODGE!", c + up * (mine ? 0.0f : 0.012f) + n * 0.01f, right, up, 0.0045f, mine ? DC_GREEN : DC_RED, true);
+        b.textCentered("TURN " + std::to_string(std::max(1, s.turn() + (mine ? 1 : 0))), c + up * 0.045f + n * 0.01f, right, up, 0.0035f, DC_WHITE, true);
     }
     // ---- your soul shattering ----
     if (s.phase() == Battle::P_DYING) {

@@ -60,6 +60,9 @@ public:
     float invulnerable() const { return invuln_; }
     const std::vector<Bullet>& bullets() const { return bullets_; }
     int turn() const { return turn_; }
+    bool playerTurn() const { return phase_ == P_MENU || phase_ == P_SKILL || phase_ == P_ACT_MENU || phase_ == P_MERCY_MENU; }
+    bool enemyTurn() const { return phase_ == P_ENEMY; }
+    float enemyTurnLeft() const;  // 1 at the start of an attack, 0 when it is over
     int hitsTaken() const { return hitsTaken_; }
     int bulletsSpawned() const { return spawned_; }
     // text box
