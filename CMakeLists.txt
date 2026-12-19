@@ -105,6 +105,7 @@ add_library(oodie_core STATIC
   src/app/story_test.cpp
   src/app/battle_test.cpp
   src/app/game_test.cpp
+  src/app/horror_test.cpp
   src/platform/xr_runtime.cpp
   src/app/app.cpp
   src/app/scene.cpp
@@ -117,6 +118,8 @@ add_library(oodie_core STATIC
   src/story/story.cpp
   src/story/ruins.cpp
   src/story/deep.cpp
+  src/story/horror.cpp
+  src/story/horror_build.cpp
   src/story/lobby.cpp
   src/game/enemies.cpp
   src/game/creatures.cpp

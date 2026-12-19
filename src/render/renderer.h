@@ -34,6 +34,7 @@ struct SceneFrame {
     glm::mat4 viewProj[2];
     glm::vec4 clear{0.05f, 0.1f, 0.2f, 1.0f};
     glm::vec3 lightDir{0.4f, 1.0f, 0.3f};
+    float dark = 0.0f;       // 0 normal .. ~0.9 horror: ambient light fades out and fog closes in
     std::vector<DrawItem> draws;
     bool drawLevel = false;  // draw the map uploaded with Renderer::initLevel (replaces the gray-box floor/boxes)
     AvatarDraw avatar;       // skinned character, drawn after the static geometry when visible

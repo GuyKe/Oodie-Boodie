@@ -124,7 +124,6 @@ void App::tick() {
         // pointers and the dodging impossible. Everywhere else the arm locomotion is untouched.
         const bool freeMode = mapOn_ && game_.freeMode();
         loco_.setFreeHands(freeMode);
-        loco_.setHover(mapOn_ ? game_.hoverHeight() : 0.0f);
         loco_.update(dt, frame.head, handLocal);
         if (freeMode) {
             glm::vec2 st(0.0f);
@@ -244,6 +243,7 @@ void App::tick() {
         if (xr_.acquireImage(idx)) {
             SceneFrame scene;
             buildScene(scene, frame, !avatarOn_, mapOn_);
+            if (mapOn_) game_.applyLighting(scene.eyePos[0], (float)lastFrameTime_.time_since_epoch().count() * 1e-9f, scene);
             scene.avatar = avatarDraw;
             scene.objectVisible = mapOn_ && game_.story().snappyVisible();
             if (scene.objectVisible) scene.objectModel = game_.story().snappyMatrix();

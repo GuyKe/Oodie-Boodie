@@ -46,5 +46,8 @@ void main() {
     vec3 n = normalize(vNormal);
     float ndl = max(dot(n, normalize(frame.lightDir.xyz)), 0.0);
     vec3 base = texture(baseColor, vUV).rgb * pc.color.rgb;
-    outColor = vec4(base * (0.4 + 0.6 * ndl) + extraLight(vWorld) * (0.1 + base), 1.0);
+    float amb = 1.0 - frame.lightDir.w;
+    vec3 col = base * (0.4 + 0.6 * ndl) * amb + extraLight(vWorld) * (0.1 + base);
+    col *= exp(-frame.lightDir.w * length(vWorld - frame.eyePos[0].xyz) * 0.16);
+    outColor = vec4(col, 1.0);
 }

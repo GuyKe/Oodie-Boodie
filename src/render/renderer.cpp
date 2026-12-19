@@ -354,7 +354,7 @@ void Renderer::render(uint32_t imageIndex, const SceneFrame& scene) {
     FrameUbo ubo{};
     ubo.viewProj[0] = scene.viewProj[0];
     ubo.viewProj[1] = scene.viewProj[1];
-    ubo.lightDir = glm::vec4(scene.lightDir, 0.0f);
+    ubo.lightDir = glm::vec4(scene.lightDir, scene.dark);
     ubo.eyePos[0] = glm::vec4(scene.eyePos[0], 1.0f);
     ubo.eyePos[1] = glm::vec4(scene.eyePos[1], 1.0f);
     ubo.mirrorCenter = glm::vec4(scene.mirror.center, 1.0f);

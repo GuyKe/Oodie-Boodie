@@ -56,5 +56,9 @@ void main() {
         base = texture(baseColor, vUV).rgb * pc.color.rgb;
     }
     vec3 fill = vec3(0.075, 0.08, 0.10) * (0.6 + 0.4 * n.y);  // the baked cave texture is almost black: a little fill so the floor reads
-    outColor = vec4(fill + base * (0.45 + 0.55 * ndl) + pc.params.xyz + base * pc.params.w + extraLight(vWorld) * (0.1 + base), 1.0);
+    // lightDir.w = darkness (horror rooms): the ambient light fades out, only lamps and glowing things show, and fog closes in
+    float amb = 1.0 - frame.lightDir.w;
+    vec3 col = (fill + base * (0.45 + 0.55 * ndl)) * amb + pc.params.xyz + base * pc.params.w + extraLight(vWorld) * (0.1 + base);
+    col *= exp(-frame.lightDir.w * length(vWorld - frame.eyePos[0].xyz) * 0.16);
+    outColor = vec4(col, 1.0);
 }

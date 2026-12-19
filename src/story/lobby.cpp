@@ -6,57 +6,41 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include "audio/audio.h"
-#include "game/enemies.h"
+#include "story/horror.h"
+#include "story/horror_internal.h"
 #include "world/hub.h"
 #include "world/profile.h"
 
 namespace {
-constexpr float kPadR = 0.95f;
+using glm::vec3;
 constexpr float kPi = 3.14159265f;
-const char* const kTrackNames[Lobby::kTracks] = {"OPENING", "FRIENDLY", "MENU", "RUINS", "BATTLE", "BOSS", "GLOWMERE", "FINALE"};
-const char* const kCosLabels[COS_COUNT] = {"NOTHING", "HELMET", "TOP HAT", "CROWN", "EARS"};
-const int kPadColors[Lobby::PAD_COUNT] = {DC_GOLD, DC_GREEN, DC_RED, DC_VIOLET};
-const char* const kPadNames[Lobby::PAD_COUNT] = {"PRIMAL SOUL", "SNAPPY'S CLASS", "BOSS RUSH", "REMATCH HALL"};
+constexpr float X0 = 282.0f, X1 = 318.0f, Z0 = -14.0f, Z1 = 14.0f, H = 6.0f;
+// what a hurried developer would paint each door
+const int kDoorColors[Lobby::D_COUNT] = {DC_YELLOW, DC_MOSS, DC_NAVY, DC_BROWN, DC_RED, DC_VIOLET};
+const float kPlinthZ[COS_COUNT] = {-7.4f, -5.0f, -2.7f, 2.7f, 5.0f};
+const char* const kNpcLines[] = {"HI. I AM AN NPC.", "THE DOORS ARE THE GAMES.", "DONT FALL IN THE HOLE.", "PLS REPORT BUGS.", "THERE ARE NO BUGS.", "DONT PRESS THE BUTTON.", "I CANT MOVE MY ARMS."};
+constexpr int kNpcLineCount = sizeof(kNpcLines) / sizeof(kNpcLines[0]);
 
-glm::mat4 basis(const glm::vec3& c, const glm::vec3& right, const glm::vec3& up) {
-    const glm::vec3 n = glm::cross(right, up);
-    return glm::mat4(glm::vec4(right, 0), glm::vec4(up, 0), glm::vec4(n, 0), glm::vec4(c, 1));
+glm::mat4 at(vec3 p) { return glm::translate(glm::mat4(1.0f), p); }
+void wtext(DecorBuilder& b, const std::string& s, vec3 c, vec3 normal, float px, int color) {
+    b.textCentered(s, c, glm::cross(vec3(0, 1, 0), normal), vec3(0, 1, 0), px, color, true);
 }
-// text on a wall: `normal` points toward the reader
-void wtext(DecorBuilder& b, const std::string& s, glm::vec3 c, glm::vec3 normal, float px, int color) {
-    b.textCentered(s, c, glm::cross(glm::vec3(0, 1, 0), normal), glm::vec3(0, 1, 0), px, color, true);
-}
-// a black screen with a glowing border on a wall
-void screen(DecorBuilder& b, glm::vec3 c, glm::vec3 normal, float w, float h, int border) {
-    const glm::vec3 right = glm::cross(glm::vec3(0, 1, 0), normal), up(0, 1, 0);
-    b.boxM(basis(c, right, up), {w * 0.5f + 0.06f, h * 0.5f + 0.06f, 0.012f}, border, true);
-    b.boxM(basis(c + normal * 0.013f, right, up), {w * 0.5f, h * 0.5f, 0.012f}, DC_BLACK, false);
-}
-glm::mat4 at(glm::vec3 p) { return glm::translate(glm::mat4(1.0f), p); }
-// a pipe along x or z
-void pipe(DecorBuilder& b, glm::vec3 c, float halfLen, bool alongX, float r, int color) {
-    const glm::mat4 m = at(c) * (alongX ? glm::rotate(glm::mat4(1.0f), kPi * 0.5f, glm::vec3(0, 0, 1)) : glm::rotate(glm::mat4(1.0f), kPi * 0.5f, glm::vec3(1, 0, 0)));
-    b.cylinder(m, r, halfLen, 8, color);
-}
-struct Rng {
-    uint32_t s;
-    float next() { s = s * 1664525u + 1013904223u; return (float)(s >> 8) / 16777216.0f; }
-    float range(float a, float b) { return a + (b - a) * next(); }
-};
+void slab(DecorBuilder& b, vec3 lo, vec3 hi, int color, bool collide = true, bool glow = false) { b.box(0.5f * (lo + hi), 0.5f * (hi - lo), 0.0f, color, glow, collide); }
+float hash(int n) { uint32_t x = (uint32_t)n * 2654435761u; x ^= x >> 15; x *= 2246822519u; x ^= x >> 13; return (float)(x & 0xffff) / 65535.0f; }
 }  // namespace
 
-const char* Lobby::trackName(int i) { return kTrackNames[std::clamp(i, 0, kTracks - 1)]; }
+const char* Lobby::doorLabel(int d) {
+    static const char* n[D_COUNT] = {"THE BAKCROOMS", "THE WOODS", "NIGHT SHIFT", "THE BASMENT", "DONT LOOK BAK", "OLD GAME (BROKEN)"};
+    return n[std::clamp(d, 0, (int)D_COUNT - 1)];
+}
 
-void Lobby::init(const LobbyLayout& layout) {
-    L_ = layout;
+void Lobby::init() {
     events_.clear();
-    clock_ = cooldown_ = bannerClock_ = 0;
-    lock_ = 0;
+    clock_ = lock_ = bannerClock_ = glitch_ = buttonCool_ = 0;
     for (float& c : charge_) c = 0;
-    pad_ = cosmeticPicked_ = -1;
-    track_ = -1;
-    for (auto& r : near_)
-        for (bool& n : r) n = false;
+    door_ = cosmeticPicked_ = -1;
+    for (auto& r : near_) for (bool& n : r) n = false;
+    nearButton_[0] = nearButton_[1] = false;
     banner_.clear();
     collisionDirty_ = true;
 }
@@ -70,21 +54,14 @@ void Lobby::emit(StoryEvent::Type t, int id, float amount, float gain) {
     events_.push_back(e);
 }
 
-int Lobby::roomOf(const glm::vec3& p) const {
-    for (int i = 0; i < LobbyLayout::kRooms; ++i)
-        if (p.x > L_.min[i].x && p.x < L_.max[i].x && p.z > L_.min[i].z && p.z < L_.max[i].z) return i;
-    if (p.x > 255.0f) return 0;
-    return -1;
-}
-
-glm::vec3 Lobby::padPos(int pad) const { return {L_.max[2].x - 5.0f, 0.0f, -6.3f + 4.2f * pad}; }
-glm::vec3 Lobby::pedestalPos(int c) const { return {L_.min[1].x + 3.0f + 2.3f * c, 1.3f, L_.min[1].z + 1.1f}; }
-glm::vec3 Lobby::discPos(int t) const { return {L_.min[3].x + 2.5f + 1.9f * t, 2.2f, L_.min[3].z + 0.95f}; }
+vec3 Lobby::doorPos(int d) const { return d == D_OLD ? vec3(X1 - 1.0f, 0, 0) : vec3(288.0f + 6.0f * d, 0, Z0 + 1.0f); }
+vec3 Lobby::returnPoint(int d) const { return d == D_OLD ? vec3(X1 - 3.5f, 0, 0) : vec3(288.0f + 6.0f * d, 0, Z0 + 3.2f); }
+vec3 Lobby::pedestalPos(int c) const { return {X0 + 3.4f, 1.3f, kPlinthZ[std::clamp(c, 0, (int)COS_COUNT - 1)]}; }
 
 MirrorSetup Lobby::mirror() const {
     MirrorSetup m;
     m.enabled = true;
-    m.center = {L_.min[1].x + 0.03f, 1.9f, 0.0f};
+    m.center = {X0 + 0.03f, 1.9f, 0.0f};
     m.right = {0, 0, 1};
     m.up = {0, 1, 0};
     m.normal = {1, 0, 0};
@@ -93,492 +70,237 @@ MirrorSetup Lobby::mirror() const {
     return m;
 }
 
-void Lobby::update(float dt, const HandIn hands[2], const glm::vec3& head) {
+void Lobby::update(float dt, const HandIn hands[2], const vec3& head) {
     clock_ += dt;
-    cooldown_ = std::max(0.0f, cooldown_ - dt);
     lock_ = std::max(0.0f, lock_ - dt);
     bannerClock_ = std::max(0.0f, bannerClock_ - dt);
-    // the pads: stand on one and it charges
-    for (int p = 0; p < PAD_COUNT; ++p) {
-        const glm::vec3 c = padPos(p);
-        const bool on = lock_ <= 0 && cooldown_ <= 0 && glm::length(glm::vec2(head.x - c.x, head.z - c.z)) < kPadR && head.y < 2.6f && head.y > -0.5f;
-        const float before = charge_[p];
-        charge_[p] = on ? std::min(1.0f, charge_[p] + dt / 1.1f) : std::max(0.0f, charge_[p] - dt * 1.5f);
-        if (on && before <= 0.0f && charge_[p] > 0.0f) emit(StoryEvent::Sfx, SND_SELECT, 1.2f, 0.6f);
-        if (on && before < 0.5f && charge_[p] >= 0.5f) emit(StoryEvent::Sfx, SND_SELECT, 1.6f, 0.6f);
-        if (charge_[p] >= 1.0f) {
-            pad_ = p;
-            charge_[p] = 0;
-            cooldown_ = 3.0f;
-            emit(StoryEvent::Sfx, SND_CONFIRM, 1.0f);
-            emit(StoryEvent::Haptic, -1, 0.6f);
+    glitch_ = std::max(0.0f, glitch_ - dt);
+    buttonCool_ = std::max(0.0f, buttonCool_ - dt);
+    // the doors: walk up to one and it opens after a moment
+    for (int d = 0; d < D_COUNT; ++d) {
+        const vec3 p = doorPos(d);
+        const bool zone = d == D_OLD ? (std::fabs(head.z - p.z) < 0.9f && head.x > X1 - 1.15f && head.x < X1 + 0.5f)
+                                     : (std::fabs(head.x - p.x) < 0.9f && head.z < Z0 + 1.15f && head.z > Z0 - 0.5f);
+        const bool on = lock_ <= 0 && zone && head.y < 2.8f && head.y > -0.5f;
+        const float before = charge_[d];
+        charge_[d] = on ? std::min(1.0f, charge_[d] + dt / 0.7f) : std::max(0.0f, charge_[d] - dt * 2.0f);
+        if (on && before <= 0.0f && charge_[d] > 0.0f) emit(StoryEvent::Sfx, SND_STONE, 0.6f, 0.7f);
+        if (charge_[d] >= 1.0f) {
+            door_ = d;
+            charge_[d] = 0;
+            emit(StoryEvent::Sfx, SND_OPEN, 0.8f, 1.0f);
         }
     }
-    // things you touch with a hand: cosmetic pedestals (slots 0..4) and jukebox discs (slots 5..12)
+    // things you touch: the hats, and the button
     for (int h = 0; h < 2; ++h) {
-        if (!hands[h].active) continue;
-        for (int slot = 0; slot < COS_COUNT + kTracks; ++slot) {
-            const glm::vec3 p = slot < COS_COUNT ? pedestalPos(slot) : discPos(slot - COS_COUNT);
-            const bool in = glm::distance(hands[h].pos, p) < (slot < COS_COUNT ? 0.38f : 0.34f);
+        if (!hands[h].active) { nearButton_[h] = false; continue; }
+        for (int slot = 0; slot < COS_COUNT; ++slot) {
+            const bool in = glm::distance(hands[h].pos, pedestalPos(slot)) < 0.38f;
             const bool fresh = in && !near_[h][slot];
             near_[h][slot] = in;
             if (!fresh) continue;
-            if (slot < COS_COUNT) {
-                cosmeticPicked_ = slot;
-                cosmetic_ = slot;
-                emit(StoryEvent::Sfx, slot == 0 ? SND_BACK : SND_CONFIRM, 1.0f);
-            } else {
-                track_ = slot - COS_COUNT;
-                emit(StoryEvent::Music, track_);
-                emit(StoryEvent::Sfx, SND_SELECT, 1.3f);
-            }
+            cosmeticPicked_ = slot;
+            cosmetic_ = slot;
+            emit(StoryEvent::Sfx, slot == 0 ? SND_BACK : SND_CONFIRM, 1.0f);
             emit(StoryEvent::Haptic, h, 0.5f);
         }
+        const bool inB = glm::distance(hands[h].pos, buttonPos()) < 0.24f;
+        if (inB && !nearButton_[h] && buttonCool_ <= 0) {
+            buttonCool_ = 4.0f;
+            glitch_ = 3.5f;
+            banner_ = {"ERROR 0X000000", "FEATURE NOT IMPLEMENTED"};
+            bannerClock_ = 6.0f;
+            emit(StoryEvent::Sfx, SND_BUZZ, 0.5f, 1.0f);
+            emit(StoryEvent::Sfx, SND_EVIL2, 0.8f, 0.6f);
+            emit(StoryEvent::Haptic, h, 1.0f);
+        }
+        nearButton_[h] = inB;
     }
 }
 
-bool Lobby::takeCollision(std::vector<glm::vec3>& p, std::vector<uint32_t>& idx) {
-    if (!collisionDirty_) return false;
+bool Lobby::takeCollision(std::vector<vec3>& p, std::vector<uint32_t>& idx) {
+    if (!collisionDirty_ || solidPos_.empty()) return false;
     collisionDirty_ = false;
     p = solidPos_;
     idx = solidIdx_;
     return true;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
-// Static scenery
-// ---------------------------------------------------------------------------------------------------------------------
 void Lobby::buildStatic(DecorMesh& out) {
     DecorBuilder b(&out);
-    DecorMesh colScratch;
-    DecorBuilder cb(&colScratch);
-    Rng rng{777u};
-    const glm::vec3 C = L_.spawn;
-    const float dw = L_.doorHalfW, dh = L_.doorH;
-
-    // ============================ THE CORE (hub) ============================
-    {
-        const glm::vec3 lo = L_.min[0], hi = L_.max[0];
-        const float H = hi.y - lo.y;
-        // floor: concentric plates with glowing seams, like the inside of a machine
-        const float radii[7] = {9.1f, 8.8f, 6.5f, 6.25f, 3.5f, 3.25f, 1.7f};
-        const int cols[7] = {DC_CYAN, DC_IRON, DC_CYAN, DC_NAVY, DC_ORANGE, DC_IRON, DC_CYAN};
-        for (int i = 0; i < 7; ++i) {
-            const float top = 0.02f + 0.004f * i;
-            b.cylinder(at({C.x, top - 0.01f, C.z}), radii[i], 0.01f, 48, cols[i], cols[i] == DC_CYAN || cols[i] == DC_ORANGE);
-        }
-        for (int i = 0; i < 24; ++i) {   // tick marks between the rings
-            const float a = i * kPi * 2.0f / 24.0f;
-            b.box({C.x + std::cos(a) * 4.9f, 0.04f, C.z + std::sin(a) * 4.9f}, {0.35f, 0.008f, 0.04f}, -a, i % 2 ? DC_CYAN : DC_SKY, true);
-        }
-        for (int i = 0; i < 8; ++i) {    // the core eye: an eight-pointed star in the middle
-            const float a = i * kPi / 4.0f;
-            b.box({C.x + std::cos(a) * 0.9f, 0.045f, C.z + std::sin(a) * 0.9f}, {0.8f, 0.008f, 0.07f}, -a, i % 2 ? DC_WHITE : DC_CYAN, true);
-        }
-        // spokes of light toward the three doors
-        for (int s : {-1, 1}) b.box({C.x + s * 6.6f, 0.03f, C.z}, {3.2f, 0.008f, 0.14f}, 0.0f, s < 0 ? DC_PINK : DC_ORANGE, true);
-        b.box({C.x, 0.03f, C.z - 6.6f}, {0.14f, 0.008f, 3.2f}, 0.0f, DC_VIOLET, true);
-        // hazard-striped threshold in front of each door
-        for (int i = 0; i < 6; ++i) {
-            const int col = i % 2 ? DC_YELLOW : DC_BLACK;
-            for (int s : {-1, 1}) b.box({C.x + s * 9.35f, 0.03f, C.z - dw + 0.27f + i * 0.53f}, {0.3f, 0.008f, 0.26f}, 0.0f, col);
-            b.box({C.x - dw + 0.27f + i * 0.53f, 0.03f, lo.z + 0.65f}, {0.26f, 0.008f, 0.3f}, 0.0f, col);
-        }
-        // wall panels: dark plates with glowing edges, and neon at the base
-        for (int side = 0; side < 4; ++side) {
-            const bool xWall = side < 2;
-            for (int seg = 0; seg < 2; ++seg) {
-                for (int i = 0; i < 3; ++i) {
-                    const float along = (seg == 0 ? -1.0f : 1.0f) * (3.9f + 1.9f * i + 1.0f);
-                    if (xWall) {
-                        const float x = side == 0 ? lo.x + 0.03f : hi.x - 0.03f, n = side == 0 ? 1.0f : -1.0f;
-                        if (std::fabs(along) < dw + 0.9f) continue;
-                        screen(b, {x, 3.9f, C.z + along}, {n, 0, 0}, 1.5f, 3.4f, i % 2 ? DC_CYAN : DC_SKY);
-                        b.box({x + n * 0.03f, 3.9f, C.z + along}, {0.01f, 0.03f, 0.5f}, 0.0f, DC_CYAN, true);
-                    } else if (side == 3) {
-                        screen(b, {C.x + along, 3.9f, hi.z - 0.03f}, {0, 0, -1}, 1.5f, 3.4f, i % 2 ? DC_CYAN : DC_SKY);
-                    } else if (std::fabs(along) > dw + 0.9f) {
-                        screen(b, {C.x + along, 3.9f, lo.z + 0.03f}, {0, 0, 1}, 1.5f, 3.4f, i % 2 ? DC_CYAN : DC_SKY);
-                    }
-                }
-            }
-        }
-        for (int side = 0; side < 4; ++side) {   // neon strips along the base, broken by the doorways
-            const bool xWall = side < 2;
-            for (int seg = -1; seg <= 1; seg += 2) {
-                const float from = dw + 0.2f, to = 9.8f;
-                const float mid = seg * (from + to) * 0.5f, half = (to - from) * 0.5f;
-                if (xWall) b.box({side == 0 ? lo.x + 0.04f : hi.x - 0.04f, 0.12f, C.z + mid}, {0.03f, 0.04f, half}, 0.0f, DC_CYAN, true);
-                else if (side == 3 || true) b.box({C.x + mid, 0.12f, side == 2 ? lo.z + 0.04f : hi.z - 0.04f}, {half, 0.04f, 0.03f}, 0.0f, DC_CYAN, true);
-            }
-        }
-        // ceiling: a great ring of light, two smaller ones, and radiating ribs
-        b.cylinder(at({C.x, hi.y - 0.02f, C.z}), 7.2f, 0.02f, 48, DC_WHITE, true);
-        b.cylinder(at({C.x, hi.y - 0.045f, C.z}), 6.9f, 0.02f, 48, DC_IRON);
-        b.cylinder(at({C.x, hi.y - 0.07f, C.z}), 4.0f, 0.02f, 40, DC_ORANGE, true);
-        b.cylinder(at({C.x, hi.y - 0.095f, C.z}), 3.7f, 0.02f, 40, DC_IRON);
-        for (int i = 0; i < 12; ++i) {
-            const float a = i * kPi / 6.0f;
-            b.box({C.x + std::cos(a) * 5.4f, hi.y - 0.12f, C.z + std::sin(a) * 5.4f}, {3.4f, 0.04f, 0.07f}, -a, DC_IRON);
-        }
-        // pipes and cable runs along the walls, with glowing joints
-        for (int row = 0; row < 3; ++row) {
-            const float y = 7.1f + 0.55f * row;
-            pipe(b, {C.x, y, lo.z + 0.18f}, 9.8f, true, 0.12f, row == 1 ? DC_STONE : DC_IRON);
-            pipe(b, {C.x, y, hi.z - 0.18f}, 9.8f, true, 0.12f, row == 1 ? DC_STONE : DC_IRON);
-            pipe(b, {lo.x + 0.18f, y, C.z}, 9.8f, false, 0.12f, row == 1 ? DC_STONE : DC_IRON);
-            pipe(b, {hi.x - 0.18f, y, C.z}, 9.8f, false, 0.12f, row == 1 ? DC_STONE : DC_IRON);
-            for (int j = 0; j < 7; ++j) {
-                const float u = lo.x + 1.5f + j * 2.8f;
-                b.box({u, y, lo.z + 0.18f}, {0.05f, 0.16f, 0.16f}, 0.0f, row == 1 ? DC_ORANGE : DC_CYAN, true);
-                b.box({u, y, hi.z - 0.18f}, {0.05f, 0.16f, 0.16f}, 0.0f, row == 1 ? DC_ORANGE : DC_CYAN, true);
-                const float w = lo.z + 1.5f + j * 2.8f;
-                b.box({lo.x + 0.18f, y, w}, {0.16f, 0.16f, 0.05f}, 0.0f, row == 1 ? DC_ORANGE : DC_CYAN, true);
-                b.box({hi.x - 0.18f, y, w}, {0.16f, 0.16f, 0.05f}, 0.0f, row == 1 ? DC_ORANGE : DC_CYAN, true);
-            }
-        }
-        // corner pillars (solid) and a ring of slim light columns around the core
-        for (int sx : {-1, 1})
-            for (int sz : {-1, 1}) {
-                const glm::vec3 p(C.x + sx * 9.0f, H * 0.5f, C.z + sz * 9.0f);
-                b.box(p, {0.55f, H * 0.5f, 0.55f}, 0.0f, DC_IRON);
-                cb.box(p, {0.55f, H * 0.5f, 0.55f}, 0.0f, DC_IRON, false, true);
-                for (int k = 0; k < 4; ++k) b.box(p + glm::vec3(-sx * 0.56f, 0.0f, 0) * (k % 2 ? 0.0f : 1.0f) + glm::vec3(0, 0, -sz * 0.56f) * (k % 2 ? 1.0f : 0.0f) + glm::vec3(0, -H * 0.5f + 1.0f + 2.0f * k, 0), {0.06f, 0.18f, 0.06f}, 0.0f, k % 2 ? DC_ORANGE : DC_CYAN, true);
-            }
-        for (int i = 0; i < 8; ++i) {
-            const float a = i * kPi / 4.0f + kPi / 8.0f;
-            const glm::vec3 p(C.x + std::cos(a) * 3.0f, 0, C.z + std::sin(a) * 3.0f);
-            b.box(p + glm::vec3(0, 4.3f, 0), {0.03f, 4.3f, 0.03f}, 0.0f, DC_CYAN, true);
-            b.box(p + glm::vec3(0, 0.1f, 0), {0.14f, 0.1f, 0.14f}, 0.0f, DC_IRON);
-            b.box(p + glm::vec3(0, 8.6f, 0), {0.14f, 0.1f, 0.14f}, 0.0f, DC_IRON);
-        }
-        // door frames and the signs above them
-        struct DoorSign { glm::vec3 c, n; const char* text; int color; };
-        const DoorSign signs[3] = {{{lo.x + 0.04f, dh + 0.55f, C.z}, {1, 0, 0}, "< WARDROBE", DC_PINK},
-                                   {{hi.x - 0.04f, dh + 0.55f, C.z}, {-1, 0, 0}, "MODE HALL >", DC_ORANGE},
-                                   {{C.x, dh + 0.55f, lo.z + 0.04f}, {0, 0, 1}, "^ GALLERY", DC_VIOLET}};
-        for (const DoorSign& s : signs) {
-            const glm::vec3 right = glm::cross(glm::vec3(0, 1, 0), s.n), up(0, 1, 0);
-            b.boxM(basis(s.c + s.n * 0.02f - right * (dw + 0.08f) + up * (-dh - 0.55f + dh * 0.5f), right, up), {0.08f, dh * 0.5f + 0.08f, 0.03f}, s.color, true);
-            b.boxM(basis(s.c + s.n * 0.02f + right * (dw + 0.08f) + up * (-dh - 0.55f + dh * 0.5f), right, up), {0.08f, dh * 0.5f + 0.08f, 0.03f}, s.color, true);
-            b.boxM(basis(s.c + s.n * 0.02f - up * 0.55f + up * 0.0f + up * (0.0f), right, up), {dw + 0.16f, 0.07f, 0.03f}, s.color, true);
-            screen(b, s.c + s.n * 0.02f, s.n, 3.3f, 0.7f, s.color);
-            wtext(b, s.text, s.c + s.n * 0.04f, s.n, 0.045f, s.color);
-        }
-        // the title on the south wall, and a how-to-play board either side
-        screen(b, {C.x, 5.2f, hi.z - 0.04f}, {0, 0, -1}, 8.2f, 2.1f, DC_CYAN);
-        wtext(b, "PRIMAL SOUL", {C.x, 5.55f, hi.z - 0.07f}, {0, 0, -1}, 0.115f, DC_WHITE);
-        wtext(b, "THE CORE", {C.x, 4.65f, hi.z - 0.07f}, {0, 0, -1}, 0.05f, DC_SKY);
-        wtext(b, "* STAY DETERMINED.", {C.x, 1.9f, hi.z - 0.07f}, {0, 0, -1}, 0.036f, DC_YELLOW);
-        const std::vector<std::string> how = {"HOW TO PLAY", "", "HANDS PUSH OFF SURFACES", "THUMBSTICK: WALK IN FIGHTS", "TRIGGER: CLICK", "A: SKIP TEXT   Y: PAUSE"};
-        for (int s : {-1, 1}) {
-            const glm::vec3 c(C.x + s * 6.6f, 2.6f, hi.z - 0.05f);
-            screen(b, c, {0, 0, -1}, 4.4f, 2.0f, DC_ORANGE);
-            for (size_t i = 0; i < how.size(); ++i) wtext(b, how[i], c + glm::vec3(0, 0.8f - 0.3f * i, -0.03f), {0, 0, -1}, i == 0 ? 0.038f : 0.024f, i == 0 ? DC_ORANGE : DC_WHITE);
-        }
-        // hanging lamps
-        for (int i = 0; i < 6; ++i) {
-            const float a = i * kPi / 3.0f;
-            const glm::vec3 p(C.x + std::cos(a) * 8.0f, hi.y - 1.6f, C.z + std::sin(a) * 8.0f);
-            b.box(p + glm::vec3(0, 0.9f, 0), {0.012f, 0.9f, 0.012f}, 0.0f, DC_IRON);
-            b.cylinder(at(p), 0.18f, 0.12f, 8, DC_AMBER, true);
-        }
+    const float t = 0.3f;
+    // ---- the room: one grey box, a floor with a hole in it, a low ceiling with a few panels ----
+    const vec3 zero(0.0f);
+    hz::longSlab(b, zero, {X0 - t, -0.4f, Z0 - t}, {309.0f, 0, Z1 + t}, DC_STONE, 2, 9.0f);
+    hz::longSlab(b, zero, {312.0f, -0.4f, Z0 - t}, {X1 + t, 0, Z1 + t}, DC_STONE, 2, 9.0f);
+    slab(b, {309.0f, -0.4f, Z0 - t}, {312.0f, 0, 8.0f}, DC_STONE);
+    slab(b, {309.0f, -0.4f, 11.0f}, {312.0f, 0, Z1 + t}, DC_STONE);
+    hz::longSlab(b, zero, {X0 - t, H, Z0 - t}, {X1 + t, H + 0.3f, Z1 + t}, DC_STONE, 0, 9.0f);
+    hz::longSlab(b, zero, {X0 - t, 0, Z0 - t}, {X1 + t, H, Z0}, DC_CREAM, 0, 9.0f);   // north (the doors)
+    hz::longSlab(b, zero, {X0 - t, 0, Z1}, {X1 + t, H, Z1 + t}, DC_CREAM, 0, 9.0f);   // south
+    hz::longSlab(b, zero, {X0 - t, 0, Z0}, {X0, H, Z1}, DC_CREAM, 2, 9.0f);           // west (the mirror)
+    hz::longSlab(b, zero, {X1, 0, Z0}, {X1 + t, H, Z1}, DC_CREAM, 2, 9.0f);           // east (the old game)
+    for (int i = 0; i < 6; ++i) {
+        const float x = 288.0f + 6.0f * i - 3.0f;
+        for (int k = 0; k < 2; ++k)
+            if (!(i == 2 && k == 1)) b.box({x, H - 0.03f, -6.0f + 12.0f * k}, {1.2f, 0.03f, 0.35f}, 0, DC_WHITE, true);   // (one panel is dead: see the dynamic part)
     }
+    // the floor is a plain grid of darker tiles, and some of them are the wrong colour
+    for (int i = 0; i < 18; ++i)
+        for (int j = 0; j < 14; ++j) {
+            if ((i + j) % 2) continue;
+            const float x = X0 + 2.0f * i, z = Z0 + 2.0f * j;
+            if (x + 2.0f > 309.0f && x < 312.0f && z + 2.0f > 8.0f && z < 11.0f) continue;   // the hole
+            const int c = hash(i * 31 + j) > 0.93f ? DC_TEAL : DC_IRON;
+            b.quad({x, 0.003f, z}, {x, 0.003f, z + 2.0f}, {x + 2.0f, 0.003f, z + 2.0f}, {x + 2.0f, 0.003f, z}, c);
+        }
 
-    // ============================ THE WARDROBE ============================
-    {
-        const glm::vec3 lo = L_.min[1], hi = L_.max[1];
-        const float zc = 0.5f * (lo.z + hi.z);
-        // a rose carpet with gold edges
-        b.box({0.5f * (lo.x + hi.x), 0.012f, zc}, {0.5f * (hi.x - lo.x) - 0.5f, 0.012f, 3.0f}, 0.0f, DC_RUBY);
-        for (int s : {-1, 1}) b.box({0.5f * (lo.x + hi.x), 0.016f, zc + s * 3.0f}, {0.5f * (hi.x - lo.x) - 0.5f, 0.008f, 0.07f}, 0.0f, DC_GOLD, true);
-        // the mirror's frame
-        {
-            const MirrorSetup m = mirror();
-            const glm::vec3 c = m.center + glm::vec3(0.0f, 0, 0);
-            b.box(c + glm::vec3(0.04f, m.halfH + 0.1f, 0), {0.05f, 0.1f, m.halfW + 0.2f}, 0.0f, DC_GOLD, true);
-            b.box(c + glm::vec3(0.04f, -m.halfH - 0.1f, 0), {0.05f, 0.1f, m.halfW + 0.2f}, 0.0f, DC_GOLD, true);
-            for (int s : {-1, 1}) b.box(c + glm::vec3(0.04f, 0, s * (m.halfW + 0.1f)), {0.05f, m.halfH + 0.2f, 0.1f}, 0.0f, DC_GOLD, true);
-            wtext(b, "THE MIRROR", c + glm::vec3(0.07f, m.halfH + 0.55f, 0), {1, 0, 0}, 0.035f, DC_GOLD);
-        }
-        // pedestals along the north wall, each with its name
-        for (int i = 0; i < COS_COUNT; ++i) {
-            const glm::vec3 p = pedestalPos(i);
-            const glm::vec3 base(p.x, 0, p.z);
-            b.cylinder(at(base + glm::vec3(0, 0.45f, 0)), 0.34f, 0.45f, 12, DC_STONE);
-            b.cylinder(at(base + glm::vec3(0, 0.92f, 0)), 0.4f, 0.03f, 12, DC_GOLD, true);
-            cb.box(base + glm::vec3(0, 0.45f, 0), {0.34f, 0.45f, 0.34f}, 0.0f, DC_STONE, false, true);
-            wtext(b, kCosLabels[i], base + glm::vec3(0, 0.45f, 0.36f), {0, 0, 1}, 0.011f, DC_WHITE);
-            if (i == 0) {   // "nothing": a crossed-out stand
-                b.box(base + glm::vec3(0, 1.25f, 0), {0.2f, 0.02f, 0.02f}, 0.0f, DC_RED, true, false);
-            }
-        }
-        // tall wardrobes against the south wall
-        for (int i = 0; i < 3; ++i) {
-            const glm::vec3 c(lo.x + 3.0f + 3.2f * i, 1.3f, hi.z - 0.45f);
-            b.box(c, {1.0f, 1.3f, 0.4f}, 0.0f, DC_WOOD);
-            cb.box(c, {1.0f, 1.3f, 0.4f}, 0.0f, DC_WOOD, false, true);
-            b.box(c + glm::vec3(0, 0, -0.41f), {0.02f, 1.2f, 0.01f}, 0.0f, DC_WOOD_DARK);
-            for (int s : {-1, 1}) b.box(c + glm::vec3(s * 0.15f, 0, -0.42f), {0.03f, 0.1f, 0.02f}, 0.0f, DC_GOLD, true);
-            b.box(c + glm::vec3(0, 1.4f, 0), {1.1f, 0.06f, 0.45f}, 0.0f, DC_WOOD_DARK);
-        }
-        // pendant lamps, stars on the ceiling
-        for (int i = 0; i < 4; ++i) {
-            const glm::vec3 p(lo.x + 2.5f + 2.8f * i, hi.y - 1.0f, zc);
-            b.box(p + glm::vec3(0, 0.5f, 0), {0.01f, 0.5f, 0.01f}, 0.0f, DC_IRON);
-            b.gem(at(p), 0.16f, DC_PINK, true);
-        }
-        for (int i = 0; i < 60; ++i) b.box({rng.range(lo.x + 0.4f, hi.x - 0.4f), hi.y - 0.015f, rng.range(lo.z + 0.4f, hi.z - 0.4f)}, {0.02f, 0.006f, 0.02f}, rng.range(0, 3), i % 3 ? DC_WHITE : DC_PINK, true);
-        wtext(b, "THE WARDROBE", {hi.x - 0.04f, dh + 0.7f, zc}, {-1, 0, 0}, 0.04f, DC_PINK);
-        wtext(b, "TOUCH A PEDESTAL TO WEAR IT.", {hi.x - 0.04f, dh + 0.25f, zc}, {-1, 0, 0}, 0.018f, DC_WHITE);
-        wtext(b, "THE MIRROR SHOWS YOU.", {hi.x - 0.04f, dh - 0.05f, zc}, {-1, 0, 0}, 0.018f, DC_WHITE);
-        b.box({lo.x + 3.0f + 4.6f, 0.012f, zc + 1.2f}, {0.7f, 0.012f, 0.7f}, 0.0f, DC_PINK, true);   // a spotlight circle in front of the mirror
-        for (int i = 0; i < 12; ++i) {
-            const float a = i * kPi / 6.0f;
-            b.box({lo.x + 2.2f + std::cos(a) * 1.3f, 0.02f, zc + std::sin(a) * 1.3f}, {0.08f, 0.008f, 0.08f}, a, DC_GOLD, true);
-        }
+    // ---- the doors ----
+    for (int d = 0; d < Lobby::D_COUNT; ++d) {
+        const bool old = d == Lobby::D_OLD;
+        const vec3 n = old ? vec3(-1, 0, 0) : vec3(0, 0, 1);           // faces into the room
+        const vec3 right = glm::cross(vec3(0, 1, 0), n);
+        const vec3 c = old ? vec3(X1 - 0.02f, 0, 0) : vec3(288.0f + 6.0f * d, 0, Z0 + 0.02f);
+        const glm::mat4 m = glm::mat4(glm::vec4(right, 0), glm::vec4(0, 1, 0, 0), glm::vec4(n, 0), glm::vec4(c, 1));
+        b.boxM(m * at({0, 3.1f, 0.03f}), {2.9f, 0.4f, 0.02f}, DC_BLACK);                     // the board behind the sign
+        b.boxM(m * at({0, 1.3f, 0.05f}), {1.05f, 1.3f, 0.06f}, DC_WOOD_DARK);               // frame
+        b.boxM(m * at({0, 1.25f, 0.12f}), {0.9f, 1.25f, 0.04f}, kDoorColors[d]);            // the door
+        b.boxM(m * at({0.65f, 1.2f, 0.17f}), {0.05f, 0.05f, 0.04f}, DC_GOLD);               // the handle (does nothing)
+        // door sign. The third one was pasted in upside down.
+        const vec3 sc = c + vec3(0, 3.1f, 0) + n * 0.07f;
+        const std::string label = Lobby::doorLabel(d);
+        if (d == Lobby::D_NIGHT) b.textCentered(label, sc, -right, vec3(0, -1, 0), 0.06f, DC_WHITE, true);
+        else wtext(b, label, sc, n, old ? 0.045f : 0.06f, DC_WHITE);
+        wtext(b, old ? "PRIMAL SOUL" : Horror::tagline(d), c + vec3(0, 2.62f, 0) + n * 0.07f, n, 0.03f, DC_AMBER);
     }
+    wtext(b, "HORRER GAMES", {300.0f, 5.5f, Z0 + 0.05f}, {0, 0, 1}, 0.12f, DC_RUBY);
+    wtext(b, "(5 GAMES) (MORE SOON)", {300.0f, 4.95f, Z0 + 0.05f}, {0, 0, 1}, 0.045f, DC_WHITE);
+    wtext(b, "WELCOM TO THE GAME", {300.0f, 3.6f, Z1 - 0.05f}, {0, 0, -1}, 0.09f, DC_AMBER);
+    wtext(b, "VERSION 0.0.3", {300.0f, 2.8f, Z1 - 0.05f}, {0, 0, -1}, 0.05f, DC_WHITE);
+    wtext(b, "EXIT", {290.0f, 3.2f, Z1 - 0.05f}, {0, 0, -1}, 0.1f, DC_GREEN);   // there is no exit
 
-    // ============================ THE MODE HALL ============================
-    {
-        const glm::vec3 lo = L_.min[2], hi = L_.max[2];
-        const float zc = 0.5f * (lo.z + hi.z);
-        // a long dark carpet with copper edges from the door to the pads
-        b.box({0.5f * (lo.x + hi.x) - 2.0f, 0.012f, zc}, {0.5f * (hi.x - lo.x) - 3.0f, 0.012f, 1.0f}, 0.0f, DC_NAVY);
-        for (int s : {-1, 1}) b.box({0.5f * (lo.x + hi.x) - 2.0f, 0.016f, zc + s * 1.0f}, {0.5f * (hi.x - lo.x) - 3.0f, 0.008f, 0.05f}, 0.0f, DC_ORANGE, true);
-        for (int p = 0; p < PAD_COUNT; ++p) {
-            const glm::vec3 c = padPos(p);
-            const int col = kPadColors[p];
-            b.cylinder(at({c.x, 0.07f, c.z}), 1.4f, 0.07f, 24, DC_IRON);
-            b.cylinder(at({c.x, 0.145f, c.z}), 1.25f, 0.008f, 24, col, true);
-            b.cylinder(at({c.x, 0.155f, c.z}), 1.1f, 0.008f, 24, DC_BLACK);
-            b.cylinder(at({c.x, 0.165f, c.z}), 0.98f, 0.008f, 24, col, true);
-            b.cylinder(at({c.x, 0.175f, c.z}), 0.9f, 0.008f, 24, DC_NAVY);
-            // a lane of light from the centre line to the pad
-            b.box({0.5f * (lo.x + c.x) - 1.0f, 0.02f, c.z}, {0.5f * (c.x - lo.x) - 2.4f, 0.006f, 0.04f}, 0.0f, col, true);
-            for (int k = 0; k < 4; ++k) {   // four posts of light around each pad
-                const float a = k * kPi * 0.5f + kPi * 0.25f;
-                b.box({c.x + std::cos(a) * 1.45f, 2.0f, c.z + std::sin(a) * 1.45f}, {0.04f, 2.0f, 0.04f}, 0.0f, col, true);
-                b.box({c.x + std::cos(a) * 1.45f, 0.1f, c.z + std::sin(a) * 1.45f}, {0.12f, 0.1f, 0.12f}, 0.0f, DC_IRON);
-            }
-            b.cylinder(at({c.x, hi.y - 0.04f, c.z}), 1.1f, 0.03f, 20, col, true);   // a spotlight above
-            // the screen on the east wall
-            const glm::vec3 sc(hi.x - 0.05f, 3.4f, c.z);
-            screen(b, sc, {-1, 0, 0}, 3.5f, 2.8f, col);
-            wtext(b, kPadNames[p], sc + glm::vec3(-0.04f, 0.95f, 0), {-1, 0, 0}, 0.034f, col);
-            static const char* const desc[PAD_COUNT][3] = {{"THE MAIN ADVENTURE", "RUINS, CAVES, A THRONE.", ""},
-                                                           {"SNAPPY TEACHES YOU TO", "DODGE, ACT AND SPARE.", "THE FIRST TUNNELS."},
-                                                           {"THREE BOSSES. ONE LIFE BAR.", "A SHORT BREATH BETWEEN.", "NO SAVE STARS."},
-                                                           {"FIGHT ANY MONSTER YOU", "HAVE MET. PRACTICE IN", "PEACE. NO CONSEQUENCES."}};
-            for (int k = 0; k < 3; ++k) wtext(b, desc[p][k], sc + glm::vec3(-0.04f, 0.3f - 0.3f * k, 0), {-1, 0, 0}, 0.02f, DC_WHITE);
-            wtext(b, "STAND ON THE PAD", sc + glm::vec3(-0.04f, -1.1f, 0), {-1, 0, 0}, 0.017f, DC_YELLOW);
-        }
-        // banners and braziers on the long walls
-        for (int i = 0; i < 4; ++i) {
-            const float x = lo.x + 3.0f + i * 4.6f;
-            for (int side : {-1, 1}) {
-                const float z = side < 0 ? lo.z + 0.04f : hi.z - 0.04f, n = side < 0 ? 1.0f : -1.0f;
-                b.box({x, 4.6f, z}, {0.5f, 1.1f, 0.02f}, 0.0f, i % 2 ? DC_RUBY : DC_DEEP_PURPLE);
-                b.box({x, 4.9f, z + n * 0.025f}, {0.2f, 0.2f, 0.01f}, 0.0f, DC_GOLD, true);
-                b.pyramid(at({x, 3.5f, z}) * glm::rotate(glm::mat4(1.0f), kPi, glm::vec3(1, 0, 0)), {0.5f, 0.02f}, 0.3f, i % 2 ? DC_RUBY : DC_DEEP_PURPLE);
-                const glm::vec3 br(x + 2.0f, 0, side < 0 ? lo.z + 0.5f : hi.z - 0.5f);
-                b.box(br + glm::vec3(0, 0.4f, 0), {0.2f, 0.4f, 0.2f}, 0.0f, DC_IRON);
-                b.pyramid(at(br + glm::vec3(0, 0.8f, 0)), {0.16f, 0.16f}, 0.45f, DC_ORANGE, true);
-                b.pyramid(at(br + glm::vec3(0, 0.82f, 0)), {0.08f, 0.08f}, 0.5f, DC_YELLOW, true);
-            }
-        }
-        wtext(b, "MODE HALL", {lo.x + 0.04f, dh + 0.6f, zc}, {1, 0, 0}, 0.04f, DC_ORANGE);
-        wtext(b, "CHOOSE YOUR ROAD.", {lo.x + 0.04f, dh + 0.2f, zc}, {1, 0, 0}, 0.02f, DC_WHITE);
-        for (int i = 0; i < 70; ++i) b.box({rng.range(lo.x + 0.4f, hi.x - 0.4f), hi.y - 0.015f, rng.range(lo.z + 0.4f, hi.z - 0.4f)}, {0.02f, 0.006f, 0.02f}, rng.range(0, 3), i % 3 ? DC_WHITE : DC_ORANGE, true);
+    // ---- patch notes, on the east wall ----
+    b.box({X1 - 0.05f, 2.2f, 7.5f}, {0.04f, 1.2f, 2.2f}, 0, DC_BOARD);
+    const char* const notes[] = {"PATCH NOTES V0.0.3", "- ADDED 5 GAMES", "- FIXED THE BUG (NOT REALLY)", "- REMOVED THE OTHER STUFF", "- MADE THE NPC TALK", "TODO: SOUND, TEXTURES,", "      FRIENDS"};
+    for (int i = 0; i < 7; ++i) wtext(b, notes[i], {X1 - 0.1f, 3.1f - 0.34f * i, 7.5f}, {-1, 0, 0}, i == 0 ? 0.045f : 0.028f, i == 0 ? DC_YELLOW : DC_WHITE);
+
+    // ---- the mirror and the free hats on the west wall ----
+    const float mz = 2.3f, my = 1.9f, mh = 1.5f;
+    b.box({X0 + 0.05f, my + mh + 0.1f, 0}, {0.05f, 0.1f, mz + 0.2f}, 0, DC_GOLD);
+    b.box({X0 + 0.05f, my - mh - 0.1f, 0}, {0.05f, 0.1f, mz + 0.2f}, 0, DC_GOLD);
+    b.box({X0 + 0.05f, my, -mz - 0.1f}, {0.05f, mh, 0.1f}, 0, DC_GOLD);
+    b.box({X0 + 0.05f, my, mz + 0.1f}, {0.05f, mh, 0.1f}, 0, DC_GOLD);
+    wtext(b, "MIRROR", {X0 + 0.07f, 4.1f, 0}, {1, 0, 0}, 0.07f, DC_YELLOW);
+    wtext(b, "FREE HATS", {X0 + 0.07f, 3.65f, -5.0f}, {1, 0, 0}, 0.05f, DC_PINK);
+    wtext(b, "(NOT A SHOP)", {X0 + 0.07f, 3.3f, -5.0f}, {1, 0, 0}, 0.03f, DC_WHITE);
+    static const char* const hatNames[COS_COUNT] = {"NONE", "HELMET", "TOP HAT", "CROWN", "EARS"};
+    for (int i = 0; i < COS_COUNT; ++i) {
+        const vec3 p = pedestalPos(i);
+        slab(b, {p.x - 0.3f, 0, p.z - 0.3f}, {p.x + 0.3f, 1.0f, p.z + 0.3f}, DC_WOOD);
+        wtext(b, hatNames[i], {p.x + 0.31f, 0.7f, p.z}, {1, 0, 0}, 0.02f, DC_WHITE);
     }
+    // the missing texture: a pink-and-black checker where somebody forgot to link the file
+    for (int i = 0; i < 6; ++i)
+        for (int j = 0; j < 4; ++j)
+            b.quad({X0 + 0.02f, 0.5f + 0.5f * j, 9.0f + 0.5f * i}, {X0 + 0.02f, 1.0f + 0.5f * j, 9.0f + 0.5f * i}, {X0 + 0.02f, 1.0f + 0.5f * j, 9.5f + 0.5f * i}, {X0 + 0.02f, 0.5f + 0.5f * j, 9.5f + 0.5f * i}, (i + j) % 2 ? DC_BLACK : DC_MAGENTA);
+    wtext(b, "TEXTURE NOT FOUND", {X0 + 0.04f, 2.8f, 10.5f}, {1, 0, 0}, 0.03f, DC_WHITE);
 
-    // ============================ THE GALLERY ============================
-    {
-        const glm::vec3 lo = L_.min[3], hi = L_.max[3];
-        const float xc = 0.5f * (lo.x + hi.x);
-        // the jukebox on the north wall
-        b.box({xc, 1.9f, lo.z + 0.35f}, {8.6f, 1.9f, 0.3f}, 0.0f, DC_NAVY);
-        cb.box({xc, 0.6f, lo.z + 0.35f}, {8.6f, 0.6f, 0.3f}, 0.0f, DC_NAVY, false, true);
-        b.box({xc, 3.9f, lo.z + 0.35f}, {8.7f, 0.08f, 0.35f}, 0.0f, DC_VIOLET, true);
-        b.box({xc, 0.04f, lo.z + 0.35f}, {8.7f, 0.04f, 0.35f}, 0.0f, DC_VIOLET, true);
-        wtext(b, "THE JUKEBOX", {xc, 4.5f, lo.z + 0.05f}, {0, 0, 1}, 0.06f, DC_VIOLET);
-        wtext(b, "TOUCH A RECORD TO PLAY IT.", {xc, 4.1f, lo.z + 0.05f}, {0, 0, 1}, 0.02f, DC_WHITE);
-        for (int i = 0; i < kTracks; ++i) {
-            const glm::vec3 d = discPos(i);
-            b.cylinder(at(d + glm::vec3(0, 0, -0.05f)) * glm::rotate(glm::mat4(1.0f), kPi * 0.5f, glm::vec3(1, 0, 0)), 0.42f, 0.02f, 18, DC_BLACK);
-            wtext(b, kTrackNames[i], d + glm::vec3(0, -0.62f, 0.12f), {0, 0, 1}, 0.0115f, DC_WHITE);
-            wtext(b, std::to_string(i + 1), d + glm::vec3(0, 0.62f, 0.12f), {0, 0, 1}, 0.02f, DC_VIOLET);
-        }
-        // notes written on the ceiling: five staff lines and little notes
-        for (int l = 0; l < 5; ++l) b.box({xc, hi.y - 0.02f, lo.z + 3.0f + l * 0.35f}, {8.5f, 0.008f, 0.015f}, 0.0f, DC_VIOLET, true);
-        for (int i = 0; i < 16; ++i) b.box({xc - 8.0f + i * 1.0f, hi.y - 0.025f, lo.z + 3.0f + 0.35f * (int)(rng.next() * 5.0f)}, {0.07f, 0.01f, 0.05f}, 0.0f, DC_YELLOW, true);
-        // a dark runner with glowing notes, statue pedestals along both walls
-        b.box({xc, 0.012f, 0.5f * (lo.z + hi.z) + 2.0f}, {1.2f, 0.012f, 5.6f}, 0.0f, DC_DEEP_PURPLE);
-        for (int s : {-1, 1}) b.box({xc + s * 1.2f, 0.016f, 0.5f * (lo.z + hi.z) + 2.0f}, {0.04f, 0.008f, 5.6f}, 0.0f, DC_VIOLET, true);
-        for (int i = 0; i < EN_COUNT; ++i) {
-            const bool left = i < 5;
-            const float x = left ? lo.x + 1.9f : hi.x - 1.9f;
-            const float z = lo.z + 3.3f + 2.2f * (left ? i : i - 5);
-            b.box({x, 0.25f, z}, {0.55f, 0.25f, 0.55f}, 0.0f, DC_STONE);
-            cb.box({x, 0.25f, z}, {0.55f, 0.25f, 0.55f}, 0.0f, DC_STONE, false, true);
-            b.box({x, 0.52f, z}, {0.6f, 0.02f, 0.6f}, 0.0f, DC_VIOLET, true);
-            wtext(b, std::to_string(i + 1), {x + (left ? 0.57f : -0.57f), 0.25f, z}, {left ? 1.0f : -1.0f, 0, 0}, 0.012f, DC_VIOLET);
-        }
-        wtext(b, "THE GALLERY", {xc, dh + 0.6f, hi.z - 0.04f}, {0, 0, -1}, 0.04f, DC_VIOLET);
-        wtext(b, "MONSTERS YOU HAVE MET STAND HERE.", {xc, dh + 0.2f, hi.z - 0.04f}, {0, 0, -1}, 0.017f, DC_WHITE);
-        for (int i = 0; i < 6; ++i) {
-            const glm::vec3 p(lo.x + 3.0f + 2.5f * i, hi.y - 1.2f, 0.5f * (lo.z + hi.z) + 2.0f);
-            b.box(p + glm::vec3(0, 0.6f, 0), {0.01f, 0.6f, 0.01f}, 0.0f, DC_IRON);
-            b.gem(at(p), 0.14f, DC_VIOLET, true);
-        }
+    // ---- the centre: a welcome mat made of two decals on the same plane (they fight), the DO NOT PRESS button ----
+    b.quad({298.5f, 0.004f, 11.0f}, {298.5f, 0.004f, 12.6f}, {301.5f, 0.004f, 12.6f}, {301.5f, 0.004f, 11.0f}, DC_RED);
+    b.quad({298.9f, 0.004f, 11.2f}, {298.9f, 0.004f, 12.8f}, {302.0f, 0.004f, 12.8f}, {302.0f, 0.004f, 11.2f}, DC_ORANGE);
+    b.textCentered("WELCOME", {300.2f, 0.004f, 11.9f}, {1, 0, 0}, {0, 0, -1}, 0.07f, DC_YELLOW, true);
+    slab(b, {292.0f, 0, 4.0f}, {293.0f, 0.9f, 5.0f}, DC_IRON);
+    b.cylinder(at({292.5f, 0.96f, 4.5f}), 0.2f, 0.06f, 12, DC_RED, true);
+    b.box({292.5f, 1.45f, 3.5f}, {0.5f, 0.2f, 0.01f}, 0, DC_BLACK);
+    wtext(b, "DO NOT PRESS", {292.5f, 1.45f, 3.49f}, {0, 0, -1}, 0.03f, DC_RED);
+    // the hole, with a cone and an apologetic sign
+    for (int k = 0; k < 4; ++k) {
+        const float cx = k % 2 ? 311.6f : 308.4f, cz = k < 2 ? 8.4f : 10.6f;
+        b.pyramid(at({cx, 0, cz}), {0.18f, 0.18f}, 0.55f, DC_ORANGE);
     }
-
-    solidPos_ = cb.collisionPositions();
-    solidIdx_ = cb.collisionIndices();
+    b.textCentered("PLS DONT", {310.5f, 0.004f, 6.9f}, {1, 0, 0}, {0, 0, -1}, 0.07f, DC_RED, true);
+    // a table with nothing on it
+    slab(b, {304.0f, 0.7f, -1.0f}, {306.0f, 0.78f, 1.0f}, DC_WOOD);
+    for (int i = 0; i < 4; ++i) slab(b, {304.05f + 1.85f * (i % 2), 0, -0.95f + 1.85f * (i / 2)}, {304.15f + 1.85f * (i % 2), 0.7f, -0.85f + 1.85f * (i / 2)}, DC_WOOD_DARK);
+    // the NPC (static parts): a blocky body with its arms stuck straight out
+    {
+        const vec3 p(295.0f, 0, 1.5f);
+        b.box(p + vec3(-0.12f, 0.45f, 0), {0.09f, 0.45f, 0.09f}, 0, DC_NAVY);
+        b.box(p + vec3(0.12f, 0.45f, 0), {0.09f, 0.45f, 0.09f}, 0, DC_NAVY);
+        b.box(p + vec3(0, 1.2f, 0), {0.22f, 0.35f, 0.12f}, 0, DC_ORANGE);
+        b.box(p + vec3(-0.65f, 1.45f, 0), {0.45f, 0.06f, 0.06f}, 0, DC_BONE);   // T-pose
+        b.box(p + vec3(0.65f, 1.45f, 0), {0.45f, 0.06f, 0.06f}, 0, DC_BONE);
+    }
+    solidPos_ = b.collisionPositions();
+    solidIdx_ = b.collisionIndices();
     collisionDirty_ = true;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
-// The parts that move
-// ---------------------------------------------------------------------------------------------------------------------
-void Lobby::buildDynamic(DecorMesh& out, const glm::vec3& eye, float time, uint32_t seenMask) const {
+void Lobby::buildDynamic(DecorMesh& out, const vec3& eye, float time) const {
     DecorBuilder b(&out);
-    const int room = roomOf(eye);
-    const glm::vec3 C = L_.spawn;
-    if (room == 0) {
-        // three rings of light turning around the core, each with glowing nodes
-        for (int r = 0; r < 3; ++r) {
-            const float R = 2.2f + 1.1f * r, y = 1.6f + 2.6f * r;
-            const float spin = time * (0.5f + 0.3f * r) * (r % 2 ? -1.0f : 1.0f);
-            const int n = 14 + 4 * r;
-            for (int i = 0; i < n; ++i) {
-                const float a = spin + i * kPi * 2.0f / n;
-                const bool node = i % 4 == 0;
-                b.box({C.x + std::cos(a) * R, y, C.z + std::sin(a) * R}, node ? glm::vec3(0.1f, 0.1f, 0.1f) : glm::vec3(0.18f, 0.02f, 0.02f), -a + kPi * 0.5f, node ? (r == 1 ? DC_ORANGE : DC_WHITE) : DC_CYAN, true);
-            }
+    // the doors glow while you stand in them, a star over those you have beaten
+    for (int d = 0; d < D_COUNT; ++d) {
+        const bool old = d == D_OLD;
+        const vec3 p = doorPos(d);
+        if (charge_[d] > 0) {
+            const float h = 2.4f * charge_[d];
+            if (old) b.box({X1 - 0.5f, h * 0.5f, p.z}, {0.02f, h * 0.5f, 0.9f}, 0, DC_WHITE, true);
+            else b.box({p.x, h * 0.5f, Z0 + 0.55f}, {0.9f, h * 0.5f, 0.02f}, 0, DC_WHITE, true);
         }
-        // pulses of light running out along the spokes
-        for (int i = 0; i < 3; ++i) {
-            const float u = std::fmod(time * 0.5f + i * 0.33f, 1.0f);
-            const float d = 3.6f + 5.5f * u;
-            b.box({C.x - d, 0.05f, C.z}, {0.25f, 0.006f, 0.1f}, 0.0f, DC_WHITE, true);
-            b.box({C.x + d, 0.05f, C.z}, {0.25f, 0.006f, 0.1f}, 0.0f, DC_WHITE, true);
-            b.box({C.x, 0.05f, C.z - d}, {0.1f, 0.006f, 0.25f}, 0.0f, DC_WHITE, true);
-        }
-        // motes rising like sparks from a machine
-        for (int i = 0; i < 30; ++i) {
-            const float u = std::fmod(time * (0.06f + 0.015f * (i % 5)) + i * 0.0333f, 1.0f);
-            const float a = i * 2.399f + time * 0.2f, rr = 1.0f + std::fmod(i * 0.37f, 1.0f) * 7.5f;
-            b.box({C.x + std::cos(a) * rr, 0.2f + 8.2f * u, C.z + std::sin(a) * rr}, glm::vec3(0.015f * (1.0f - u) + 0.006f), time + i, i % 3 ? DC_CYAN : DC_ORANGE, true);
+        if (beaten_ & (1u << d)) {
+            const vec3 s = old ? vec3(X1 - 0.3f, 2.9f, p.z + 1.0f) : vec3(p.x + 1.2f, 2.9f, Z0 + 0.3f);
+            b.gem(at(s) * glm::rotate(glm::mat4(1.0f), time * 2.0f, vec3(0, 1, 0)), 0.14f, DC_GOLD, true);
         }
     }
-    if ((room == 0 || room == 2) && bannerClock_ > 0 && !banner_.empty()) {
-            const glm::vec3 c = room == 0 ? glm::vec3(C.x, 5.2f, C.z) : glm::vec3(L_.min[2].x + 6.0f, 4.6f, 0.0f);
-            glm::vec3 n = eye - c;
-            n.y = 0;
-            n = glm::length(n) > 1e-3f ? glm::normalize(n) : glm::vec3(0, 0, 1);
-            const glm::vec3 right = glm::cross(glm::vec3(0, 1, 0), n), up(0, 1, 0);
-            float w = 0;
-            for (const std::string& l : banner_) w = std::max(w, DecorBuilder::textWidth(l, 0.035f));
-            const float h = banner_.size() * 0.4f + 0.3f;
-            b.boxM(basis(c, right, up), {w * 0.5f + 0.25f, h * 0.5f + 0.06f, 0.012f}, DC_YELLOW, true);
-            b.boxM(basis(c + n * 0.013f, right, up), {w * 0.5f + 0.2f, h * 0.5f, 0.012f}, DC_BLACK, false);
-            for (size_t i = 0; i < banner_.size(); ++i) b.textCentered(banner_[i], c + n * 0.03f + up * (h * 0.5f - 0.35f - 0.4f * (float)i), right, up, 0.035f, i == 0 ? DC_YELLOW : DC_WHITE, true);
+    // the banner above the doors
+    if (bannerClock_ > 0 && !banner_.empty()) {
+        for (size_t i = 0; i < banner_.size(); ++i) wtext(b, banner_[i], {300.0f, 4.35f - 0.5f * (float)i, Z0 + 0.1f}, {0, 0, 1}, 0.06f, i == 0 ? DC_YELLOW : DC_WHITE);
     }
-    if (room == 1) {
-        const glm::vec3 lo = L_.min[1];
-        (void)lo;
-        for (int i = 0; i < COS_COUNT; ++i) {
-            const glm::vec3 p = pedestalPos(i);
-            const bool worn = cosmetic_ == i;
-            // a ring of light that is lit for the cosmetic you wear
-            for (int k = 0; k < 10; ++k) {
-                const float a = k * kPi * 0.2f + time * (worn ? 2.0f : 0.4f);
-                b.box({p.x + std::cos(a) * 0.4f, 0.98f, p.z + std::sin(a) * 0.4f}, {0.03f, 0.012f, 0.03f}, a, worn ? DC_YELLOW : DC_STONE, worn);
-            }
-            if (i > 0) {   // the cosmetic itself, spinning and bobbing over its pedestal
-                const glm::mat4 f = at({p.x, 1.1f + 0.06f * std::sin(time * 2.0f + i), p.z}) * glm::rotate(glm::mat4(1.0f), time * 1.1f + i, glm::vec3(0, 1, 0));
-                Hub::addCosmetic(b, i, f, 1.5f);
-            } else {
-                for (int s : {-1, 1}) b.boxM(at({p.x, 1.28f, p.z}) * glm::rotate(glm::mat4(1.0f), s * 0.785f, glm::vec3(0, 0, 1)), {0.22f, 0.025f, 0.025f}, DC_RED, true);
-            }
+    // the hats spin on their plinths; a red X for the bare head
+    for (int i = 0; i < COS_COUNT; ++i) {
+        const vec3 p = pedestalPos(i);
+        const bool worn = cosmetic_ == i;
+        for (int k = 0; k < 8; ++k) {
+            const float a = k * kPi * 0.25f + time * (worn ? 2.0f : 0.0f);
+            b.box({p.x + std::cos(a) * 0.36f, 1.01f, p.z + std::sin(a) * 0.36f}, {0.03f, 0.012f, 0.03f}, a, worn ? DC_YELLOW : DC_STONE, worn);
         }
-        for (int i = 0; i < 18; ++i) {   // sparkles around the mirror
-            const float u = std::fmod(time * 0.12f + i * 0.0556f, 1.0f);
-            b.box({L_.min[1].x + 0.3f + 0.5f * std::sin(i * 3.0f), 0.3f + 3.0f * u, std::sin(i * 2.1f) * 2.4f}, glm::vec3(0.012f * (1.0f - u) + 0.005f), time, i % 2 ? DC_PINK : DC_GOLD, true);
+        if (i > 0) {
+            const glm::mat4 f = at({p.x, 1.2f + 0.05f * std::sin(time * 2.0f + i), p.z}) * glm::rotate(glm::mat4(1.0f), time * 1.1f + i, vec3(0, 1, 0));
+            Hub::addCosmetic(b, i, f, 1.5f);
+        } else {
+            for (int s : {-1, 1}) b.boxM(at({p.x, 1.2f, p.z}) * glm::rotate(glm::mat4(1.0f), s * 0.785f, vec3(0, 0, 1)), {0.2f, 0.025f, 0.025f}, DC_RED, true);
         }
     }
-    if (room == 2) {
-        const glm::vec3 lo = L_.min[2], hi = L_.max[2];
-        for (int p = 0; p < PAD_COUNT; ++p) {
-            const glm::vec3 c = padPos(p);
-            const int col = kPadColors[p];
-            const float ch = charge_[p];
-            // the charge fills a ring on the pad, and a column of light rises
-            const int n = 28;
-            for (int i = 0; i < n; ++i) {
-                if ((float)i / n > ch) break;
-                const float a = i * kPi * 2.0f / n;
-                b.box({c.x + std::cos(a) * 1.05f, 0.2f, c.z + std::sin(a) * 1.05f}, {0.08f, 0.02f, 0.08f}, -a, DC_WHITE, true);
-            }
-            const float pulse = 0.5f + 0.5f * std::sin(time * 3.0f + p);
-            b.box({c.x, 0.9f + 1.0f * (ch + 0.2f * pulse), c.z}, {0.05f + 0.25f * ch, 0.9f + 1.0f * (ch + 0.2f * pulse), 0.05f + 0.25f * ch}, 0.0f, col, true);
-            for (int k = 0; k < 6; ++k) {   // sparks climbing off the pad
-                const float u = std::fmod(time * 0.35f + k * 0.17f + p * 0.1f, 1.0f);
-                const float a = k * 1.047f + time;
-                b.box({c.x + std::cos(a) * 0.6f, 0.2f + 3.0f * u, c.z + std::sin(a) * 0.6f}, glm::vec3(0.02f * (1.0f - u) + 0.006f), a, col, true);
-            }
-        }
-        // the story pad's line: whether you start anew or carry on
-        {
-            const glm::vec3 sc(hi.x - 0.07f, 3.4f, padPos(PAD_STORY).z);
-            wtext(b, storyLabel_, sc + glm::vec3(0, -0.5f, 0), {-1, 0, 0}, 0.024f, DC_GOLD);
-        }
-        (void)lo;
+    // the NPC's head follows you, and it says its lines (one at a time, over and over)
+    {
+        const vec3 p(295.0f, 0, 1.5f);
+        const vec3 to = eye - p;
+        const float yaw = std::atan2(to.x, to.z);
+        const glm::mat4 m = at(p + vec3(0, 1.85f, 0)) * glm::rotate(glm::mat4(1.0f), yaw, vec3(0, 1, 0));
+        b.boxM(m, {0.17f, 0.17f, 0.17f}, DC_BONE);
+        b.boxM(m * at({-0.07f, 0.03f, 0.175f}), {0.03f, 0.03f, 0.01f}, DC_BLACK);
+        b.boxM(m * at({0.07f, 0.03f, 0.175f}), {0.03f, 0.03f, 0.01f}, DC_BLACK);
+        b.boxM(m * at({0, -0.07f, 0.175f}), {0.06f, 0.012f, 0.01f}, DC_BLACK);
+        const vec3 n = glm::normalize(vec3(to.x, 0, to.z) + vec3(1e-4f, 0, 0));
+        wtext(b, "NPC", p + vec3(0, 2.25f, 0), n, 0.03f, DC_GREEN);
+        wtext(b, kNpcLines[((int)(time / 4.0f)) % kNpcLineCount], p + vec3(0, 2.6f, 0) + n * 0.1f, n, 0.028f, DC_WHITE);
     }
-    if (room == 3) {
-        const glm::vec3 lo = L_.min[3], hi = L_.max[3];
-        const float xc = 0.5f * (lo.x + hi.x);
-        for (int i = 0; i < kTracks; ++i) {   // the records: the one that plays glows, spins and throws notes
-            const glm::vec3 d = discPos(i);
-            const bool playing = track_ == i;
-            const float spin = time * (playing ? 3.0f : 0.0f);
-            const glm::mat4 m = at(d + glm::vec3(0, 0, 0.11f)) * glm::rotate(glm::mat4(1.0f), kPi * 0.5f, glm::vec3(1, 0, 0)) * glm::rotate(glm::mat4(1.0f), spin, glm::vec3(0, 1, 0));
-            b.cylinder(m, 0.4f, 0.012f, 18, playing ? DC_VIOLET : DC_IRON, playing);
-            b.cylinder(m * at({0, 0.014f, 0}), 0.16f, 0.006f, 12, playing ? DC_YELLOW : DC_STONE, playing);
-            for (int k = 0; k < 6; ++k) b.box(glm::vec3(m * glm::vec4(std::cos(k * 1.047f) * 0.3f, 0.016f, std::sin(k * 1.047f) * 0.3f, 1.0f)), {0.04f, 0.02f, 0.04f}, spin, DC_WHITE, playing);
-            if (playing)
-                for (int k = 0; k < 3; ++k) {
-                    const float u = std::fmod(time * 0.5f + k * 0.33f, 1.0f);
-                    b.box({d.x + 0.3f * std::sin(time * 2.0f + k * 2.0f), d.y + 0.5f + 2.0f * u, d.z + 0.3f + 0.3f * u}, {0.06f, 0.06f, 0.015f}, 0.0f, k % 2 ? DC_YELLOW : DC_SKY, true);
-                }
-        }
-        // statues of the monsters you have met; the ones you have not are shadows with a question mark
-        for (int i = 0; i < EN_COUNT; ++i) {
-            const bool left = i < 5;
-            const float x = left ? lo.x + 1.9f : hi.x - 1.9f;
-            const float z = lo.z + 3.3f + 2.2f * (left ? i : i - 5);
-            const glm::vec3 P(x, 0.54f, z);
-            if ((seenMask >> i) & 1u) {
-                const EnemyDef& def = enemyDef(i);
-                CreatureState cs;
-                cs.time = time + i * 1.7f;
-                cs.mood = 0.6f;
-                cs.hpFrac = 1.0f;
-                const float sc = std::min(0.62f, 1.3f / std::max(0.8f, def.height * def.scale));
-                b.setTransform(at(P) * glm::scale(glm::mat4(1.0f), glm::vec3(sc)) * at(-P));
-                buildCreature(b, def.look, P, left ? kPi * 0.5f : -kPi * 0.5f, cs);
-                b.setTransform(glm::mat4(1.0f));
-                wtext(b, def.name, {x + (left ? 0.58f : -0.58f), 0.38f, z}, {left ? 1.0f : -1.0f, 0, 0}, 0.0085f, DC_WHITE);
-            } else {
-                b.box(P + glm::vec3(0, 0.6f, 0), {0.3f, 0.6f, 0.2f}, 0.0f, DC_BLACK);
-                wtext(b, "?", P + glm::vec3(left ? 0.22f : -0.22f, 0.6f, 0), {left ? 1.0f : -1.0f, 0, 0}, 0.07f, DC_VIOLET);
-                wtext(b, "???", {x + (left ? 0.58f : -0.58f), 0.38f, z}, {left ? 1.0f : -1.0f, 0, 0}, 0.0085f, DC_STONE);
-            }
-        }
-        for (int i = 0; i < 12; ++i) {   // drifting notes
-            const float u = std::fmod(time * 0.08f + i * 0.083f, 1.0f);
-            b.box({xc - 7.0f + 14.0f * std::fmod(i * 0.618f, 1.0f), 0.5f + 5.5f * u, lo.z + 4.0f + 8.0f * std::fmod(i * 0.382f + 0.1f, 1.0f)}, {0.05f, 0.05f, 0.012f}, 0.0f, i % 2 ? DC_VIOLET : DC_SKY, true);
+    // the crate that sinks through the floor and pops back up
+    {
+        const float k = std::fmod(time, 7.0f) / 7.0f;
+        const float y = 1.6f - 2.2f * k;
+        b.box({305.0f, y, 5.0f}, {0.4f, 0.4f, 0.4f}, time * 0.2f, DC_WOOD, false);
+        b.box({305.0f, y, 5.0f}, {0.42f, 0.04f, 0.42f}, time * 0.2f, DC_WOOD_DARK, false);
+    }
+    // the dead panel flickers
+    if (hash((int)(time * 9.0f)) > 0.45f) b.box({297.0f, H - 0.03f, 6.0f}, {1.2f, 0.03f, 0.35f}, 0, DC_WHITE, true);
+    // pressing the button: garbage everywhere
+    if (glitch_ > 0) {
+        const int frame = (int)(time * 14.0f);
+        for (int i = 0; i < 26; ++i) {
+            const int s = frame * 53 + i * 17;
+            const vec3 p(X0 + 1.0f + hash(s) * 34.0f, 0.2f + hash(s + 1) * 4.5f, Z0 + 1.0f + hash(s + 2) * 26.0f);
+            b.box(p, vec3(0.1f + hash(s + 3) * 0.7f, 0.1f + hash(s + 4) * 0.5f, 0.1f + hash(s + 5) * 0.7f), hash(s + 6) * 3.0f, (int)(hash(s + 7) * (DC_COUNT - 1)), hash(s + 8) > 0.5f);
         }
     }
 }
