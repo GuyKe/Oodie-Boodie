@@ -36,6 +36,15 @@ struct MapLayout {
 };
 
 // World-space layout (already scaled). authoringLayout() is the same in the map file's own units.
+// The lobby: a Core-style hub with a wardrobe to the west, the mode hall to the east and the gallery to the north, far from the caves.
+// Everything is in world (scaled) units; floor at y = 0.
+struct LobbyLayout {
+    static constexpr int kRooms = 4;  // 0 hub, 1 wardrobe, 2 mode hall, 3 gallery
+    glm::vec3 min[kRooms]{}, max[kRooms]{};
+    glm::vec3 spawn{0};           // floor point under the hub's centre
+    float doorHalfW = 1.6f, doorH = 3.4f;
+};
+const LobbyLayout& lobbyLayout();
 const MapLayout& mapLayout();
 const MapLayout& authoringLayout();
 // Cut the arm's dead end open, append the tunnel, the grass court and its rim, and the copy of the grass.

@@ -429,6 +429,10 @@ void addCollar(GltfStaticModel& model, const std::vector<glm::vec3>& west, const
 }
 
 // One wall of a brick room: kind 0 = open (no wall), 1 = solid, 2 = with a square doorway of half width hw, height h
+struct Door {
+    int kind;       // 0 open (no wall), 1 solid, 2 doorway
+    float c, hw, h; // doorway: centre along the wall, half width, height
+};
 struct WallSide {
     int kind;
     float hw, h;
@@ -467,7 +471,52 @@ void addRuinBox(GltfStaticModel& model, glm::vec3 lo, glm::vec3 hi, WallSide wes
     }
     addPrimitive(model, mo, material, true);
 }
+// A box room with a wall (or doorway, or nothing) on each of its four sides: -x, +x, -z, +z. Faces point inward.
+void addBoxD(GltfStaticModel& model, glm::vec3 lo, glm::vec3 hi, const Door d[4], const char* material, bool floorAndCeiling = true) {
+    MeshOut mo;
+    const float W = hi.x - lo.x, D = hi.z - lo.z, T = hi.y - lo.y;
+    if (floorAndCeiling) {
+        rquad(mo, lo, {W, 0, 0}, {0, 0, D}, {0, 1, 0});
+        rquad(mo, lo + glm::vec3(0, T, 0), {W, 0, 0}, {0, 0, D}, {0, -1, 0});
+    }
+    for (int w = 0; w < 4; ++w) {
+        const Door& dr = d[w];
+        if (dr.kind == 0) continue;
+        const bool xWall = w < 2;                     // a wall at constant x, running along z
+        const float fixed = xWall ? (w == 0 ? lo.x : hi.x) : (w == 2 ? lo.z : hi.z);
+        const float a0 = xWall ? lo.z : lo.x, a1 = xWall ? hi.z : hi.x;   // extent along the wall
+        const glm::vec3 n = xWall ? glm::vec3(w == 0 ? 1.0f : -1.0f, 0, 0) : glm::vec3(0, 0, w == 2 ? 1.0f : -1.0f);
+        auto seg = [&](float s0, float s1, float y0, float h) {   // a quad along the wall from s0..s1 at height y0..y0+h
+            if (s1 - s0 < 1e-4f || h < 1e-4f) return;
+            const glm::vec3 o = xWall ? glm::vec3(fixed, y0, s0) : glm::vec3(s0, y0, fixed);
+            const glm::vec3 du = xWall ? glm::vec3(0, 0, s1 - s0) : glm::vec3(s1 - s0, 0, 0);
+            // winding: rquad's normal is du x dv; flip the quad when needed so it faces n
+            if (glm::dot(glm::cross(du, glm::vec3(0, h, 0)), n) >= 0) rquad(mo, o, du, {0, h, 0}, n);
+            else rquad(mo, o + du, -du, {0, h, 0}, n);
+        };
+        if (dr.kind == 1) seg(a0, a1, lo.y, T);
+        else {
+            seg(a0, dr.c - dr.hw, lo.y, T);
+            seg(dr.c + dr.hw, a1, lo.y, T);
+            seg(dr.c - dr.hw, dr.c + dr.hw, lo.y + dr.h, T - dr.h);
+        }
+    }
+    addPrimitive(model, mo, material, true);
+}
 }  // namespace
+
+const LobbyLayout& lobbyLayout() {
+    static const LobbyLayout l = [] {
+        LobbyLayout r;
+        r.min[0] = {290, 0, -10}; r.max[0] = {310, 9, 10};
+        r.min[1] = {273, 0, -6};  r.max[1] = {286, 6, 6};
+        r.min[2] = {314, 0, -9};  r.max[2] = {334, 8, 9};
+        r.min[3] = {291, 0, -28}; r.max[3] = {309, 7, -14};
+        r.spawn = {300, 0, 0};
+        return r;
+    }();
+    return l;
+}
 
 glm::vec3 tunnelCentre(float ss) {
     float ramp = smooth(0, 10, ss) * (1.0f - smooth(kTunnelLen - 14, kTunnelLen - 4, ss));
@@ -715,13 +764,16 @@ void finishMap(GltfStaticModel& model) {
             for (int i = 0; i < n; ++i) rect.push_back({x, y1 - (y1 - y0) * i / n, kTunnelZ0 - hw});
             addCollar(model, t3.last, rect, Mouth{0.0f, kTunnelZ0, kFloor1, 3.0f, 4.4f}, "DarkRock");
         }
-        const struct { const char* name; glm::vec4 tint; } kinds[6] = {
+        const struct { const char* name; glm::vec4 tint; } kinds[9] = {
             {"RuinBrick", {0.95f, 0.72f, 1.05f, 1.0f}},    // purple ruins
             {"WardenBrick", {1.1f, 0.78f, 0.62f, 1.0f}},   // warm red brick: the Warden's hall
             {"GlowBrick", {0.55f, 1.0f, 0.95f, 1.0f}},     // teal, mossy: Glowmere
             {"LairBrick", {1.1f, 0.9f, 0.5f, 1.0f}},       // amber: the Lanternmother's home and the Overlook
             {"GardenBrick", {1.1f, 0.7f, 0.9f, 1.0f}},     // rose: the Whisper Garden
             {"EchoBrick", {0.6f, 0.75f, 1.15f, 1.0f}},     // cold blue-grey: the Throne of Echoes
+            {"CoreMetal", {0.62f, 0.72f, 0.85f, 1.0f}},    // steel blue: the lobby's Core
+            {"WardrobeBrick", {1.1f, 0.68f, 0.9f, 1.0f}},  // rose: the wardrobe
+            {"ModeBrick", {1.15f, 0.75f, 0.55f, 1.0f}},    // warm copper: the mode hall
         };
         for (const auto& k : kinds) {
             GltfMaterial ruin;
@@ -740,6 +792,25 @@ void finishMap(GltfStaticModel& model) {
             addRuinBox(model, L.ruinMin[i], L.ruinMax[i], i == 0 ? tubeDoor : door, last ? solid : door, kTunnelZ0, roomMat[i]);
             if (!last) addRuinBox(model, {L.ruinMax[i].x, kFloor1, kTunnelZ0 - dw}, {L.ruinMin[i + 1].x, kFloor1 + dh, kTunnelZ0 + dw}, open, open, kTunnelZ0, roomMat[i]);
         }
+    }
+
+    // --- the lobby: the Core hub with the wardrobe, the mode hall and the gallery (authoring units = world / kMapScale)
+    {
+        const LobbyLayout& LL = lobbyLayout();
+        const float dw = LL.doorHalfW / kMapScale, dh = LL.doorH / kMapScale;
+        auto A = [](glm::vec3 v) { return v / kMapScale; };
+        const Door solid{1, 0, 0, 0}, open{0, 0, 0, 0};
+        const Door hubW{2, LL.spawn.z / kMapScale, dw, dh}, hubN{2, LL.spawn.x / kMapScale, dw, dh};
+        { const Door d[4] = {hubW, hubW, hubN, solid}; addBoxD(model, A(LL.min[0]), A(LL.max[0]), d, "CoreMetal"); }
+        { const Door d[4] = {solid, hubW, solid, solid}; addBoxD(model, A(LL.min[1]), A(LL.max[1]), d, "WardrobeBrick"); }
+        { const Door d[4] = {hubW, solid, solid, solid}; addBoxD(model, A(LL.min[2]), A(LL.max[2]), d, "ModeBrick"); }
+        { const Door d[4] = {solid, solid, solid, hubN}; addBoxD(model, A(LL.min[3]), A(LL.max[3]), d, "CoreMetal"); }
+        // the three corridors, low-roofed and closed at their sides
+        const glm::vec3 cw0 = {LL.max[1].x, 0, LL.spawn.z - LL.doorHalfW}, cw1 = {LL.min[0].x, LL.doorH, LL.spawn.z + LL.doorHalfW};
+        const glm::vec3 ce0 = {LL.max[0].x, 0, LL.spawn.z - LL.doorHalfW}, ce1 = {LL.min[2].x, LL.doorH, LL.spawn.z + LL.doorHalfW};
+        const glm::vec3 cn0 = {LL.spawn.x - LL.doorHalfW, 0, LL.max[3].z}, cn1 = {LL.spawn.x + LL.doorHalfW, LL.doorH, LL.min[0].z};
+        { const Door d[4] = {open, open, solid, solid}; addBoxD(model, A(cw0), A(cw1), d, "CoreMetal"); addBoxD(model, A(ce0), A(ce1), d, "CoreMetal"); }
+        { const Door d[4] = {solid, solid, open, open}; addBoxD(model, A(cn0), A(cn1), d, "CoreMetal"); }
     }
 
     // --- the training room and the boss arena: closed stone boxes far away from the cave

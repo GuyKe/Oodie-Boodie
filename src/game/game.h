@@ -6,6 +6,7 @@
 #include "game/menu.h"
 #include "game/savefile.h"
 #include "story/deep.h"
+#include "story/lobby.h"
 #include "story/ruins.h"
 #include "story/story.h"
 
@@ -14,6 +15,7 @@
 // hands each frame and acts on the events it returns. Being pure logic, a bot can play it in the tests.
 class Game {
 public:
+    enum Mode { M_STORY, M_RUSH, M_REMATCH };   // what the current fights belong to
     enum State { G_MENU, G_PLAY, G_FADE_TO_BATTLE, G_BATTLE, G_FADE_FROM_BATTLE, G_GAMEOVER };
     struct Input {
         float dt = 1.0f / 72.0f;
@@ -30,7 +32,17 @@ public:
     State state() const { return state_; }
     bool inMenu() const { return menu_.isOpen(); }
     bool freeMode() const;                 // hands free + thumbstick walking (menu, arena, battles)
-    float hoverHeight() const { return state_ == G_MENU ? 3.0f : 0.0f; }  // the title menu floats you above the ground
+    // the menus in the lobby float you above the floor so you can see the Core below; closing them drops you
+    float hoverHeight() const { return inLobby_ && menu_.isOpen() && menu_.screen() != Menu::SC_REMATCH ? 3.0f : 0.0f; }
+    bool inLobby() const { return inLobby_; }
+    Mode mode() const { return mode_; }
+    Lobby& lobby() { return lobby_; }
+    const Lobby& lobby() const { return lobby_; }
+    MirrorSetup lobbyMirror(const glm::vec3& eye) const;   // enabled only while you are in or near the wardrobe
+    void enterPad(int pad);                                 // what stepping on a mode pad does (also for tests)
+    void startRematch(int enemy);
+    int modeHp() const { return modeHp_; }
+    int rushIndex() const { return rushIndex_; }
     bool blackout() const;                 // the view is covered
     bool takeSaveRequest() { bool r = saveRequested_; saveRequested_ = false; return r; }
     const SaveFile& saveFile() const { return save_; }
@@ -68,6 +80,10 @@ private:
     SaveSlot snapshot() const;
     void saveAtStar(int star);
     void beginEncounter(int idx, const glm::vec3& head);
+    void beginBattle(int enemy, int enc, const glm::vec3& returnTo);
+    void finishModeBattle();
+    void backToLobby(int pad, const std::vector<std::string>& banner);
+    glm::vec3 storyReturnPoint() const;
     void finishBattle();
     void zoneMusic(const glm::vec3& head);
     BattleOptions battleOptions() const;
@@ -82,14 +98,18 @@ private:
     Story story_;
     Ruins ruins_;
     Deep deep_;
+    Lobby lobby_;
     Battle battle_;
     Menu menu_;
     SaveSlot cur_, checkpoint_;
     int slot_ = 0, hp_ = 20, enc_ = -1, lastRoom_ = -2;
-    glm::vec3 returnPoint_{0};
+    glm::vec3 returnPoint_{0}, storyPos_{0};
+    bool inLobby_ = true, storyPosValid_ = false, firstOpen_ = true;
+    Mode mode_ = M_STORY;
+    int battleEnemy_ = 0, rushIndex_ = 0, modeHp_ = 20, modePad_ = 0;
     bool needOpen_ = true, saveRequested_ = false, prevPause_ = false, shownLast_ = false, endingMusic_ = false;
     glm::vec3 head_{0}, fwd_{0, 0, -1};
     HandIn hands_[2];
-    std::vector<glm::vec3> ruinsPos_, deepPos_;
-    std::vector<uint32_t> ruinsIdx_, deepIdx_;
+    std::vector<glm::vec3> ruinsPos_, deepPos_, lobbyPos_;
+    std::vector<uint32_t> ruinsIdx_, deepIdx_, lobbyIdx_;
 };

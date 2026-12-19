@@ -254,6 +254,19 @@ void App::tick() {
                 hatFrame(loco_.headWorld(), headForward, top, yaw);
                 hub_.buildHats(top, yaw, scene.hats);
             }
+            if (decorOn_ && mapOn_ && avatarOn_ && !kEnableHub) {   // the lobby's mirror shows you (and the cosmetic you wear)
+                const MirrorSetup mir = game_.lobbyMirror(loco_.headWorld());
+                if (mir.enabled) {
+                    scene.mirror = mir;
+                    Profile p = hub_.profile();
+                    p.cosmetic = game_.saveFile().settings.cosmetic;
+                    hub_.setProfile(p);
+                    glm::vec3 top;
+                    float yaw;
+                    hatFrame(loco_.headWorld(), headForward, top, yaw);
+                    hub_.buildHats(top, yaw, scene.hats);
+                }
+            }
             renderer_.render(idx, scene);
             xr_.releaseImage();
             submitted = true;

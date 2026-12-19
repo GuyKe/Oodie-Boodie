@@ -120,7 +120,7 @@ void Menu::layout() {
     case SC_BESTIARY:
         for (int i = 0; i < EN_COUNT; ++i) {
             const bool seen = save_ && ((save_->slots[save_->lastSlot].seen >> i) & 1u);
-            add(BEST0 + i, seen ? enemyDef(i).name : "???", -0.65f, 0.62f - 0.19f * i, 0.5f, 0.075f, seen ? DC_WHITE : DC_STONE, seen);
+            add(BEST0 + i, seen ? enemyDef(i).name : "???", -0.65f, 0.62f - 0.15f * i, 0.5f, 0.075f, seen ? DC_WHITE : DC_STONE, seen);
         }
         add(BACK, "BACK", 0, -0.85f, 0.3f, 0.07f, DC_STONE);
         break;
@@ -128,9 +128,17 @@ void Menu::layout() {
         add(BACK, "BACK", 0, -0.85f, 0.3f, 0.07f, DC_STONE);
         break;
     case SC_PAUSE:
-        add(RESUME, "RESUME", 0, 0.2f, 0.42f, 0.085f, DC_GOLD);
-        add(PAUSE_SETTINGS, "SETTINGS", 0, 0.0f, 0.42f, 0.085f);
-        add(QUIT, "QUIT TO TITLE", 0, -0.2f, 0.5f, 0.085f, DC_RED);
+        add(RESUME, "RESUME", 0, 0.3f, 0.42f, 0.085f, DC_GOLD);
+        add(PAUSE_SETTINGS, "SETTINGS", 0, 0.1f, 0.42f, 0.085f);
+        if (lobbyButton_) add(PAUSE_LOBBY, "RETURN TO LOBBY", 0, -0.1f, 0.55f, 0.085f, DC_SKY);
+        add(QUIT, "QUIT TO TITLE", 0, lobbyButton_ ? -0.3f : -0.1f, 0.5f, 0.085f, DC_RED);
+        break;
+    case SC_REMATCH:
+        for (int i = 0; i < EN_COUNT; ++i) {
+            const bool met = (seen_ >> i) & 1u;
+            add(REM0 + i, met ? enemyDef(i).name : "???", i < 5 ? -0.62f : 0.62f, 0.55f - 0.25f * (i < 5 ? i : i - 5), 0.55f, 0.085f, met ? (enemyDef(i).boss ? DC_GOLD : DC_WHITE) : DC_STONE, met);
+        }
+        add(BACK, "BACK", 0, -0.82f, 0.3f, 0.07f, DC_STONE);
         break;
     case SC_CONFIRM_DELETE:
         add(YES, "YES, DELETE", -0.5f, -0.2f, 0.42f, 0.085f, DC_RED);
@@ -148,6 +156,9 @@ void Menu::activate(int id) {
         if (t != SC_NONE) {
             ev(SND_BACK);
             go(t);
+        } else if (screen_ == SC_REMATCH) {
+            ev(SND_BACK);
+            action_.type = Action::RESUME;
         }
         return;
     }
@@ -212,6 +223,13 @@ void Menu::activate(int id) {
         if (id == RESUME) action_.type = Action::RESUME;
         else if (id == PAUSE_SETTINGS) go(SC_SETTINGS);
         else if (id == QUIT) action_.type = Action::QUIT_TO_TITLE;
+        else if (id == PAUSE_LOBBY) action_.type = Action::TO_LOBBY;
+        break;
+    case SC_REMATCH:
+        if (id >= REM0 && id < REM0 + EN_COUNT && ((seen_ >> (id - REM0)) & 1u)) {
+            action_.type = Action::REMATCH;
+            action_.slot = id - REM0;
+        }
         break;
     default: break;
     }
@@ -359,7 +377,7 @@ void Menu::buildDecor(const glm::vec3& eye, float time, DecorMesh& out) const {
             const bool seen = (s.seen >> i) & 1u;
             if (!seen) continue;
             const char* st = ((s.sparedMask >> i) & 1u) ? "SPARED" : ((s.killedMask >> i) & 1u) ? "DEFEATED" : "MET";
-            textL(st, -0.1f - DecorBuilder::textWidth(st, 0.007f), 0.62f - 0.19f * i, 0.007f, ((s.sparedMask >> i) & 1u) ? DC_YELLOW : DC_STONE);
+            textL(st, -0.1f - DecorBuilder::textWidth(st, 0.007f), 0.62f - 0.15f * i, 0.007f, ((s.sparedMask >> i) & 1u) ? DC_YELLOW : DC_STONE);
         }
         if (bestSel_ >= 0) {
             const EnemyDef& d = enemyDef(bestSel_);
@@ -382,6 +400,11 @@ void Menu::buildDecor(const glm::vec3& eye, float time, DecorMesh& out) const {
     case SC_PAUSE:
         text("PAUSED", 0, 0.7f, 0.018f, DC_YELLOW);
         text("* YOU TAKE A BREATH.", 0, -0.6f, 0.009f, DC_STONE);
+        break;
+    case SC_REMATCH:
+        text("REMATCH HALL", 0, 0.88f, 0.016f, DC_VIOLET);
+        text("* WHO WILL YOU FACE AGAIN?", 0, 0.76f, 0.0085f, DC_LAVENDER);
+        text("NOTHING IS SAVED HERE. LOSE, AND YOU WAKE IN THE LOBBY.", 0, -0.62f, 0.0062f, DC_STONE);
         break;
     default: break;
     }

@@ -55,9 +55,11 @@ struct Sim {
         loco.setFreeHands(true);
     }
     glm::vec3 head() const { return loco.headWorld(); }
+    bool lobbyHere() const { return head().x > 255.0f; }
 
     void tick(float dt = 1.0f / 72.0f, bool skip = false, bool pause = false) {
         loco.setFreeHands(game.freeMode());
+        loco.setHover(game.hoverHeight());
         loco.update(dt, kHeadLocal, kHandsLocal);
         Game::Input in;
         in.dt = dt;
@@ -277,8 +279,14 @@ int runGameTest() {
         sim.game.menu().activate(Menu::SLOT0);
         sim.tick();
         check(sim.game.state() == Game::G_PLAY && !sim.game.inMenu(), "choosing an empty file starts a new game");
-        check(!sim.game.story().done(), "a new game starts with Snappy's tutorial");
-        check(!sim.music.empty() && sim.music.back() == MUS_OPENING, "the opening theme plays when you enter the game");
+        check(sim.game.inLobby() && sim.lobbyHere(), "a new game starts in the lobby, not in the caves", sim.head().x);
+        check(sim.game.hoverHeight() == 0.0f, "the menu is closed, so you drop to the floor");
+        check(!sim.game.story().done(), "the story has not begun");
+        sim.music.clear();
+        sim.game.enterPad(Lobby::PAD_STORY);
+        sim.settle(10);
+        check(!sim.game.inLobby() && !sim.lobbyHere(), "the story pad leaves the lobby for the caves", sim.head().x);
+        check(!sim.music.empty() && sim.music.back() == MUS_OPENING, "the opening theme plays when the tutorial starts");
         // pause and quit
         sim.tick(1.0f / 72.0f, false, true);
         sim.tick(1.0f / 72.0f, false, false);
@@ -300,6 +308,8 @@ int runGameTest() {
         sim.tick();
         sim.game.menu().activate(Menu::PLAY);
         sim.game.menu().activate(Menu::SLOT0);
+        sim.settle(30);
+        sim.game.enterPad(Lobby::PAD_STORY);
         sim.settle(30);
         check(sim.game.state() == Game::G_PLAY && sim.game.story().done(), "continuing skips the tutorial");
         check(sim.head().x > L.ruinMin[0].x && sim.head().x < L.ruinMax[0].x, "a file with no star puts you at the start of the ruins", sim.head().x);
@@ -325,6 +335,8 @@ int runGameTest() {
         sim.tick();
         sim.game.menu().activate(Menu::PLAY);
         sim.game.menu().activate(Menu::SLOT0);
+        sim.settle(30);
+        sim.game.enterPad(Lobby::PAD_STORY);
         sim.settle(30);
         sim.encounterLog.clear();
         sim.results.clear();
@@ -368,6 +380,8 @@ int runGameTest() {
             sim2.tick();
             sim2.game.menu().activate(Menu::PLAY);
             sim2.game.menu().activate(Menu::SLOT0);
+            sim2.settle(60);
+            sim2.game.enterPad(Lobby::PAD_STORY);
             sim2.settle(60);
             check(sim2.game.deep().isDone(0) && sim2.game.deep().isDone(1) && sim2.game.ruins().switchesSolved() && sim2.game.ruins().gemsSolved(), "loading the file restores solved rooms");
             float dd = sim2.walkTo(roomCentre(3) + glm::vec3(-4.0f, 0, 0), BattleBot::SPARE, 72 * 10);
@@ -440,9 +454,121 @@ int runGameTest() {
         s2.game.menu().activate(Menu::PLAY);
         s2.game.menu().activate(Menu::SLOT0);
         s2.settle(30);
+        s2.game.enterPad(Lobby::PAD_STORY);
+        s2.settle(30);
         s2.walkTo(roomCentre(0) + glm::vec3(2.0f, 0, 0), BattleBot::KILL);
         check(!s2.results.empty() && s2.results[0] == BR_WON_KILL, "attacking wins the fight the violent way");
         check(s2.game.progress().killed == 1 && (s2.game.progress().killedMask & 1u), "the kill is counted and in the bestiary");
+    }
+    std::printf("6. The lobby: the Core, the wardrobe, the mode hall and the gallery\n");
+    {
+        Sim lb;
+        lb.setup();
+        const LobbyLayout& LL = lobbyLayout();
+        SaveFile sf;
+        sf.slots[0] = usedSlot(-1);
+        sf.slots[0].seen = 0x1ffu;
+        sf.slots[0].embers = 10;
+        lb.start(sf, spawn);
+        lb.tick();
+        check(lb.lobbyHere(), "the game opens in the lobby", lb.head().x);
+        lb.settle(120);
+        check(lb.game.inMenu() && lb.game.hoverHeight() > 2.0f, "the title menu floats you above the Core's floor");
+        check(lb.head().y > 2.0f, "...and you really are up in the air", lb.head().y);
+        lb.game.menu().activate(Menu::PLAY);
+        lb.game.menu().activate(Menu::SLOT0);
+        lb.settle(300);
+        check(!lb.game.inMenu() && lb.game.hoverHeight() == 0.0f && lb.head().y < 2.0f, "closing the menu drops you to the floor", lb.head().y);
+        check(lb.lobbyHere() && lb.game.inLobby(), "you are still in the lobby");
+        // the wings
+        float d = lb.walkTo({LL.spawn.x - 8.0f, 0, LL.spawn.z}, BattleBot::SPARE, 72 * 12);
+        check(d < 0.8f, "walk out through the wardrobe door", d);
+        d = lb.walkTo({0.5f * (LL.min[1].x + LL.max[1].x), 0, 0}, BattleBot::SPARE, 72 * 20);
+        check(d < 0.8f && lb.game.lobby().roomOf(lb.head()) == 1, "...into the wardrobe", d);
+        // wearing a hat: touch the crown's pedestal
+        lb.touch(lb.game.lobby().pedestalPos(COS_CROWN));
+        check(lb.game.saveFile().settings.cosmetic == COS_CROWN, "touching the crown's pedestal puts it on");
+        check(lb.game.takeSaveRequest(), "the choice is saved");
+        check(lb.game.lobbyMirror(lb.head()).enabled, "the mirror is on while you stand in the wardrobe");
+        d = lb.walkTo({LL.spawn.x, 0, LL.spawn.z + 1.0f}, BattleBot::SPARE, 72 * 25);
+        check(d < 0.8f, "back to the Core", d);
+        check(!lb.game.lobbyMirror(lb.head()).enabled, "...where the mirror is off");
+        // the gallery and its jukebox
+        d = lb.walkTo({LL.spawn.x, 0, 0.5f * (LL.min[3].z + LL.max[3].z)}, BattleBot::SPARE, 72 * 25);
+        check(d < 0.8f && lb.game.lobby().roomOf(lb.head()) == 3, "the gallery's door leads north", d);
+        lb.music.clear();
+        lb.touch(lb.game.lobby().discPos(4));
+        check(!lb.music.empty() && lb.music.back() == MUS_BATTLE, "touching a record plays that track");
+        DecorMesh dyn;
+        lb.game.buildDynamic(dyn, lb.head(), 1.0f);
+        check(dyn.vertices.size() > 1000 && dyn.vertices.size() < 60000, "the gallery (statues of everyone you met) fits the dynamic mesh", (double)dyn.vertices.size());
+        // the mode hall
+        d = lb.walkTo({LL.spawn.x, 0, LL.spawn.z + 1.0f}, BattleBot::SPARE, 72 * 25);
+        d = lb.walkTo({LL.max[2].x - 12.0f, 0, 0}, BattleBot::SPARE, 72 * 40);
+        check(d < 0.8f && lb.game.lobby().roomOf(lb.head()) == 2, "the mode hall's door leads east", d);
+        lb.game.buildDynamic(dyn, lb.head(), 1.0f);
+        check(dyn.vertices.size() < 60000, "the mode hall fits the dynamic mesh", (double)dyn.vertices.size());
+        // a pad charges while you stand on it: the boss rush
+        lb.encounterLog.clear();
+        lb.results.clear();
+        d = lb.walkTo(lb.game.lobby().padPos(Lobby::PAD_RUSH), BattleBot::SPARE, 72 * 20);
+        check(d < 0.8f, "walk onto the boss rush pad", d);
+        lb.settle(30);
+        check(lb.game.lobby().padCharge(Lobby::PAD_RUSH) > 0.0f, "standing on it charges it");
+        lb.settle(72 * 2);
+        check(lb.game.mode() == Game::M_RUSH, "a full charge starts the boss rush");
+        lb.playBattle(BattleBot::SPARE, true);   // plays all three fights through
+        check(lb.results.size() == 3, "three bosses were fought back to back", (double)lb.results.size());
+        check(lb.game.deep().doneMask() == 0, "the rush does not touch the story's progress", lb.game.deep().doneMask());
+        check(lb.game.inLobby() && lb.game.mode() == Game::M_STORY && lb.lobbyHere(), "afterwards you are back in the lobby");
+        check(lb.game.progress().embers >= 35, "the rush pays 25 embers", lb.game.progress().embers);
+        // the rematch hall
+        lb.settle(72 * 4);
+        lb.results.clear();
+        lb.game.enterPad(Lobby::PAD_REMATCH);
+        lb.tick();
+        check(lb.game.inMenu() && lb.game.menu().screen() == Menu::SC_REMATCH, "the rematch pad opens the monster list");
+        lb.game.menu().activate(Menu::REM0 + EN_WICKLING);
+        lb.tick();
+        lb.playBattle(BattleBot::STALL, false);
+        check(lb.results.size() == 1 && lb.results[0] == BR_DIED, "a rematch can be lost...");
+        lb.settle(72 * 3);
+        check(lb.game.inLobby() && lb.lobbyHere() && lb.game.state() == Game::G_PLAY, "...and you wake up in the lobby");
+        check(!lb.game.deep().isDone(1), "a rematch leaves the story alone");
+        // Snappy's class and carrying on
+        lb.game.enterPad(Lobby::PAD_STORY);
+        lb.settle(60);
+        check(!lb.game.inLobby() && !lb.lobbyHere() && lb.game.state() == Game::G_PLAY, "the story pad takes a finished file back to the ruins", lb.head().x);
+        const float ruinsX = lb.head().x;
+        lb.walkTo({lb.head().x + 1.0f, 0, lb.head().z}, BattleBot::SPARE, 72 * 3);
+        lb.tick(1.0f / 72.0f, false, true);
+        lb.tick(1.0f / 72.0f, false, false);
+        check(lb.game.inMenu() && lb.game.menu().screen() == Menu::SC_PAUSE, "the pause menu opens in the ruins");
+        bool hasLobby = false;
+        for (const Menu::Btn& bt : lb.game.menu().buttons()) hasLobby |= bt.id == Menu::PAUSE_LOBBY;
+        check(hasLobby, "...with a RETURN TO LOBBY button");
+        lb.game.menu().activate(Menu::PAUSE_LOBBY);
+        lb.settle(30);
+        check(lb.game.inLobby() && lb.lobbyHere(), "which takes you back to the Core");
+        lb.game.enterPad(Lobby::PAD_STORY);
+        lb.settle(30);
+        check(std::fabs(lb.head().x - ruinsX) < 3.0f, "and the story pad puts you back where you were", lb.head().x - ruinsX);
+        lb.game.enterPad(Lobby::PAD_TRAINING);   // not in the lobby any more: ignored
+        check(lb.game.story().done(), "pads do nothing outside the lobby");
+    }
+    {   // Snappy's class from the lobby of a finished file replays the tutorial
+        Sim tr;
+        tr.setup();
+        SaveFile sf;
+        sf.slots[0] = usedSlot(-1);
+        tr.start(sf, spawn);
+        tr.tick();
+        tr.game.menu().activate(Menu::PLAY);
+        tr.game.menu().activate(Menu::SLOT0);
+        tr.settle(60);
+        tr.game.enterPad(Lobby::PAD_TRAINING);
+        tr.settle(60);
+        check(!tr.game.inLobby() && !tr.game.story().done() && !tr.lobbyHere(), "Snappy's class starts the tutorial again");
     }
     std::printf("%s (%d failed)\n", g_fail ? "GAME TEST FAILED" : "game test passed", g_fail);
     return g_fail ? 1 : 0;

@@ -40,7 +40,15 @@ void buildScene(SceneFrame& out, const XrFrame& frame, bool handMarkers, bool ma
             glm::vec3 p = tunnelPoint(0.2f + 0.3f * i) + glm::vec3(0, 3.0f * kMapScale, 0);
             out.lights[2 + i] = {{p.x, p.y, p.z, 13.0f * kMapScale}, {1.0f, 0.65f, 0.25f, 0.8f}};  // lanterns along the tunnel
         }
-        if (out.eyePos[0].x > L.room2Center.x + L.room2Radius * 0.5f) {  // in the ruins: light the four nearest rooms, each with its own colour
+        if (out.eyePos[0].x > 255.0f) {  // in the lobby: the hub and its three wings, each with its own colour
+            const LobbyLayout& LL = lobbyLayout();
+            static const glm::vec4 cols[LobbyLayout::kRooms] = {{0.55f, 0.9f, 1.0f, 1.5f}, {1.0f, 0.7f, 0.9f, 1.3f}, {1.0f, 0.72f, 0.45f, 1.4f}, {0.75f, 0.6f, 1.0f, 1.3f}};
+            static const float lift[LobbyLayout::kRooms] = {5.0f, 3.0f, 4.5f, 3.8f}, rad[LobbyLayout::kRooms] = {18.0f, 12.0f, 18.0f, 16.0f};
+            for (int i = 0; i < LobbyLayout::kRooms; ++i) {
+                const glm::vec3 c = 0.5f * (LL.min[i] + LL.max[i]);
+                out.lights[i] = {{c.x, lift[i], c.z, rad[i]}, cols[i]};
+            }
+        } else if (out.eyePos[0].x > L.room2Center.x + L.room2Radius * 0.5f) {  // in the ruins: light the four nearest rooms, each with its own colour
             struct Zone { glm::vec4 color; float lift, radius; };
             static const Zone zones[MapLayout::kRuinRooms] = {
                 {{1.0f, 0.78f, 0.95f, 0.95f}, 2.2f, 11.0f}, {{1.0f, 0.78f, 0.95f, 0.95f}, 2.2f, 11.0f}, {{1.0f, 0.95f, 0.6f, 1.1f}, 2.2f, 10.0f},

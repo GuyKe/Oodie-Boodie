@@ -194,6 +194,7 @@ int runMapTest() {
         zones.push_back({"room 2 east", L.room2Center + glm::vec3(L.room2Radius * 0.7f, 1.0f, 0)});
         for (int i = 0; i <= 3; ++i) zones.push_back({"tunnel 3", L.tunnel3Start + glm::vec3(1.0f + 1.2f * i, 0.9f, 0)});
         for (int i = 0; i < MapLayout::kRuinRooms; ++i) zones.push_back({"ruin room", 0.5f * (L.ruinMin[i] + L.ruinMax[i]) + glm::vec3(0, -1.5f, 0)});
+        for (int i = 0; i < LobbyLayout::kRooms; ++i) zones.push_back({"lobby room", 0.5f * (lobbyLayout().min[i] + lobbyLayout().max[i]) + glm::vec3(0, -1.5f, 0)});
         std::mt19937 rng(99);
         std::normal_distribution<float> g(0.0f, 1.0f);
         int bad = 0;
@@ -216,6 +217,22 @@ int runMapTest() {
             bad += escaped > 0;
         }
         check(bad == 0, "no ray from inside any tunnel or room escapes the level", bad);
+    }
+    std::printf("B3b. The lobby\n");
+    {
+        const LobbyLayout& LL = lobbyLayout();
+        CastHit h;
+        const glm::vec3 c = LL.spawn + glm::vec3(0, 1.0f, 0);
+        check(world.sphereCast(c, 0.1f, {0, -1, 0}, 3.0f, h) && std::abs(h.point.y) < 0.05f, "the hub has a floor");
+        // every wing is reachable through its doorway: a body-sized sphere runs from the hub into each room without touching anything
+        const glm::vec3 targets[3] = {0.5f * (LL.min[1] + LL.max[1]), 0.5f * (LL.min[2] + LL.max[2]), 0.5f * (LL.min[3] + LL.max[3])};
+        for (int i = 0; i < 3; ++i) {
+            glm::vec3 t = targets[i];
+            t.y = 1.0f;
+            const glm::vec3 d = t - c;
+            check(!world.sphereCast(c, 0.3f, glm::normalize(d), glm::length(d), h), i == 0 ? "the wardrobe's door is open" : i == 1 ? "the mode hall's door is open" : "the gallery's door is open");
+        }
+        check(world.sphereCast(c, 0.1f, {0, 0, 1}, 30.0f, h) && std::abs(h.point.z - LL.max[0].z) < 0.05f, "the hub's south wall is solid");
     }
     std::printf("B4. The way through the ruins\n");
     {

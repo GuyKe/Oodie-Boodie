@@ -12,15 +12,17 @@
 // Pure logic + geometry (testable headless): the Game owns one and acts on its actions.
 class Menu {
 public:
-    enum Screen { SC_NONE, SC_TITLE, SC_FILES, SC_AVATAR, SC_SETTINGS, SC_EXTRAS, SC_BESTIARY, SC_CREDITS, SC_PAUSE, SC_CONFIRM_DELETE };
+    enum Screen { SC_NONE, SC_TITLE, SC_FILES, SC_AVATAR, SC_SETTINGS, SC_EXTRAS, SC_BESTIARY, SC_CREDITS, SC_PAUSE, SC_CONFIRM_DELETE, SC_REMATCH };
     struct Action {
-        enum Type { NONE, PLAY_SLOT, RESUME, QUIT_TO_TITLE, SETTINGS_CHANGED, SAVE_CHANGED } type = NONE;
+        enum Type { NONE, PLAY_SLOT, RESUME, QUIT_TO_TITLE, SETTINGS_CHANGED, SAVE_CHANGED, TO_LOBBY, REMATCH } type = NONE;
         int slot = 0;
     };
-    enum Id { BACK = 9, SLOT0 = 10, DEL0 = 20, COS0 = 40, MUSIC_DN = 50, MUSIC_UP, SFX_DN, SFX_UP, TEXT_DN, TEXT_UP, DIFF, EXTRA_BEST = 60, EXTRA_CREDITS, BEST0 = 70, RESUME = 80, PAUSE_SETTINGS, QUIT,
-              YES = 90, NO, PLAY = 1, AVATAR, SETTINGS, EXTRAS, KEY_DEL = 99, KEY0 = 100 };
+    enum Id { BACK = 9, SLOT0 = 10, DEL0 = 20, COS0 = 40, MUSIC_DN = 50, MUSIC_UP, SFX_DN, SFX_UP, TEXT_DN, TEXT_UP, DIFF, EXTRA_BEST = 60, EXTRA_CREDITS, BEST0 = 70, RESUME = 80, PAUSE_SETTINGS, QUIT, PAUSE_LOBBY,
+              YES = 90, NO, PLAY = 1, AVATAR, SETTINGS, EXTRAS, KEY_DEL = 99, KEY0 = 100, REM0 = 300 };
 
     void setSave(SaveFile* f) { save_ = f; }
+    void setLobbyButton(bool on) { lobbyButton_ = on; }   // the pause menu offers RETURN TO LOBBY
+    void setSeen(uint32_t mask) { seen_ = mask; }          // the monsters you can rematch
     void open(Screen s, const glm::vec3& head, const glm::vec3& headForward);
     void close() { screen_ = SC_NONE; }
     void recenter(const glm::vec3& head, const glm::vec3& headForward);  // move the panel in front of the head without changing the screen
@@ -69,6 +71,8 @@ private:
     std::vector<StoryEvent> events_;
     Action action_;
     float clock_ = 0;
+    bool lobbyButton_ = false;
+    uint32_t seen_ = 0;
     int flavor_ = 0;
     uint32_t rng_ = 77;
 };

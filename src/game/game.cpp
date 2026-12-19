@@ -30,15 +30,20 @@ void Game::init(const MapLayout& layout, const glm::vec3& spawnFloor, const Save
     story_.init(L_);
     ruins_.init(L_);
     deep_.init(L_);
+    lobby_.init(lobbyLayout());
     menu_.setSave(&save_);
     state_ = G_MENU;
     needOpen_ = true;
+    inLobby_ = true;
+    firstOpen_ = true;
+    mode_ = M_STORY;
+    storyPosValid_ = false;
     slot_ = save_.lastSlot;
     events_.clear();
     cur_ = checkpoint_ = SaveSlot{};
 }
 
-bool Game::freeMode() const { return menu_.isOpen() || state_ == G_BATTLE || state_ == G_FADE_TO_BATTLE || state_ == G_FADE_FROM_BATTLE || story_.inArena(); }
+bool Game::freeMode() const { return menu_.isOpen() || inLobby_ || state_ == G_BATTLE || state_ == G_FADE_TO_BATTLE || state_ == G_FADE_FROM_BATTLE || story_.inArena(); }
 
 bool Game::blackout() const {
     switch (state_) {
@@ -84,13 +89,13 @@ void Game::startSlot(int slot) {
     stateT_ = 0;
     lastRoom_ = -2;
     endingMusic_ = false;
+    inLobby_ = true;
+    mode_ = M_STORY;
+    storyPosValid_ = false;
     if (s.used) {
         story_.skipToDone();
         applyProgress(s);
         checkpoint_ = s;
-        const glm::vec3 p = s.star >= 0 ? deep_.respawnPos(s.star) : respawnPoint();
-        emit(StoryEvent::Teleport, 0, p, 1.0f);
-        zoneMusic(p + glm::vec3(0, 1, 0));
     } else {
         SaveSlot fresh;
         fresh.name = save_.settings.name;
@@ -98,23 +103,31 @@ void Game::startSlot(int slot) {
         applyProgress(fresh);
         checkpoint_ = SaveSlot{};
         cur_.name = save_.settings.name;
-        emit(StoryEvent::Teleport, 0, spawn_ + glm::vec3(0, 3.0f, 0), -2.0f);  // -2: drop in from the menu's height, crawl height, the caves
-        emit(StoryEvent::Music, MUS_OPENING);
     }
+    lobby_.setCosmetic(save_.settings.cosmetic);
+    lobby_.setPadsLocked(2.0f);
+    // you are already in the lobby (the title floats over its centre): the menu closes and you drop to the floor
+    if (!lobby_.inside(head_)) emit(StoryEvent::Teleport, 0, lobby_.spawn(), 1.0f);
+    emit(StoryEvent::Music, MUS_MENU);
 }
 
 void Game::returnToTitle() {
     story_.init(L_);
     ruins_.init(L_);
     deep_.init(L_);
+    lobby_.init(lobbyLayout());
     state_ = G_MENU;
     needOpen_ = true;
-    emit(StoryEvent::Teleport, 0, spawn_, -1.0f);
+    inLobby_ = true;
+    mode_ = M_STORY;
+    storyPosValid_ = false;
+    emit(StoryEvent::Teleport, 0, lobby_.spawn(), 1.0f);
     emit(StoryEvent::Music, MUS_MENU);
 }
 
 void Game::openPause(const glm::vec3& head, const glm::vec3& fwd) {
     if (state_ != G_PLAY || menu_.isOpen()) return;
+    menu_.setLobbyButton(!inLobby_ && mode_ == M_STORY && story_.done());
     menu_.open(Menu::SC_PAUSE, head, fwd);
 }
 
@@ -139,7 +152,7 @@ void Game::saveAtStar(int star) {
 
 BattleOptions Game::battleOptions() const {
     BattleOptions o;
-    o.playerHp = hp_;
+    o.playerHp = mode_ == M_STORY ? hp_ : modeHp_;
     o.playerMaxHp = cur_.maxHp;
     o.difficulty = save_.settings.gentle ? 0.7f : 1.0f;
     o.textSpeed = save_.settings.textSpeed;
@@ -148,9 +161,14 @@ BattleOptions Game::battleOptions() const {
 }
 
 void Game::beginEncounter(int idx, const glm::vec3& head) {
-    enc_ = idx;
     const int room = Deep::encounter(idx).room;
-    returnPoint_ = {head.x, L_.ruinMin[room].y, 0.5f * (L_.ruinMin[room].z + L_.ruinMax[room].z)};
+    beginBattle(Deep::encounter(idx).enemy, idx, {head.x, L_.ruinMin[room].y, 0.5f * (L_.ruinMin[room].z + L_.ruinMax[room].z)});
+}
+
+void Game::beginBattle(int enemy, int enc, const glm::vec3& returnTo) {
+    enc_ = enc;
+    battleEnemy_ = enemy;
+    returnPoint_ = returnTo;
     state_ = G_FADE_TO_BATTLE;
     stateT_ = 0;
     stateTeleported_ = false;
@@ -170,6 +188,10 @@ void Game::finishBattle() {
         emit(StoryEvent::Music, MUS_NONE);
         return;
     }
+    if (mode_ != M_STORY) {
+        finishModeBattle();
+        return;
+    }
     deep_.markDone(enc_);
     cur_.seen |= 1u << d.id;
     if (r == BR_WON_SPARE) {
@@ -186,6 +208,107 @@ void Game::finishBattle() {
     if (r != BR_FLED) cur_.embers += d.reward;
 }
 
+void Game::finishModeBattle() {
+    const BattleResult r = battle_.result();
+    const EnemyDef& d = battle_.def();
+    cur_.seen |= 1u << d.id;
+    modeHp_ = std::min(cur_.maxHp, battle_.playerHp() + (r == BR_WON_SPARE ? 6 : 3));
+    static const int kRush[3] = {EN_MORTAR, EN_LANTERNMOTHER, EN_ECHOKING};
+    if (mode_ == M_RUSH && rushIndex_ + 1 < 3) {   // straight on to the next boss, after a short breath
+        ++rushIndex_;
+        beginBattle(kRush[rushIndex_], -1, returnPoint_);
+        return;
+    }
+    std::vector<std::string> banner;
+    if (mode_ == M_RUSH) {
+        cur_.embers += 25;
+        if (save_.slots[slot_].used) { save_.slots[slot_].embers = cur_.embers; saveRequested_ = true; }
+        banner = {"BOSS RUSH CLEARED!", "+25 EMBERS", "HP LEFT " + std::to_string(modeHp_) + "/" + std::to_string(cur_.maxHp)};
+    } else {
+        banner = {"REMATCH OVER", r == BR_WON_SPARE ? "YOU SHOWED MERCY." : r == BR_WON_KILL ? "YOU WON." : "YOU LEFT."};
+    }
+    state_ = G_FADE_FROM_BATTLE;
+    stateT_ = 0;
+    stateTeleported_ = false;
+    lobby_.showBanner(banner);
+}
+
+void Game::backToLobby(int pad, const std::vector<std::string>& banner) {
+    (void)banner;
+    inLobby_ = true;
+    mode_ = M_STORY;
+    lastRoom_ = -2;
+    lobby_.setPadsLocked(2.5f);
+    emit(StoryEvent::Teleport, 0, lobby_.returnPoint(pad), 1.0f);
+    emit(StoryEvent::Music, MUS_MENU);
+}
+
+glm::vec3 Game::storyReturnPoint() const {
+    const int room = deep_.roomOf(head_);
+    if (room >= 0) return {head_.x, L_.ruinMin[room].y, 0.5f * (L_.ruinMin[room].z + L_.ruinMax[room].z)};
+    return respawnPoint();
+}
+
+MirrorSetup Game::lobbyMirror(const glm::vec3& eye) const {
+    MirrorSetup m = lobby_.mirror();
+    m.enabled = inLobby_ && eye.x > 255.0f && eye.x < lobbyLayout().min[0].x + 1.0f;
+    return m;
+}
+
+void Game::enterPad(int pad) {
+    if (!inLobby_) return;
+    modePad_ = pad;
+    switch (pad) {
+    case Lobby::PAD_STORY:
+        mode_ = M_STORY;
+        inLobby_ = false;
+        if (!story_.done() && checkpoint_.used) story_.skipToDone();   // a file that was only replaying the tutorial
+        if (storyPosValid_ && story_.done()) {
+            emit(StoryEvent::Teleport, 0, storyPos_, 1.0f);
+            lastRoom_ = -2;
+            zoneMusic(storyPos_ + glm::vec3(0, 1, 0));
+        } else if (story_.done()) {
+            const glm::vec3 p = respawnPoint();
+            emit(StoryEvent::Teleport, 0, p, 1.0f);
+            lastRoom_ = -2;
+            zoneMusic(p + glm::vec3(0, 1, 0));
+        } else {
+            story_.init(L_);
+            emit(StoryEvent::Teleport, 0, spawn_, -1.0f);   // the caves: the normal crawl height
+            emit(StoryEvent::Music, MUS_OPENING);
+        }
+        break;
+    case Lobby::PAD_TRAINING:
+        mode_ = M_STORY;
+        inLobby_ = false;
+        storyPosValid_ = false;
+        story_.init(L_);
+        emit(StoryEvent::Teleport, 0, spawn_, -1.0f);
+        emit(StoryEvent::Music, MUS_OPENING);
+        break;
+    case Lobby::PAD_RUSH:
+        mode_ = M_RUSH;
+        inLobby_ = false;
+        rushIndex_ = 0;
+        modeHp_ = cur_.maxHp;
+        beginBattle(EN_MORTAR, -1, lobby_.returnPoint(Lobby::PAD_RUSH));
+        break;
+    case Lobby::PAD_REMATCH:
+        menu_.setSeen(cur_.seen);
+        menu_.open(Menu::SC_REMATCH, head_, fwd_);
+        break;
+    default: break;
+    }
+}
+
+void Game::startRematch(int enemy) {
+    menu_.close();
+    mode_ = M_REMATCH;
+    inLobby_ = false;
+    modeHp_ = cur_.maxHp;
+    beginBattle(enemy, -1, lobby_.returnPoint(Lobby::PAD_REMATCH));
+}
+
 void Game::zoneMusic(const glm::vec3& head) {
     const int room = deep_.roomOf(head);
     if (room == lastRoom_) return;
@@ -199,19 +322,24 @@ void Game::zoneMusic(const glm::vec3& head) {
 }
 
 bool Game::takeCollision(std::vector<glm::vec3>& pos, std::vector<uint32_t>& idx) {
-    std::vector<glm::vec3> p1, p2;
-    std::vector<uint32_t> i1, i2;
-    const bool a = ruins_.takeCollision(p1, i1);
-    const bool b = deep_.takeCollision(p2, i2);
-    if (!a && !b) return false;
-    // each call returns its own whole mesh only when changed; keep the latest of both
-    if (a) { ruinsPos_ = p1; ruinsIdx_ = i1; }
-    if (b) { deepPos_ = p2; deepIdx_ = i2; }
-    pos = ruinsPos_;
-    idx = ruinsIdx_;
-    const uint32_t base = (uint32_t)pos.size();
-    pos.insert(pos.end(), deepPos_.begin(), deepPos_.end());
-    for (uint32_t i : deepIdx_) idx.push_back(base + i);
+    std::vector<glm::vec3> p;
+    std::vector<uint32_t> i;
+    bool any = false;
+    // each part returns its whole mesh only when it changed; keep the latest of all three
+    if (ruins_.takeCollision(p, i)) { ruinsPos_ = p; ruinsIdx_ = i; any = true; }
+    if (deep_.takeCollision(p, i)) { deepPos_ = p; deepIdx_ = i; any = true; }
+    if (lobby_.takeCollision(p, i)) { lobbyPos_ = p; lobbyIdx_ = i; any = true; }
+    if (!any) return false;
+    pos.clear();
+    idx.clear();
+    auto add = [&](const std::vector<glm::vec3>& ps, const std::vector<uint32_t>& is) {
+        const uint32_t base = (uint32_t)pos.size();
+        pos.insert(pos.end(), ps.begin(), ps.end());
+        for (uint32_t k : is) idx.push_back(base + k);
+    };
+    add(ruinsPos_, ruinsIdx_);
+    add(deepPos_, deepIdx_);
+    add(lobbyPos_, lobbyIdx_);
     return true;
 }
 
@@ -220,6 +348,9 @@ void Game::buildStatic(DecorMesh& out) {
     DecorMesh d;
     deep_.buildStatic(d);
     appendDecor(out, d);
+    DecorMesh l;
+    lobby_.buildStatic(l);
+    appendDecor(out, l);
 }
 
 void Game::update(const Input& in) {
@@ -235,6 +366,10 @@ void Game::update(const Input& in) {
     if (!menu_.isOpen()) menuAge_ = 0;
     if (needOpen_) {
         needOpen_ = false;
+        if (firstOpen_) {   // the game starts in the lobby, not in the caves
+            firstOpen_ = false;
+            if (!lobby_.inside(head_)) emit(StoryEvent::Teleport, 0, lobby_.spawn(), 1.0f);
+        }
         menu_.open(Menu::SC_TITLE, head_, fwd_);
         emit(StoryEvent::Music, MUS_MENU);
     }
@@ -253,6 +388,15 @@ void Game::update(const Input& in) {
         case Menu::Action::QUIT_TO_TITLE: menu_.close(); returnToTitle(); menu_.open(Menu::SC_TITLE, head_, fwd_); needOpen_ = false; break;
         case Menu::Action::SETTINGS_CHANGED: saveRequested_ = true; break;
         case Menu::Action::SAVE_CHANGED: saveRequested_ = true; break;
+        case Menu::Action::TO_LOBBY:
+            menu_.close();
+            if (story_.done()) {
+                storyPos_ = storyReturnPoint();
+                storyPosValid_ = true;
+            }
+            backToLobby(Lobby::PAD_STORY, {});
+            break;
+        case Menu::Action::REMATCH: startRematch(a.slot); break;
         default: break;
         }
         if (state_ == G_PLAY && pauseEdge && menu_.isOpen() && menu_.screen() == Menu::SC_PAUSE) menu_.close();
@@ -265,6 +409,20 @@ void Game::update(const Input& in) {
         playClock_ += dt;
         if (pauseEdge && !story_.inArena() && !story_.blackout()) {
             openPause(head_, fwd_);
+            break;
+        }
+        if (inLobby_) {   // the Core: pads, pedestals and the jukebox; nothing of the story runs here
+            lobby_.setCosmetic(save_.settings.cosmetic);
+            lobby_.setStoryLabel(checkpoint_.used || story_.done() ? "CONTINUE" : "NEW GAME");
+            lobby_.update(dt, hands_, head_);
+            collect(lobby_.takeEvents());
+            const int c = lobby_.takeCosmetic();
+            if (c >= 0 && c != save_.settings.cosmetic) {
+                save_.settings.cosmetic = c;
+                saveRequested_ = true;
+            }
+            const int pad = lobby_.takePad();
+            if (pad >= 0) enterPad(pad);
             break;
         }
         // Snappy's tutorial first, then the ruins
@@ -296,7 +454,7 @@ void Game::update(const Input& in) {
         if (!stateTeleported_ && stateT_ >= kFadeMid * 0.5f + 0.15f) {
             stateTeleported_ = true;
             battle_ = Battle();
-            battle_.start(&enemyDef(Deep::encounter(enc_).enemy), L_, battleOptions());
+            battle_.start(&enemyDef(battleEnemy_), L_, battleOptions());
             emit(StoryEvent::Teleport, 0, battle_.arenaStart(), 1.0f);
             collect(battle_.takeEvents());  // the music and the encounter sting
             cur_.seen |= 1u << battle_.def().id;
@@ -315,9 +473,13 @@ void Game::update(const Input& in) {
     case G_FADE_FROM_BATTLE:
         if (!stateTeleported_ && stateT_ >= 0.4f) {
             stateTeleported_ = true;
-            emit(StoryEvent::Teleport, 0, returnPoint_, 1.0f);
-            lastRoom_ = -2;
-            zoneMusic(returnPoint_ + glm::vec3(0, 1, 0));
+            if (mode_ != M_STORY) {
+                backToLobby(modePad_, {});
+            } else {
+                emit(StoryEvent::Teleport, 0, returnPoint_, 1.0f);
+                lastRoom_ = -2;
+                zoneMusic(returnPoint_ + glm::vec3(0, 1, 0));
+            }
         }
         if (stateT_ >= kFadeOut + 0.4f) {
             state_ = G_PLAY;
@@ -325,6 +487,14 @@ void Game::update(const Input& in) {
         }
         break;
     case G_GAMEOVER:
+        if (!stateTeleported_ && stateT_ >= 3.2f && mode_ != M_STORY) {   // a lost rush or rematch: you wake in the lobby
+            stateTeleported_ = true;
+            lobby_.showBanner({mode_ == M_RUSH ? "THE RUSH ENDED AT BOSS " + std::to_string(rushIndex_ + 1) + " OF 3" : "YOU FELL.", "* BUT YOU GET UP."});
+            backToLobby(modePad_, {});
+            state_ = G_FADE_FROM_BATTLE;
+            stateT_ = 0.6f;
+            break;
+        }
         if (!stateTeleported_ && stateT_ >= 3.2f) {
             stateTeleported_ = true;
             // back to the last star: everything after it is undone
@@ -373,7 +543,14 @@ bool Game::buildDynamic(DecorMesh& out, const glm::vec3& eye, float time) {
             any = true;
         }
     }
-    if (state_ != G_MENU && eye.x > L_.tunnel3Start.x - 3.0f && eye.x < L_.arenaCenter.x - 20.0f) {
+    if (lobby_.inside(eye)) {
+        DecorMesh ld;
+        lobby_.buildDynamic(ld, eye, time, state_ == G_MENU ? save_.slots[save_.lastSlot].seen : cur_.seen);
+        appendDecor(out, ld);
+        any = true;
+    }
+    // the ruins and the Deep (rooms along z ~ -6): the arenas lie at z >= 30 and the lobby far to the east
+    if (state_ != G_MENU && !lobby_.inside(eye) && eye.z < 15.0f && eye.x > L_.tunnel3Start.x - 3.0f) {
         DecorMesh rd;
         ruins_.buildDynamic(rd, eye, time);
         appendDecor(out, rd);

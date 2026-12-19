@@ -22,6 +22,7 @@
 #include "world/world_decor.h"
 #include "map_build.h"
 #include "story/story.h"
+#include "story/lobby.h"
 
 int runRenderTest(const char* outPath, bool thirdPerson, bool map) {
     Ruins ruinsView;
@@ -164,6 +165,7 @@ int runRenderTest(const char* outPath, bool thirdPerson, bool map) {
             ruinsView.buildStatic(decor);
             deepView.init(mapLayout());
             { DecorMesh dd; deepView.buildStatic(dd); appendDecor(decor, dd); }
+            { static Lobby lobbyView; lobbyView.init(lobbyLayout()); DecorMesh ld; lobbyView.buildStatic(ld); appendDecor(decor, ld); }
             decor.vertices.insert(decor.vertices.end(), 3, StaticVertex{glm::vec3(0.0f), glm::vec3(0, 1, 0), glm::vec2(0.0f)});
             decor.solid.insert(decor.solid.end(), {(uint32_t)decor.vertices.size() - 3, (uint32_t)decor.vertices.size() - 2, (uint32_t)decor.vertices.size() - 1});
         }
@@ -247,6 +249,23 @@ int runRenderTest(const char* outPath, bool thirdPerson, bool map) {
             DecorMesh md;
             menu.buildDecor(head, 1.0f, md);
             appendDecor(sd, md);
+        }
+        // OODIE_LOBBY="x,y,z": the lobby's moving parts as seen from that point (every monster met, a hat on the stand, track 5 playing)
+        if (const char* ls = std::getenv("OODIE_LOBBY")) {
+            glm::vec3 le(300, 2, 0);
+            std::sscanf(ls, "%f,%f,%f", &le.x, &le.y, &le.z);
+            static Lobby lob;
+            lob.init(lobbyLayout());
+            lob.setCosmetic(COS_CROWN);
+            lob.showBanner({"BOSS RUSH CLEARED!", "+25 EMBERS", "HP LEFT 12/20"});
+            HandIn lh[2];
+            lh[0].active = true;
+            lh[0].pos = lob.discPos(5);
+            lob.update(0.01f, lh, le);
+            DecorMesh lm;
+            lob.buildDynamic(lm, le, 1.7f, 0x1ffu);
+            LOGI("lobby dynamic: %zu vertices, %zu solid, %zu glow indices", lm.vertices.size(), lm.solid.size(), lm.glow.size());
+            appendDecor(sd, lm);
         }
         r.updateDynamicDecor(sd);
     }

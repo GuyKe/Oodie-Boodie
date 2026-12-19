@@ -117,6 +117,7 @@ add_library(oodie_core STATIC
   src/story/story.cpp
   src/story/ruins.cpp
   src/story/deep.cpp
+  src/story/lobby.cpp
   src/game/enemies.cpp
   src/game/creatures.cpp
   src/game/battle.cpp
