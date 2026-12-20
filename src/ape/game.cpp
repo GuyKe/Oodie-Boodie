@@ -63,7 +63,7 @@ bool Game::takeStaticCollision(std::vector<vec3>& pos, std::vector<uint32_t>& id
 }
 
 bool Game::takeExtraCollision(std::vector<vec3>& pos, std::vector<uint32_t>& idx) {
-    if (state_ != S_HUB && mode_ && mode_->takeCollision(pos, idx)) return true;
+    if (state_ != S_HUB && mode_ && mode_->takeCollision(pos, idx)) { extraDirty_ = false; return true; }
     if (extraDirty_) {
         extraDirty_ = false;
         pos.clear();

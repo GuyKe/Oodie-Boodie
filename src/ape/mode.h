@@ -67,7 +67,8 @@ public:
     virtual void collisionDirty(bool& flag) { (void)flag; }
     virtual bool takeCollision(std::vector<glm::vec3>&, std::vector<uint32_t>&) { return false; }   // collision that changes during a run (doors)
     virtual void stun(ModeCtx& c, const glm::vec3& origin, const glm::vec3& dir) { (void)c; (void)origin; (void)dir; }   // the stun gun was fired
-    virtual bool darkFlashlight() const { return true; }   // the head torch is on in this mode
+    virtual bool darkFlashlight() const { return true; }
+    virtual std::vector<glm::vec3> debugActors() const { return {}; }   // positions of the living things you can interact with (tests)   // the head torch is on in this mode
 
     // built once at startup by the game
     MapData& map() { return map_; }

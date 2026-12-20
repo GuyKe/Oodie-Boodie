@@ -104,8 +104,15 @@ add_library(oodie_core STATIC
   src/ape/game.cpp
   src/ape/warehouse.cpp
   src/ape/mode_monster.cpp
-  src/ape/modes_stub.cpp
+  src/ape/mode_hunt.cpp
+  src/ape/enemy.cpp
+  src/ape/mode_base.cpp
+  src/ape/mode_splash.cpp
+  src/ape/mode_games.cpp
+  src/ape/mode_rivalry.cpp
+  src/ape/mode_backrooms.cpp
   src/app/loco_test.cpp
+  src/app/game_test.cpp
   src/locomotion/collision_world.cpp
   src/locomotion/arm_locomotion.cpp
   src/app/render_test.cpp)

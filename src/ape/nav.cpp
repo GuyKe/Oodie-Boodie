@@ -46,13 +46,17 @@ int NavGraph::nearest(const vec3& p) const {
 }
 
 int NavGraph::nearestVisible(const CollisionWorld& w, const vec3& p, float height) const {
-    int best = -1;
-    float bd = 1e30f;
+    // test only the few closest nodes: a cast per node over a big map is far too slow to run every few frames
+    struct C { float d; int i; };
+    std::vector<C> c;
     for (size_t i = 0; i < nodes_.size(); ++i) {
         const float d = glm::length(nodes_[i].p - p);
-        if (d < bd && clear(w, p, nodes_[i].p, 0.15f, height)) { bd = d; best = (int)i; }
+        if (d < 14.0f) c.push_back({d, (int)i});
     }
-    return best >= 0 ? best : nearest(p);
+    const size_t k = std::min<size_t>(c.size(), 6);
+    std::partial_sort(c.begin(), c.begin() + k, c.end(), [](const C& a, const C& b) { return a.d < b.d; });
+    for (size_t j = 0; j < k; ++j) if (clear(w, p, nodes_[c[j].i].p, 0.15f, height)) return c[j].i;
+    return nearest(p);
 }
 
 std::vector<int> NavGraph::path(int from, int to) const {
@@ -107,12 +111,15 @@ vec3 NavWalker::step(const NavGraph& g, const CollisionWorld* w, const vec3& tar
     repath -= dt;
     vec3 goal = target;
     // a clear line to the target: just walk at it
-    const bool direct = w ? NavGraph::clear(*w, pos, target, 0.22f, height) : true;
+    const bool direct = w ? (xzDist(pos, target) < 14.0f && NavGraph::clear(*w, pos, target, 0.22f, height)) : true;
     if (!direct && g.size()) {
         const int gn = g.nearest(target);
         if (repath <= 0 || gn != goalNode || at >= route.size()) {
             route = g.path(w ? g.nearestVisible(*w, pos, height) : g.nearest(pos), gn);
             at = 0;
+            // start from the furthest of the first few nodes we can already see (otherwise a node behind us pulls us back and forth)
+            if (w) for (size_t k = std::min<size_t>(3, route.size() ? route.size() - 1 : 0); k >= 1; --k)
+                if (NavGraph::clear(*w, pos, g.at(route[k]), 0.22f, height)) { at = k; break; }
             goalNode = gn;
             repath = 0.6f;
         }

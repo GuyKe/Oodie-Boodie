@@ -26,7 +26,7 @@ int buildGridNav(NavGraph& g, const CollisionWorld& w, const vec3& lo, const vec
         for (float z = lo.z; z <= hi.z + 1e-3f; z += step) {
             const vec3 p(x, y, z), body = p + vec3(0, 0.8f, 0);
             vec3 push;
-            if (w.depenetrate(body, 0.42f, push) || w.depenetrate(p + vec3(0, 0.3f, 0), 0.3f, push)) continue;
+            if (w.depenetrate(body, 0.42f, push) || w.depenetrate(p + vec3(0, 0.5f, 0), 0.3f, push)) continue;
             CastHit h;
             if (!w.sphereCast(p + vec3(0, 0.5f, 0), 0.05f, {0, -1, 0}, 0.8f, h)) continue;   // nothing to stand on
             g.add(vec3(x, h.point.y, z), tag);

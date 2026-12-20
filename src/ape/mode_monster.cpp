@@ -24,6 +24,7 @@ public:
 
     void begin(ModeCtx& c) override {
         startRun(c);
+        sent_ = false;
         ensureNav();
         rng_ = Rng(c.rng ? c.rng->next() : 5u);
         sv_.clear();
@@ -87,7 +88,10 @@ public:
         first_ = false;
     }
 
+    bool takeCollision(std::vector<vec3>& p, std::vector<uint32_t>& i) override { if (sent_) return false; sent_ = true; warehouseShutterCollision(info_, p, i); return true; }
+
     void draw(DecorBuilder& b, const vec3& eye, float time) const override {
+        warehouseShutter(b, info_, 0);
         for (const Surv& s : sv_) if (s.alive) {
             ApeFigure f = s.fig;
             f.mouth = s.state == S_HELD || s.state == S_THROWN ? 1.0f : (s.state == S_FLEE ? 0.6f : 0.0f);
@@ -142,6 +146,7 @@ public:
         applyMapLights(map_.lights, eye, time, s);
     }
     bool darkFlashlight() const override { return false; }
+    std::vector<vec3> debugActors() const override { std::vector<vec3> v; for (const Surv& s : sv_) if (s.alive) v.push_back(s.fig.pos); return v; }
     void stun(ModeCtx&, const vec3& o, const vec3& d) override {
         for (Surv& s : sv_) if (s.alive && glm::dot(glm::normalize(s.fig.pos - o), d) > 0.95f) s.stun = 3.0f;
     }
@@ -240,6 +245,7 @@ private:
                     if (dw < best) { best = dw; p = P_WAIST; }
                     if (p != P_NONE) {
                         part_ = p;
+                        held_[h] = other;
                         partHand_ = h;
                         partOwner_ = s.id;
                         sep0_ = glm::length(c.hands[0].pos - c.hands[1].pos);
@@ -454,7 +460,7 @@ private:
     vec3 head_{0}, fwd_{0, 0, -1};
     int skin_ = 0;
     Rng rng_{5};
-    bool first_ = true;
+    bool first_ = true, sent_ = false;
 };
 }  // namespace
 

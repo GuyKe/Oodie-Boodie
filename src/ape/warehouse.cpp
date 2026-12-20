@@ -27,10 +27,7 @@ void buildWarehouse(MapData& out, WarehouseInfo& info) {
     g.wall({X1, 0, Z0}, {X1, 0, Z1}, H, 0.6f, DC_CONCRETE, {}, DC_METAL_DK);
     g.wall({X1, 0, Z1}, {X0, 0, Z1}, H, 0.6f, DC_CONCRETE, {}, DC_METAL_DK);
     g.wall({X0, 0, Z1}, {X0, 0, Z0}, H, 0.6f, DC_CONCRETE, {}, DC_METAL_DK);
-    // the shutter (closed: a solid plate beyond the gap)
-    g.solid({0, 2.6f, Z0 - 0.5f}, {4.0f, 2.7f, 0.2f}, DC_METAL, 0);
-    for (int i = 0; i < 9; ++i) g.deco({0, 0.4f + i * 0.58f, Z0 + 0.0f}, {3.9f, 0.04f, 0.05f}, DC_METAL_DK, 0);
-    g.sign({0, 6.2f, Z0 + 0.32f}, {-1, 0, 0}, "EXIT", 0.12f, DC_BLACK, DC_RED, true);
+    g.sign({0, 6.2f, Z0 + 0.32f}, {1, 0, 0}, "EXIT", 0.12f, DC_BLACK, DC_RED, true);
     // roof, trusses, skylight strips
     g.ceilingSlab(X0 - 1, Z0 - 1, X1 + 1, Z1 + 1, H, DC_CONCRETE_DK, 0.5f);
     for (float z = Z0 + 3; z < Z1; z += 6) g.deco({0, H - 0.4f, z}, {X1, 0.25f, 0.15f}, DC_METAL_DK, 0);
@@ -110,10 +107,10 @@ void buildWarehouse(MapData& out, WarehouseInfo& info) {
 
     // spots to hide in: between racks, in lockers, behind containers, in the boiler room, under the catwalk
     for (float z : {-18.0f, -10.0f, 10.0f, 18.0f}) { info.hideSpots.push_back({-13.7f, 0, z}); }
-    info.hideSpots.push_back({14.0f, 0, -19.0f});
+    info.hideSpots.push_back({13.7f, 0, -19.0f});
     info.hideSpots.push_back({11.0f, 0, -9.0f});
-    info.hideSpots.push_back({-16.5f, 0, -22.0f});
-    info.hideSpots.push_back({-17.0f, 0, 12.0f});
+    info.hideSpots.push_back({-17.2f, 0, -20.0f});
+    info.hideSpots.push_back({-17.2f, 0, 9.0f});
     info.hideSpots.push_back({17.5f, 0, 5.0f});
     info.hideSpots.push_back({6.0f, 0, -21.0f});
     info.hideSpots.push_back({-4.0f, 0, 22.0f});
@@ -138,4 +135,20 @@ void buildWarehouse(MapData& out, WarehouseInfo& info) {
     g.b.setTransform(glm::mat4(1.0f));
     for (MapLight& l : g.lights) l.pos += O;
     out.take(g);
+}
+
+void warehouseShutter(DecorBuilder& b, const WarehouseInfo& info, float open) {
+    const vec3 c = info.exitDoor + vec3(0, 0, -1.5f);   // slightly outside the gap
+    const float lift = open * 5.4f;
+    b.box(c + vec3(0, 2.7f + lift, 0.9f), {4.0f, 2.7f, 0.08f}, 0, DC_METAL, false);
+    for (int i = 0; i < 9; ++i) b.box(c + vec3(0, 0.4f + i * 0.58f + lift, 0.82f), {3.9f, 0.04f, 0.03f}, 0, DC_METAL_DK, false);
+    if (open > 0.5f) b.box(c + vec3(0, 2.6f, 2.0f), {4.0f, 2.7f, 0.05f}, 0, DC_SKY, true);   // daylight outside
+}
+
+void warehouseShutterCollision(const WarehouseInfo& info, std::vector<glm::vec3>& pos, std::vector<uint32_t>& idx) {
+    DecorMesh scratch;
+    DecorBuilder b(&scratch);
+    b.colliderBox(info.exitDoor + vec3(0, 2.7f, -0.6f), {4.0f, 2.7f, 0.15f}, 0);
+    pos = b.collisionPositions();
+    idx = b.collisionIndices();
 }

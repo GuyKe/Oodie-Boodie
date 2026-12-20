@@ -13,3 +13,6 @@ struct WarehouseInfo {
 };
 // builds into `out` at the warehouse zone's origin
 void buildWarehouse(MapData& out, WarehouseInfo& info);
+// the roller shutter of the exit: drawn by the mode (open 0..1) and blocked by an extra collision box while closed
+void warehouseShutter(DecorBuilder& b, const WarehouseInfo& info, float open);
+void warehouseShutterCollision(const WarehouseInfo& info, std::vector<glm::vec3>& pos, std::vector<uint32_t>& idx);
