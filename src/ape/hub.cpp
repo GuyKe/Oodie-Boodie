@@ -72,7 +72,7 @@ void HubMap::build(MapData& out) {
             const vec3 n = -d, rr = glm::normalize(glm::cross(vec3(0, 1, 0), n));
             g.sign(mid + n * 0.25f + vec3(0, 4.25f, 0), rr, doorName(s), 0.045f, DC_BLACK, col, true);
             g.b.textCentered(doorTagline(s), mid + n * 0.24f + vec3(0, 3.85f, 0), rr, vec3(0, 1, 0), 0.016f, DC_WHITE, true);
-            g.lamp(mid + d * 1.6f + vec3(0, 2.8f, 0), 5.0f, vec3(0.5f, 0.5f, 0.5f) + 0.5f * vec3(col == DC_RED, col == DC_GREEN || col == DC_CYAN, col == DC_CYAN), 1.0f);
+            g.lamp(mid + d * 1.6f + vec3(0, 2.8f, 0), 7.5f, vec3(0.5f, 0.5f, 0.5f) + 0.5f * vec3(col == DC_RED, col == DC_GREEN || col == DC_CYAN, col == DC_CYAN), 1.9f);
             // the floor of the alcove glows faintly
             g.deco(mid + d * (kAlcove * 0.55f) + vec3(0, 0.012f, 0), {1.0f, 0.006f, 1.0f}, col, yaw, true);
         }
@@ -95,7 +95,7 @@ void HubMap::build(MapData& out) {
             g.deco(pos + vec3(0, 0.6f, 0), {0.35f, 0.6f, 0.3f}, DC_METAL_DK, yawOf(n));
             g.deco(pos + vec3(0, 1.22f, 0), {0.42f, 0.03f, 0.36f}, s == 8 ? DC_CYAN : DC_YELLOW, yawOf(n), true);
         }
-        g.lamp(d * (R - 2.0f) + vec3(0, 3.2f, 0), 7.0f, s == 8 ? vec3(0.6f, 0.9f, 1.0f) : vec3(1.0f, 0.9f, 0.6f), 1.0f);
+        g.lamp(d * (R - 2.0f) + vec3(0, 3.2f, 0), 8.0f, s == 8 ? vec3(0.6f, 0.9f, 1.0f) : vec3(1.0f, 0.9f, 0.6f), 1.4f);
     }
     // central pedestal with the title
     g.solid({0, 0.25f, 0}, {1.2f, 0.25f, 1.2f}, DC_CONCRETE, 0);
@@ -267,7 +267,7 @@ void HubMap::draw(DecorBuilder& b, const vec3& eye, float time, uint32_t beaten,
     {   // the title turns to face whoever looks at it
         const vec3 c(0, 3.6f, 0);
         const vec3 fw = flatDir(c, eye), rt = glm::normalize(glm::cross(vec3(0, 1, 0), fw));
-        b.textCentered("HOLLOW APE", c, -rt, vec3(0, 1, 0), 0.06f, DC_BLOOD_BRIGHT, true);
+        b.textCentered("HOLLOW APE", c, rt, vec3(0, 1, 0), 0.06f, DC_BLOOD_BRIGHT, true);
     }
     ApeFigure f;
     (void)f; (void)eye;

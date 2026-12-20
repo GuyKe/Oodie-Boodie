@@ -364,7 +364,7 @@ void Game::applyLighting(const vec3& eye, float time, SceneFrame& s) const {
             s.lights[0] = fl;
         }
     } else {
-        s.dark = 0.55f;
+        s.dark = 0.42f;
         s.clear = glm::vec4(0.01f, 0.01f, 0.012f, 1);
         applyMapLights(hubMap_.lights, eye, time, s);
     }
