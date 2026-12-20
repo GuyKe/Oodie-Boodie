@@ -107,7 +107,7 @@ void buildWarehouse(MapData& out, WarehouseInfo& info) {
 
     // spots to hide in: between racks, in lockers, behind containers, in the boiler room, under the catwalk
     for (float z : {-18.0f, -10.0f, 10.0f, 18.0f}) { info.hideSpots.push_back({-13.7f, 0, z}); }
-    info.hideSpots.push_back({13.7f, 0, -19.0f});
+    info.hideSpots.push_back({8.0f, 0, -20.3f});
     info.hideSpots.push_back({11.0f, 0, -9.0f});
     info.hideSpots.push_back({-17.2f, 0, -20.0f});
     info.hideSpots.push_back({-17.2f, 0, 9.0f});

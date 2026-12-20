@@ -102,7 +102,7 @@ void debugRun() {
     if (std::getenv("OODIE_FINE")) for (int t = 0; t < 30; ++t) { r.seconds(0.3f); if (!r.game.mode()) break; const auto a = r.game.mode()->debugActors(); if (!a.empty()) std::printf("t=%.1f  %.2f %.2f %.2f\n", t * 0.3f, a[0].x, a[0].y, a[0].z); }
     for (int t = 0; t < 40 && !std::getenv("OODIE_FINE"); ++t) {
         r.seconds(5.0f);
-        if (!r.game.mode()) { std::printf("t=%d ended: %s\n", t * 5, r.game.lastReport().title.c_str()); break; }
+        if (!r.game.mode()) { std::printf("t=%d ended: %s\n", t * 5, r.game.lastReport().lines[1].c_str()); break; }
         std::printf("t=%d head %.1f %.1f %.1f  ", t * 5 + 5, r.in.head.x, r.in.head.y, r.in.head.z);
         for (const std::string& l : r.game.mode()->hud(r.in.head)) std::printf("[%s] ", l.c_str());
         for (const vec3& a : r.game.mode()->debugActors()) std::printf("(%.0f,%.0f) ", a.x - 1000.0f * 0, a.z);
@@ -404,7 +404,7 @@ void huntMechanics() {
         escaped = r.game.state() != Game::S_RUN && r.game.lastReport().won;
     }
     CHECK(r.game.state() == Game::S_HUB, "the hunt ends");
-    std::printf("  hunt: escaped=%d (%s)\n", (int)escaped, r.game.lastReport().title.c_str());
+    std::printf("  hunt: escaped=%d (%s)\n", (int)escaped, r.game.lastReport().lines[1].c_str());
     CHECK(r.countSfx(SND_GEN) >= 1 || r.game.lastReport().xp > 0, "generator started or progress paid out");
 }
 
@@ -557,6 +557,7 @@ void gamesMechanics() {
             const auto h = hudOf(q);
             if (h.size() > 1 && h[1].find("ROUND 3") != std::string::npos) break;
         }
+        if (q.game.state() != Game::S_RUN) std::printf("  rope ended: %s\n", q.game.lastReport().lines[1].c_str());
         expectRound(q, 3);
     }
     // round 3 (glass bridge): the far end

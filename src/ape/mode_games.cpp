@@ -366,6 +366,7 @@ private:
     void updRope(ModeCtx& c) {
         const vec3 O = arenaOrigin(1);
         const float dt = c.dt;
+        if (roundT_ < 3.0f) return;     // a few seconds to get ready before the rope starts
         const float w = 1.1f + 0.14f * ropeCount_;
         ropeAng_ += ropeDir_ * w * dt;
         // each time the beam crosses the player's bearing
