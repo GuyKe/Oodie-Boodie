@@ -10,7 +10,5 @@ size_t gorillaGlbSize();
 
 #include "render/gltf_model.h"
 
-// Loads the embedded player model and paints the dog's face (assets/dogface.jpg) onto the face patch
-// (material "Head_Material.006"), mapping it flat across the patch from the front. If the model has no such
-// patch (a different export) it is left as authored.
+// Loads the embedded player model (assets/playermodel.glb).
 bool loadGorillaModel(GltfSkinnedModel& out, std::string* error);

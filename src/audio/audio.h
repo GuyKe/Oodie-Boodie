@@ -12,21 +12,28 @@ struct SoundData {
     int rate = 44100;
 };
 
-bool decodeMp3(const uint8_t* data, size_t size, SoundData& out);  // mono mix-down of any MP3
-bool decodeWav(const uint8_t* data, size_t size, SoundData& out);  // 16-bit PCM, mono or stereo (mixed down)
-SoundData makeThump();                                              // the low "you got hit" thump, synthesised
-
-SoundData makeSfx(int id);                                          // the synthesised effects (SND_SELECT and up)
-
 enum SoundId {
-    SND_BLIP1, SND_BLIP2, SND_BLIP3, SND_BLIP4, SND_BLIP_SWEET, SND_EVIL1, SND_EVIL2, SND_THUMP,
-    SND_SELECT, SND_CONFIRM, SND_BACK, SND_HURT, SND_HEAL, SND_SAVE, SND_ENCOUNTER, SND_SHOOT, SND_SLASH, SND_STONE, SND_CHIME, SND_BUZZ,
-    SND_SPARE, SND_DEATH, SND_OPEN, SND_DRIP, SND_BELL, SND_COUNT
+    // interface
+    SND_SELECT, SND_CONFIRM, SND_BACK, SND_BUZZ, SND_COIN, SND_LEVELUP, SND_QUEST, SND_BEEP, SND_BELL, SND_PICKUP, SND_DROP,
+    // body and world
+    SND_SLAP, SND_THUD, SND_SPLASH, SND_DOOR, SND_GEN, SND_CRANK, SND_GLASS, SND_CLANG, SND_PICK, SND_ORE, SND_FUSE, SND_ALARM, SND_SONAR, SND_ELEVATOR, SND_CRACK,
+    // gore
+    SND_SQUELCH, SND_BONE, SND_RIP, SND_SPLAT, SND_SCREAM_A, SND_SCREAM_B, SND_GURGLE, SND_HIT,
+    // creatures
+    SND_GROWL, SND_ROAR, SND_SHRIEK, SND_HUM, SND_CLICK, SND_SKITTER, SND_HEARTBEAT, SND_BREATH, SND_BITE,
+    // gadgets and guns
+    SND_SHOT, SND_SHOTGUN, SND_STUN, SND_GRAPPLE, SND_EMPTY, SND_HITMARK,
+    // the games
+    SND_DOLL, SND_GO, SND_WHISTLE, SND_ROPE,
+    SND_COUNT
 };
-enum MusicId { MUS_NONE = -1, MUS_OPENING = 0, MUS_FRIENDLY, MUS_MENU, MUS_RUINS, MUS_BATTLE, MUS_BOSS, MUS_GLOW, MUS_FINALE, MUS_COUNT };
+enum MusicId { MUS_NONE = -1, MUS_HUB = 0, MUS_BASE, MUS_HUNT, MUS_CHASE, MUS_BACKROOMS, MUS_GAMES, MUS_MONSTER, MUS_ARENA, MUS_COUNT };
+
+SoundData makeSfx(int id);       // the synthesised effects
+SoundData makeMusic(int id);     // the synthesised loops (a few seconds of CPU each: the app builds them on a background thread)
 
 // Mixer + output. On Android the output is an AAudio stream; elsewhere there is no device, but mix() still works
-// (used by the tests). Music is decoded on a background thread so startup does not wait for it.
+// (used by the tests). Music is synthesised on a background thread so startup does not wait for it.
 class Audio {
 public:
     ~Audio() { shutdown(); }
@@ -35,7 +42,8 @@ public:
     void setPaused(bool paused);
     // Crossfade to a looping music track (MUS_NONE fades out).
     void playMusic(int id, float fadeSeconds = 1.5f);
-    void playSound(int id, float gain = 1.0f, float pitch = 1.0f);
+    // pan: -1 (left) .. 1 (right)
+    void playSound(int id, float gain = 1.0f, float pitch = 1.0f, float pan = 0.0f);
     void setMasterGain(float g) { master_ = g; }
     void setMusicVolume(float v) { musicVol_ = v; }  // 0..1
     void setSfxVolume(float v) { sfxVol_ = v; }      // 0..1
@@ -44,6 +52,8 @@ public:
 
     bool musicReady(int id) const { return id >= 0 && id < MUS_COUNT && musicReady_[id].load(); }
     int currentMusic() const { return wantMusic_; }
+    bool soundReady(int id) const { return id >= 0 && id < SND_COUNT && !sounds_[id].pcm.empty(); }
+    size_t activeVoices() const { return voices_.size(); }
 
 private:
     struct Track {
@@ -54,9 +64,9 @@ private:
     struct Voice {
         int sound;
         double pos;
-        float gain, pitch;
+        float gain, pitch, pan;
     };
-    void decodeMusicThread();
+    void buildThread();
 
     SoundData sounds_[SND_COUNT];
     Track tracks_[MUS_COUNT];

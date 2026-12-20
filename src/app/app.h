@@ -2,14 +2,12 @@
 #include <chrono>
 #include <string>
 
+#include "ape/game.h"
 #include "audio/audio.h"
 #include "avatar/gorilla_avatar.h"
 #include "locomotion/arm_locomotion.h"
 #include "platform/xr_runtime.h"
 #include "render/renderer.h"
-#include "game/game.h"
-#include "game/savefile.h"
-#include "world/hub.h"
 
 class App {
 public:
@@ -21,30 +19,24 @@ public:
 
 private:
     void logStats(const XrFrame& f);
+    void handleEvents(const XrFrame& frame, const glm::vec3 handLocal[2]);
 
     VkContext vk_;
     XrRuntime xr_;
     Renderer renderer_;
     GltfSkinnedModel avatarModel_;
     GorillaAvatar avatar_;
-    bool avatarOn_ = false;
-    bool mapOn_ = false;           // the cave map is loaded (otherwise the gray-box level)
-    glm::vec3 spawn_{0};           // world floor point the player starts on
-    glm::vec3 mapLo_{0}, mapHi_{0};
-    Hub hub_;
+    bool avatarOn_ = false, decorOn_ = false, audioOn_ = false;
     Audio audio_;
-    bool audioOn_ = false;
     Game game_;
     std::string savePath_;
-    bool prevPress_ = false, dynShown_ = false;
-    float storyClock_ = 0, defaultRest_ = 0.35f;
-    bool decorOn_ = false;
-    std::string profilePath_;
+    bool dynShown_ = false;
     CollisionWorld world_;
     ArmLocomotion loco_{&world_};
     bool locoReady_ = false;
+    float defaultRest_ = 0.35f;
     std::chrono::steady_clock::time_point lastFrameTime_{};
-    glm::vec3 lastRig_{0};
+    double clock_ = 0;
     bool prevTouch_[2] = {false, false};
 
     std::chrono::steady_clock::time_point statsStart_{};

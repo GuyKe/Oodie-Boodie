@@ -40,8 +40,41 @@ const Rgb kPalette[DC_COUNT] = {
     {0.50f, 0.34f, 0.52f},  // brick
     {0.55f, 0.80f, 1.00f},  // sky
     {1.00f, 0.38f, 0.10f},  // ember
+    {0.38f, 0.02f, 0.03f},  // blood (dark)
+    {0.80f, 0.03f, 0.05f},  // blood (fresh)
+    {0.78f, 0.42f, 0.38f},  // flesh
+    {0.60f, 0.20f, 0.30f},  // guts
+    {0.30f, 0.18f, 0.10f},  // fur brown
+    {0.42f, 0.42f, 0.44f},  // fur grey
+    {0.08f, 0.08f, 0.09f},  // fur black
+    {0.86f, 0.85f, 0.80f},  // fur white
+    {0.74f, 0.52f, 0.16f},  // fur gold
+    {0.58f, 0.18f, 0.08f},  // fur red
+    {0.16f, 0.26f, 0.52f},  // fur blue
+    {0.20f, 0.40f, 0.18f},  // fur green
+    {0.46f, 0.46f, 0.45f},  // concrete
+    {0.24f, 0.24f, 0.25f},  // concrete dark
+    {0.50f, 0.24f, 0.10f},  // rust
+    {0.56f, 0.59f, 0.63f},  // metal
+    {0.18f, 0.20f, 0.23f},  // metal dark
+    {0.70f, 0.74f, 0.72f},  // tile
+    {0.28f, 0.34f, 0.32f},  // tile dark
+    {0.95f, 0.74f, 0.04f},  // hazard yellow
+    {0.74f, 0.66f, 0.30f},  // backrooms wall
+    {0.56f, 0.48f, 0.20f},  // carpet
+    {0.05f, 0.28f, 0.38f},  // water
+    {0.02f, 0.11f, 0.17f},  // water deep
+    {1.00f, 0.08f, 0.08f},  // neon red
+    {0.20f, 0.50f, 1.00f},  // neon blue
+    {0.55f, 0.72f, 0.10f},  // slime
+    {0.28f, 0.20f, 0.13f},  // dirt
+    {0.66f, 0.58f, 0.40f},  // sand
+    {0.35f, 0.70f, 0.65f},  // glass (teal)
+    {0.13f, 0.13f, 0.14f},  // ash
+    {0.60f, 0.95f, 1.00f},  // diamond
 };
-constexpr int kSwatch = 32, kGridX = 8, kGridY = 4;
+static_assert(sizeof(kPalette) / sizeof(kPalette[0]) == DC_COUNT, "palette entry per colour");
+constexpr int kSwatch = 32, kGridX = 8, kGridY = 8;
 
 glm::vec2 swatchUv(int color) {
     color = color < 0 ? 0 : (color >= DC_COUNT ? DC_COUNT - 1 : color);
@@ -142,6 +175,17 @@ void DecorBuilder::box(const glm::vec3& center, const glm::vec3& half, float yaw
     boxM(glm::translate(glm::mat4(1.0f), center) * glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0, 1, 0)), half, color, glow, collide);
 }
 
+void DecorBuilder::colliderBox(const glm::vec3& center, const glm::vec3& h, float yaw) {
+    const glm::mat4 m = glm::translate(glm::mat4(1.0f), center) * glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0, 1, 0));
+    const uint32_t base = (uint32_t)colPos_.size();
+    for (int i = 0; i < 8; ++i) colPos_.push_back(glm::vec3(xf_ * m * glm::vec4((i & 1) ? h.x : -h.x, (i & 2) ? h.y : -h.y, (i & 4) ? h.z : -h.z, 1.0f)));
+    static const int faces[6][4] = {{1, 5, 7, 3}, {0, 2, 6, 4}, {2, 3, 7, 6}, {0, 4, 5, 1}, {4, 6, 7, 5}, {0, 1, 3, 2}};
+    for (const auto& f : faces) {
+        const int t[6] = {0, 1, 2, 0, 2, 3};
+        for (int k : t) colIdx_.push_back(base + (uint32_t)f[k]);
+    }
+}
+
 float DecorBuilder::textWidth(const std::string& s, float pixel) { return s.empty() ? 0.0f : (6.0f * s.size() - 1.0f) * pixel; }
 
 float DecorBuilder::text(const std::string& s, const glm::vec3& origin, const glm::vec3& right, const glm::vec3& up, float pixel, int color, bool glow) {
@@ -177,4 +221,94 @@ void appendDecor(DecorMesh& dst, const DecorMesh& src) {
     dst.vertices.insert(dst.vertices.end(), src.vertices.begin(), src.vertices.end());
     for (uint32_t i : src.solid) dst.solid.push_back(base + i);
     for (uint32_t i : src.glow) dst.glow.push_back(base + i);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Smooth shapes
+// ---------------------------------------------------------------------------------------------
+void DecorBuilder::tri(const glm::vec3& a, const glm::vec3& b, const glm::vec3& c, const glm::vec3& na, const glm::vec3& nb, const glm::vec3& nc, int color, bool glow) {
+    const uint32_t base = (uint32_t)out_->vertices.size();
+    const glm::vec2 uv = swatchUv(color);
+    const glm::mat3 R(xf_);
+    out_->vertices.push_back({glm::vec3(xf_ * glm::vec4(a, 1.0f)), R * na, uv});
+    out_->vertices.push_back({glm::vec3(xf_ * glm::vec4(b, 1.0f)), R * nb, uv});
+    out_->vertices.push_back({glm::vec3(xf_ * glm::vec4(c, 1.0f)), R * nc, uv});
+    auto& idx = glow ? out_->glow : out_->solid;
+    idx.push_back(base);
+    idx.push_back(base + 1);
+    idx.push_back(base + 2);
+}
+
+void DecorBuilder::sphereM(const glm::mat4& m, int color, bool glow, int lat, int lon) {
+    lat = std::max(lat, 2);
+    lon = std::max(lon, 3);
+    const glm::mat3 nm = glm::transpose(glm::inverse(glm::mat3(m)));
+    const uint32_t base = (uint32_t)out_->vertices.size();
+    const glm::vec2 uv = swatchUv(color);
+    for (int i = 0; i <= lat; ++i) {
+        const float th = 3.14159265f * i / lat;
+        for (int j = 0; j <= lon; ++j) {
+            const float ph = 6.2831853f * j / lon;
+            const glm::vec3 p(std::sin(th) * std::cos(ph), std::cos(th), std::sin(th) * std::sin(ph));
+            glm::vec3 n = nm * p;
+            const float l = glm::length(n);
+            out_->vertices.push_back({glm::vec3(xf_ * m * glm::vec4(p, 1.0f)), glm::mat3(xf_) * (l > 1e-8f ? n / l : p), uv});
+        }
+    }
+    auto& idx = glow ? out_->glow : out_->solid;
+    for (int i = 0; i < lat; ++i)
+        for (int j = 0; j < lon; ++j) {
+            const uint32_t a = base + (uint32_t)(i * (lon + 1) + j), b = a + (uint32_t)(lon + 1);
+            if (i != 0) { idx.push_back(a); idx.push_back(a + 1); idx.push_back(b); }
+            if (i != lat - 1) { idx.push_back(a + 1); idx.push_back(b + 1); idx.push_back(b); }
+        }
+}
+
+void DecorBuilder::ellipsoid(const glm::vec3& c, const glm::vec3& r, int color, float yaw, bool glow, int lat, int lon) {
+    sphereM(glm::translate(glm::mat4(1.0f), c) * glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0, 1, 0)) * glm::scale(glm::mat4(1.0f), r), color, glow, lat, lon);
+}
+
+void DecorBuilder::taper(const glm::vec3& a, const glm::vec3& b, float r0, float r1, int segs, int color, bool glow, bool caps) {
+    glm::vec3 ax = b - a;
+    const float len = glm::length(ax);
+    if (len < 1e-6f) return;
+    ax /= len;
+    glm::vec3 u = std::fabs(ax.y) < 0.95f ? glm::normalize(glm::cross(ax, glm::vec3(0, 1, 0))) : glm::vec3(1, 0, 0);
+    const glm::vec3 v = glm::cross(ax, u);
+    segs = std::max(segs, 3);
+    const float slope = (r0 - r1) / len;   // the sides lean by this much
+    const uint32_t base = (uint32_t)out_->vertices.size();
+    const glm::vec2 uv = swatchUv(color);
+    const glm::mat3 R(xf_);
+    for (int i = 0; i <= segs; ++i) {
+        const float t = 6.2831853f * i / segs;
+        const glm::vec3 d = u * std::cos(t) + v * std::sin(t);
+        const glm::vec3 n = R * glm::normalize(d + ax * slope);
+        out_->vertices.push_back({glm::vec3(xf_ * glm::vec4(a + d * r0, 1.0f)), n, uv});
+        out_->vertices.push_back({glm::vec3(xf_ * glm::vec4(b + d * r1, 1.0f)), n, uv});
+    }
+    auto& idx = glow ? out_->glow : out_->solid;
+    for (int i = 0; i < segs; ++i) {
+        const uint32_t k = base + (uint32_t)(i * 2);
+        idx.insert(idx.end(), {k, k + 2, k + 1, k + 1, k + 2, k + 3});
+    }
+    if (caps) {
+        for (int end = 0; end < 2; ++end) {
+            const glm::vec3 c = end ? b : a;
+            const float r = end ? r1 : r0;
+            if (r <= 1e-5f) continue;
+            const glm::vec3 n = ax * (end ? 1.0f : -1.0f);
+            for (int i = 0; i < segs; ++i) {
+                const float t0 = 6.2831853f * i / segs, t1 = 6.2831853f * (i + 1) / segs;
+                const glm::vec3 p0 = c + (u * std::cos(t0) + v * std::sin(t0)) * r, p1 = c + (u * std::cos(t1) + v * std::sin(t1)) * r;
+                if (end) tri(c, p0, p1, n, n, n, color, glow);
+                else tri(c, p1, p0, n, n, n, color, glow);
+            }
+        }
+    }
+}
+
+void DecorBuilder::capsule(const glm::vec3& a, const glm::vec3& b, float r, int color, int segs, bool glow) {
+    taper(a, b, r, r, segs, color, glow, false);
+    for (const glm::vec3& c : {a, b}) sphereM(glm::translate(glm::mat4(1.0f), c) * glm::scale(glm::mat4(1.0f), glm::vec3(r)), color, glow, std::max(3, segs / 2), segs);
 }

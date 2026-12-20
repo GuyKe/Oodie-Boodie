@@ -26,6 +26,7 @@ struct FrameUbo {
     glm::vec4 mirrorNormal;
     glm::vec4 lightPos[kMaxLights];
     glm::vec4 lightCol[kMaxLights];
+    glm::vec4 lightCone[kMaxLights];
 };
 struct Push {
     glm::mat4 model;
@@ -364,6 +365,7 @@ void Renderer::render(uint32_t imageIndex, const SceneFrame& scene) {
     for (int i = 0; i < kMaxLights; ++i) {
         ubo.lightPos[i] = scene.lights[i].posRadius;
         ubo.lightCol[i] = scene.lights[i].colorIntensity;
+        ubo.lightCone[i] = scene.lights[i].cone;
     }
     std::memcpy(uniformBuf_.mapped, &ubo, sizeof(ubo));
     if (pendingDynValid_ && decorReady_) {  // the GPU is idle here (fence waited), so the dynamic mesh can be rewritten
@@ -423,7 +425,7 @@ void Renderer::render(uint32_t imageIndex, const SceneFrame& scene) {
         vkCmdBindPipeline(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, levelPipeline_);
         vkCmdBindDescriptorSets(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, skinLayout_, 0, 1, &descSet_, 0, nullptr);
         vkCmdBindDescriptorSets(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, skinLayout_, 1, 1, &decorSet_, 0, nullptr);
-        drawDecorSlot(staticDecor_);
+        if (scene.zone >= 0 && scene.zone < (int)zoneDecor_.size()) drawDecorSlot(zoneDecor_[scene.zone]);
         drawDecorSlot(dynDecor_);
     }
     if (scene.avatar.visible && avatarReady_) {
@@ -437,6 +439,8 @@ void Renderer::render(uint32_t imageIndex, const SceneFrame& scene) {
         vkCmdPushConstants(cmd_, skinLayout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(p), &p);
         for (const AvatarPrim& prim : avPrims_) {
             if (prim.isHead && !scene.avatar.drawHead) continue;
+            p.color = prim.isFur ? scene.avatar.fur : glm::vec4(1.0f);
+            vkCmdPushConstants(cmd_, skinLayout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(p), &p);
             if (prim.materialSet >= 0) vkCmdBindDescriptorSets(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, skinLayout_, 1, 1, &avatarSets_[prim.materialSet], 0, nullptr);
             vkCmdDrawIndexed(cmd_, prim.indexCount, 1, prim.firstIndex, 0, 0);
         }
@@ -458,6 +462,8 @@ void Renderer::render(uint32_t imageIndex, const SceneFrame& scene) {
             Push p{refl * scene.avatar.model, glm::vec4(1.0f), glm::vec4(0.0f)};
             vkCmdPushConstants(cmd_, skinLayout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(p), &p);
             for (const AvatarPrim& prim : avPrims_) {
+                p.color = prim.isFur ? scene.avatar.fur : glm::vec4(1.0f);
+                vkCmdPushConstants(cmd_, skinLayout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(p), &p);
                 if (prim.materialSet >= 0) vkCmdBindDescriptorSets(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, skinLayout_, 1, 1, &avatarSets_[prim.materialSet], 0, nullptr);
                 vkCmdDrawIndexed(cmd_, prim.indexCount, 1, prim.firstIndex, 0, 0);
             }
@@ -502,7 +508,11 @@ void Renderer::shutdown() {
     if (decorPalette_.view) vkDestroyImageView(dev, decorPalette_.view, nullptr);
     if (decorPalette_.image) vkDestroyImage(dev, decorPalette_.image, nullptr);
     if (decorPalette_.memory) vkFreeMemory(dev, decorPalette_.memory, nullptr);
-    for (DecorSlot* sl : {&staticDecor_, &dynDecor_, &hatDecor_, &beamDecor_}) {
+    for (DecorSlot& sl : zoneDecor_) {
+        ctx_->destroyBuffer(sl.vb);
+        ctx_->destroyBuffer(sl.ib);
+    }
+    for (DecorSlot* sl : {&dynDecor_, &hatDecor_, &beamDecor_}) {
         ctx_->destroyBuffer(sl->vb);
         ctx_->destroyBuffer(sl->ib);
     }
@@ -735,7 +745,7 @@ bool Renderer::initAvatar(const GltfSkinnedModel& m) {
     if (!skinPipeline_) return false;
 
     for (const GltfPrimitive& p : m.primitives)
-        avPrims_.push_back({p.firstIndex, p.indexCount, p.material, p.materialName.find("Head") != std::string::npos});
+        avPrims_.push_back({p.firstIndex, p.indexCount, p.material, p.materialName.find("Head") != std::string::npos, (p.material >= 0 && m.materials[p.material].name.find("Fur") != std::string::npos) || p.materialName.find("Fur") != std::string::npos});
     avatarReady_ = true;
     LOGI("Avatar uploaded: %zu verts, %zu tris, %zu materials", m.vertices.size(), m.indices.size() / 3, m.materials.size());
     return true;
@@ -923,13 +933,19 @@ bool Renderer::initBeam(const DecorMesh& mesh, float yBottom, float yTop) {
     return beamPipeline_ != VK_NULL_HANDLE;
 }
 
-bool Renderer::initDecor(const GltfImage& palette, const DecorMesh& staticMesh, uint32_t dynVertexCap, uint32_t dynIndexCap) {
+bool Renderer::initDecor(const GltfImage& palette, const std::vector<DecorMesh>& zones, uint32_t dynVertexCap, uint32_t dynIndexCap) {
     VkDevice dev = ctx_->device;
     if (!ensureLevelPipeline()) return false;
-    if (!createDecorSlot(staticDecor_, (uint32_t)staticMesh.vertices.size(), (uint32_t)(staticMesh.solid.size() + staticMesh.glow.size())) ||
-        !createDecorSlot(dynDecor_, dynVertexCap, dynIndexCap) || !createDecorSlot(hatDecor_, 8192, 24576))
-        return false;
-    writeDecorSlot(staticDecor_, staticMesh, nullptr);
+    zoneDecor_.assign(std::max<size_t>(zones.size(), 1), DecorSlot{});
+    size_t totalV = 0, totalT = 0;
+    for (size_t z = 0; z < zones.size(); ++z) {
+        const DecorMesh& m = zones[z];
+        if (!createDecorSlot(zoneDecor_[z], (uint32_t)m.vertices.size(), (uint32_t)(m.solid.size() + m.glow.size()))) return false;
+        writeDecorSlot(zoneDecor_[z], m, nullptr);
+        totalV += m.vertices.size();
+        totalT += (m.solid.size() + m.glow.size()) / 3;
+    }
+    if (!createDecorSlot(dynDecor_, dynVertexCap, dynIndexCap) || !createDecorSlot(hatDecor_, 8192, 24576)) return false;
     dynDecor_.solidCount = dynDecor_.glowCount = hatDecor_.solidCount = hatDecor_.glowCount = 0;
 
     if (!createTexture(palette, true, decorPalette_)) return false;
@@ -987,6 +1003,6 @@ bool Renderer::initDecor(const GltfImage& palette, const DecorMesh& staticMesh, 
     }
     vkDestroyShaderModule(dev, fs, nullptr);
     decorReady_ = levelMirrorPipeline_ != VK_NULL_HANDLE;
-    LOGI("Decor uploaded: %zu verts, %zu tris (dynamic cap %u verts)", staticMesh.vertices.size(), (staticMesh.solid.size() + staticMesh.glow.size()) / 3, dynVertexCap);
+    LOGI("Decor uploaded: %zu zones, %zu verts, %zu tris (dynamic cap %u verts)", zones.size(), totalV, totalT, dynVertexCap);
     return decorReady_;
 }

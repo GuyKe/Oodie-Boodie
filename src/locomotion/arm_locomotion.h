@@ -46,6 +46,8 @@ public:
     void setFreeHands(bool f);
     bool freeHands() const { return free_; }
     void walk(const glm::vec3& delta, float dt) { moveBody(delta, dt); }
+    // Throws the body (a grappling hook): hands let go of whatever they touch and gravity takes over.
+    void launch(const glm::vec3& v) { vel_ = v; for (int h = 0; h < 2; ++h) { wasTouching_[h] = false; lastHand_[h] = curHand(h); } }
     glm::vec3 handFree(int h) const { return rig_ + handLocal_[h]; }  // where the real hand is, ignoring any pin
 
 private:

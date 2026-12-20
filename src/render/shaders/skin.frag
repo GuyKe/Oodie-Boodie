@@ -14,6 +14,7 @@ layout(set = 0, binding = 0) uniform Frame {
     vec4 mirrorNormal;
     vec4 lightPos[6];  // xyz = position, w = radius (negative: vertical pool of light around the x,z of the position)
     vec4 lightCol[6];  // rgb = colour, w = intensity (0 = unused)
+    vec4 lightCone[6]; // xyz = spotlight direction, w = cos of its half angle (0 = a plain point light)
 } frame;
 
 vec3 extraLight(vec3 world) {
@@ -26,6 +27,8 @@ vec3 extraLight(vec3 world) {
         float d = lp.w < 0.0 ? length(world.xz - lp.xz) : length(world - lp.xyz);
         float k = clamp(1.0 - d / r, 0.0, 1.0);
         k *= k;
+        vec4 cn = frame.lightCone[i];
+        if (cn.w > 0.0) k *= smoothstep(cn.w, cn.w + 0.10, dot(normalize(world - lp.xyz), cn.xyz));
         if (lp.w < 0.0) k *= 1.0 - smoothstep(lp.y + 1.0, lp.y + 14.0, world.y);
         add += lc.rgb * (lc.w * k);
     }

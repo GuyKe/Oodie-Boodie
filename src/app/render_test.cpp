@@ -8,6 +8,7 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include "ape/game.h"
 #include "avatar/avatar_asset.h"
 #include "avatar/gorilla_avatar.h"
 #include "common/log.h"
@@ -15,27 +16,22 @@
 #include "render/xr_math.h"
 #include "level.h"
 #include "scene.h"
-#include "story/ruins.h"
-#include "story/deep.h"
-#include "game/battle.h"
-#include "game/menu.h"
-#include "world/world_decor.h"
-#include "map_build.h"
-#include "story/story.h"
-#include "story/lobby.h"
-#include "story/horror.h"
 
-int runRenderTest(const char* outPath, bool thirdPerson, bool map) {
-    Ruins ruinsView;
-    Deep deepView;
-    for (int i = 0; i < MapLayout::kRuinRooms; ++i) {
-        const MapLayout& ml = mapLayout();
-        LOGI("room %d: x %.1f..%.1f y %.2f..%.2f z %.2f..%.2f", i, ml.ruinMin[i].x, ml.ruinMax[i].x, ml.ruinMin[i].y, ml.ruinMax[i].y, ml.ruinMin[i].z, ml.ruinMax[i].z);
-    }
+namespace {
+struct GameOpts {
+    int door = -1;          // -1: the hub
+    float seconds = 0;      // simulated before the picture
+    glm::vec3 cam{0}, at{0};
+    bool hasCam = false;
+    bool third = false;
+};
+
+int runImpl(const char* outPath, bool thirdPerson, const GameOpts* go) {
     VkContext vk;
     if (!vk.createStandalone()) return 1;
     const VkFormat fmt = VK_FORMAT_R8G8B8A8_SRGB;
-    const VkExtent2D ext{640, 640};
+    const VkExtent2D ext{800, 800};
+
 
     VkImageCreateInfo ici{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     ici.imageType = VK_IMAGE_TYPE_2D;
@@ -61,244 +57,87 @@ int runRenderTest(const char* outPath, bool thirdPerson, bool map) {
     Renderer r;
     if (!r.init(&vk, fmt, ext, {image})) return 1;
 
-    // Fake player: head 0.35 m above the ground at (0, 1) facing -Z, left hand planted on the ground ahead,
-    // right hand raised and out to the side.
-    glm::vec3 head(0, 0.35f, 1.0f);
-    const glm::vec3 fwd(0, 0, -1);
-    CollisionWorld cw;
-    glm::vec3 spawn(0), mapLo(0), mapHi(0);
-    if (map) {
-        GltfStaticModel level;
-        std::string merr;
-        if (!loadMapModel(level, &merr) || !r.initLevel(level)) {
-            LOGE("map setup failed: %s", merr.c_str());
-            return 1;
-        }
-        buildMapCollision(level, cw);
-        mapBounds(level, mapLo, mapHi);
-        if (const char* sp = std::getenv("OODIE_SPAWN")) std::sscanf(sp, "%f,%f,%f", &spawn.x, &spawn.y, &spawn.z);
-        else if (!findMapSpawn(cw, spawn)) {
-            LOGE("no spawn point");
-            return 1;
-        }
-        head = spawn + glm::vec3(0, 0.35f, 0);
-    }
-    // OODIE_STORY=rise|intro|arena|pellets|hit|court: play Snappy's story up to that moment (head stands 1.2 m up, as in the story test).
-    Story story;
-    HandIn storyHands[2];
-    const char* storyAt = map ? std::getenv("OODIE_STORY") : nullptr;
-    if (storyAt) {
-        const MapLayout& L = mapLayout();
-        story.init(L);
-        head = L.tunnelEnd + glm::vec3(1.0f, 1.2f, 0);
-        const std::string at = storyAt;
-        using P = Story::Phase;
-        P until = P::CLOSING;
-        float extra = 1.5f;
-        if (at == "rise") { until = P::RISE; extra = 1.0f; }
-        else if (at == "intro") { until = P::INTRO; extra = 3.0f; }
-        else if (at == "arena") { until = P::ARENA_TALK; extra = 3.5f; }
-        else if (at == "pellets") { until = P::PELLETS; extra = 5.0f; }
-        else if (at == "hit") { until = P::PELLETS; extra = 1.0f; }
-        else if (at == "room2") { until = P::READY_TALK; extra = 1.5f; }
-        else if (at == "battle") { until = P::B_INTRO; extra = 1.2f; }
-        else if (at == "menu") { until = P::B_MENU; extra = 0.5f; }
-        else if (at == "act") { until = P::B_ACT_MENU; extra = 0.5f; }
-        else if (at == "skill") { until = P::B_SKILL; extra = 0.55f; }
-        HandIn hands[2];
-        hands[0].active = hands[1].active = true;
-        float after = -1;
-        bool part2 = at == "room2" || at == "battle" || at == "menu" || at == "act" || at == "skill";
-        for (int i = 0; i < 60 * 300 && after < extra; ++i) {
-            // stand still in part one (a pellet hit is quick); step out of the way... of nothing: just let it run
-            if (part2 && story.phase() == P::WAIT2) head = L.tunnel2End + glm::vec3(1.0f, 1.2f, 0);
-            if (story.phase() == P::PELLETS && part2) { head.z += 0.0f; }
-            hands[0].pos = head + glm::vec3(-0.25f, -0.3f, -0.35f);
-            hands[1].pos = head + glm::vec3(0.30f, -0.3f, -0.35f);
-            hands[0].rot = hands[1].rot = glm::quatLookAt(glm::vec3(1, 0, 0), glm::vec3(0, 1, 0));
-            story.setHands(hands);
-            story.update(1.0f / 60.0f, head, glm::vec3(1, 0, 0), false);
-            for (const StoryEvent& e : story.takeEvents())
-                if (e.type == StoryEvent::Teleport) head = e.pos + glm::vec3(0, e.amount > 0.5f ? 1.5f : 0.35f + 0.85f, 0);
-            if (story.phase() == P::B_MENU && (at == "act" || at == "skill")) story.activate(at == "act" ? Story::BTN_ACT : Story::BTN_FIGHT);
-            if (story.phase() == until && after < 0) after = 0;
-            if (after >= 0) after += 1.0f / 60.0f;
-        }
-        spawn = head - glm::vec3(0, 1.2f, 0);
-        storyHands[0] = hands[0];
-        storyHands[1] = hands[1];
-    }
-    LOGI("head %.2f %.2f %.2f", head.x, head.y, head.z);
-    const glm::vec3 base = head - glm::vec3(0, 0.35f, 1.0f);  // the default scene shifted to where the player stands
-    const glm::vec3 hands[2] = {base + glm::vec3(-0.28f, 0.05f, 0.45f), base + glm::vec3(0.55f, 0.55f, 0.55f)};
-    // Dev aid: OODIE_CAM="x,y,z,tx,ty,tz" overrides the third-person camera position and look-at target.
-    glm::vec3 camPos = base + glm::vec3(1.5f, 0.95f, 2.7f), camAt = base + glm::vec3(0.0f, 0.4f, 0.9f);
-    if (const char* c = std::getenv("OODIE_CAM")) std::sscanf(c, "%f,%f,%f,%f,%f,%f", &camPos.x, &camPos.y, &camPos.z, &camAt.x, &camAt.y, &camAt.z);
-    XrFrame f;
-    const float half = thirdPerson ? 0.5f : 0.7853982f;
-    for (int e = 0; e < 2; ++e) {
-        glm::vec3 eye = thirdPerson ? camPos : head + glm::vec3(e == 0 ? -0.032f : 0.032f, 0.0f, 0.0f);
-        f.eyes[e].view = thirdPerson ? glm::lookAt(eye + glm::vec3(e == 0 ? -0.032f : 0.032f, 0, 0), camAt, glm::vec3(0, 1, 0))
-                                     : viewFromPose(eye, glm::quat(1, 0, 0, 0));
-        f.eyes[e].proj = projectionFromFov(-half, half, half, -half, 0.05f, 200.0f);
-    }
-    SceneFrame scene;
-    buildScene(scene, f, false, map);
 
+    glm::vec3 head(0, 0.35f, 1.0f);
+    const glm::vec3 fwd0(0, 0, -1);
+    glm::vec3 fwd = fwd0;
+    SceneFrame scene;
     GltfSkinnedModel model;
     GorillaAvatar avatar;
     std::string err;
-    if (!loadGorillaModel(model, &err) || !avatar.init(&model) || !r.initAvatar(model)) {
-        LOGE("avatar setup failed: %s", err.c_str());
-        return 1;
-    }
-    Hub hub;
-    if (map) {
-        Profile prof;
-        prof.name = "GUY";
-        prof.cosmetic = COS_HELMET;
-        if (const char* c = std::getenv("OODIE_COSMETIC")) prof.cosmetic = std::atoi(c);
-        hub.setProfile(prof);
-        DecorMesh decor;
-        if (std::getenv("OODIE_HUB")) buildWorldDecor(cw, spawn, mapLo, mapHi, hub, decor);  // the hub is off by default, as in the app
-        else {
-            ruinsView.init(mapLayout());
-            ruinsView.buildStatic(decor);
-            deepView.init(mapLayout());
-            { DecorMesh dd; deepView.buildStatic(dd); appendDecor(decor, dd); }
-            { static Lobby lobbyView; lobbyView.init(); DecorMesh ld; lobbyView.buildStatic(ld); appendDecor(decor, ld); }
-            { static Horror horrorView; horrorView.init(); DecorMesh hd; horrorView.buildStatic(hd); appendDecor(decor, hd); }
-            decor.vertices.insert(decor.vertices.end(), 3, StaticVertex{glm::vec3(0.0f), glm::vec3(0, 1, 0), glm::vec2(0.0f)});
-            decor.solid.insert(decor.solid.end(), {(uint32_t)decor.vertices.size() - 3, (uint32_t)decor.vertices.size() - 2, (uint32_t)decor.vertices.size() - 1});
-        }
-        LOGI("scatter: %d lanterns, %d arches, %d crate piles, %d signs, %zu verts", g_scatterStats.lanterns, g_scatterStats.arches, g_scatterStats.crates, g_scatterStats.signs, decor.vertices.size());
-        if (!r.initDecor(decorPaletteImage(), decor, kDecorDynVertices, kDecorDynIndices)) {
-            LOGE("decor setup failed");
-            return 1;
-        }
-        if (std::getenv("OODIE_HUB") && std::getenv("OODIE_COMPUTER")) {  // power the computer on and type a name
-            hub.press(hub.powerTarget());
-            hub.press(hub.keyTarget('<')); hub.press(hub.keyTarget('<')); hub.press(hub.keyTarget('<'));
-            for (char ch : std::string("BOBO")) hub.press(hub.keyTarget(ch));
-        }
-        {
-            DecorMesh beam;
-            buildShaftBeam(beam, mapLayout().shaftCenter.y);
-            r.initBeam(beam, mapLayout().shaftCenter.y, mapLayout().shaftTop - 1.0f);
-        }
-        if (std::getenv("OODIE_HUB")) {
-            DecorMesh dyn;
-            hub.takeDynamicMesh(dyn);
-            r.updateDynamicDecor(dyn);
-        }
-        if (std::getenv("OODIE_HUB")) scene.mirror = hub.mirror();
-    }
-    if (storyAt) {
-        scene.objectVisible = story.snappyVisible();
-        scene.objectModel = story.snappyMatrix();
-        DecorMesh sd;
-        buildStoryDecor(story, head, 0.0f, sd);
-        {
-            DecorMesh rd;
-            ruinsView.buildDynamic(rd, head, 1.0f);
-            appendDecor(sd, rd);
-        }
-        r.updateDynamicDecor(sd);
-    } else if (map) {
-        DecorMesh sd;
-        ruinsView.buildDynamic(sd, head, 1.0f);
-        DecorMesh dd;
-        deepView.buildDynamic(dd, head, 1.0f);
-        appendDecor(sd, dd);
-        // OODIE_BATTLE=<enemy id>[,phase]: a fight in the arena, drawn from the player's side (phase: 0 menu, 1 enemy attack)
-        if (const char* bs = std::getenv("OODIE_BATTLE")) {
-            int en = 0, ph = 0;
-            std::sscanf(bs, "%d,%d", &en, &ph);
-            static Battle battle;
-            BattleOptions bo;
-            battle.start(&enemyDef(en), mapLayout(), bo);
-            HandIn bh[2];
-            bh[0].active = bh[1].active = true;
-            glm::vec3 bhead = battle.arenaStart() + glm::vec3(0, 1.5f, 0);
-            bh[0].pos = bhead + glm::vec3(-0.25f, -0.3f, -0.35f);
-            bh[1].pos = bhead + glm::vec3(0.3f, -0.3f, -0.35f);
-            bh[0].rot = bh[1].rot = glm::quatLookAt(glm::vec3(1, 0, 0), glm::vec3(0, 1, 0));
-            battle.setHands(bh);
-            for (int i = 0; i < 72 * 120; ++i) {
-                battle.update(1.0f / 72.0f, bhead, glm::vec3(1, 0, 0), i % 10 == 0);
-                battle.takeEvents();
-                if (battle.phase() == Battle::P_MENU && ph == 0 && i > 72) break;
-                if (battle.phase() == Battle::P_MENU && ph >= 1) battle.activate(Battle::MERCY_FLEE + 100);  // no-op
-                if (battle.phase() == Battle::P_MENU && ph >= 1) battle.activate(Battle::BTN_ACT);
-                if (battle.phase() == Battle::P_ACT_MENU && ph >= 1) battle.activate(Battle::ACT_BASE);  // CHECK
-                if (battle.phase() == Battle::P_ENEMY && battle.turn() > 0 && battle.bullets().size() > (size_t)(ph * 6)) break;
+    CollisionWorld cw;
+    static Game game;
+    glm::vec3 hands[2];
+    XrFrame f;
+    const float half = thirdPerson ? 0.5f : 0.7853982f;
+    if (go) {
+        thirdPerson = go->third || go->hasCam;
+        game.init(Progress(), 1, 7);
+        game.setWorld(&cw);
+        if (!r.initLevel(dummyLevelModel())) return 1;
+        if (!loadGorillaModel(model, &err) || !avatar.init(&model) || !r.initAvatar(model)) { LOGE("avatar setup failed: %s", err.c_str()); return 1; }
+        std::vector<DecorMesh> zones;
+        game.buildStatic(zones);
+        if (!r.initDecor(decorPaletteImage(), zones, 90000, 270000)) { LOGE("decor setup failed"); return 1; }
+        std::vector<glm::vec3> p; std::vector<uint32_t> ix;
+        game.takeStaticCollision(p, ix); cw.setMesh(p, ix);
+        game.takeExtraCollision(p, ix); cw.setExtraMesh(p, ix);
+        head = glm::vec3(0, 1.4f, 3.0f);
+        if (go->door >= 0) game.startMode(go->door);
+        Game::Input in;
+        in.dt = 1.0f / 72.0f;
+        in.head = head;
+        in.headFwd = fwd;
+        for (int k = 0; k < 2; ++k) { in.hands[k].active = true; in.hands[k].rot = glm::quat(1, 0, 0, 0); }
+        const int steps = (int)(go->seconds * 72) + (go->door >= 0 ? 80 : 4);
+        for (int i = 0; i < steps; ++i) {
+            in.hands[0].pos = head + glm::vec3(-0.25f, -0.4f, -0.35f);
+            in.hands[1].pos = head + glm::vec3(0.30f, -0.4f, -0.35f);
+            game.update(in);
+            for (const GameEvent& e : game.takeEvents()) {
+                if (e.type == GameEvent::Teleport) { head = e.pos + glm::vec3(0, 1.45f, 0); in.head = head; }
             }
-            head = bhead;
-            DecorMesh bd;
-            buildBattleDecor(battle, head, 1.0f, bd);
-            appendDecor(sd, bd);
+            if (game.takeStaticCollision(p, ix)) cw.setMesh(p, ix);
+            if (game.takeExtraCollision(p, ix)) cw.setExtraMesh(p, ix);
         }
-        // OODIE_MENU=<screen number>: a menu panel in front of the player (1 title, 2 files, 3 avatar, 4 settings, 5 extras, 6 bestiary, 7 credits, 8 pause)
-        if (const char* ms = std::getenv("OODIE_MENU")) {
-            static SaveFile sf;
-            sf.slots[0].used = true; sf.slots[0].star = 1; sf.slots[0].embers = 14; sf.slots[0].seconds = 3725; sf.slots[0].spared = 4; sf.slots[0].killed = 1;
-            sf.slots[0].seen = 0x1f; sf.slots[0].sparedMask = 0x5; sf.slots[0].killedMask = 0x2;
-            sf.settings.cosmetic = COS_CROWN;
-            static Menu menu;
-            menu.setSave(&sf);
-            menu.open((Menu::Screen)std::atoi(ms), head, glm::vec3(0, 0, -1));
-            if (std::atoi(ms) == Menu::SC_BESTIARY) menu.activate(Menu::BEST0 + 2);
-            DecorMesh md;
-            menu.buildDecor(head, 1.0f, md);
-            appendDecor(sd, md);
+        if (const char* h = std::getenv("OODIE_HEAD")) std::sscanf(h, "%f,%f,%f", &head.x, &head.y, &head.z);
+        if (const char* h = std::getenv("OODIE_FWD")) { std::sscanf(h, "%f,%f,%f", &fwd.x, &fwd.y, &fwd.z); fwd = glm::normalize(fwd); }
+        hands[0] = head + glm::vec3(-0.28f, -0.55f, -0.4f);
+        hands[1] = head + glm::vec3(0.3f, -0.5f, -0.45f);
+        glm::vec3 camPos = go->cam, camAt = go->at;
+        for (int e = 0; e < 2; ++e) {
+            const glm::vec3 off(e == 0 ? -0.032f : 0.032f, 0, 0);
+            if (thirdPerson) f.eyes[e].view = glm::lookAt(camPos + off, camAt, glm::vec3(0, 1, 0));
+            else f.eyes[e].view = glm::lookAt(head + off, head + fwd + off, glm::vec3(0, 1, 0));
+            f.eyes[e].proj = projectionFromFov(-half, half, half, -half, 0.05f, 200.0f);
         }
-        // OODIE_LOBBY="x,y,z": the hub's moving parts as seen from that point (a hat on the plinths, a banner, a beaten door)
-        if (const char* ls = std::getenv("OODIE_LOBBY")) {
-            glm::vec3 le(300, 2, 0);
-            std::sscanf(ls, "%f,%f,%f", &le.x, &le.y, &le.z);
-            static Lobby lob;
-            lob.init();
-            lob.setCosmetic(COS_CROWN);
-            lob.setBeaten(0x5u);
-            lob.showBanner({"YOU FOUND THE EXIT.", "TIME 1:23"});
-            DecorMesh lm;
-            lob.buildDynamic(lm, le, 1.7f);
-            LOGI("lobby dynamic: %zu vertices, %zu solid, %zu glow indices", lm.vertices.size(), lm.solid.size(), lm.glow.size());
-            appendDecor(sd, lm);
+        buildScene(scene, f, false, true);
+        DecorMesh dyn;
+        game.buildDynamic(dyn, head, 1.0f);
+        r.updateDynamicDecor(dyn);
+        game.applyLighting(scene.eyePos[0], 1.0f, scene);
+        avatar.pose(head, fwd, hands, scene.avatar, nullptr, nullptr);
+        scene.avatar.drawHead = thirdPerson;
+        scene.avatar.visible = game.playerVisible() && thirdPerson;
+        scene.avatar.fur = game.avatarFur();
+        scene.mirror = game.mirror(head);
+        LOGI("zone %d, head %.1f %.1f %.1f, dynamic %zu vertices, collision %zu tris", game.zone(), head.x, head.y, head.z, dyn.vertices.size(), cw.mesh().triangleCount());
+    } else {
+        const glm::vec3 base = head - glm::vec3(0, 0.35f, 1.0f);
+        hands[0] = base + glm::vec3(-0.28f, 0.05f, 0.45f);
+        hands[1] = base + glm::vec3(0.55f, 0.55f, 0.55f);
+        glm::vec3 camPos = base + glm::vec3(1.5f, 0.95f, 2.7f), camAt = base + glm::vec3(0.0f, 0.4f, 0.9f);
+        for (int e = 0; e < 2; ++e) {
+            glm::vec3 eye = thirdPerson ? camPos : head + glm::vec3(e == 0 ? -0.032f : 0.032f, 0.0f, 0.0f);
+            f.eyes[e].view = thirdPerson ? glm::lookAt(eye + glm::vec3(e == 0 ? -0.032f : 0.032f, 0, 0), camAt, glm::vec3(0, 1, 0)) : viewFromPose(eye, glm::quat(1, 0, 0, 0));
+            f.eyes[e].proj = projectionFromFov(-half, half, half, -half, 0.05f, 200.0f);
         }
-        // OODIE_HORROR="mode,x,y,z,seconds": a horror mode after that many seconds with the player standing at (x,y,z), darkness included
-        if (const char* hs = std::getenv("OODIE_HORROR")) {
-            int mode = 0;
-            glm::vec3 hh(0, 1.6f, 0);
-            float secs = 0;
-            std::sscanf(hs, "%d,%f,%f,%f,%f", &mode, &hh.x, &hh.y, &hh.z, &secs);
-            static Horror hz;
-            hz.init();
-            hz.begin(mode);
-            HandIn hands2[2];
-            for (float t = 0; t < secs; t += 0.05f) { hz.update(0.05f, hh, glm::vec3(0, 0, -1), hands2); hz.takeEvents(); }
-            DecorMesh hm;
-            hz.buildDynamic(hm, hh, 1.0f);
-            LOGI("horror dynamic: %zu vertices", hm.vertices.size());
-            appendDecor(sd, hm);
-            hz.applyLighting(hh, 1.0f, scene);
-            head = hh;
-        }
-        r.updateDynamicDecor(sd);
+        buildScene(scene, f, false, false);
+        if (!loadGorillaModel(model, &err) || !avatar.init(&model) || !r.initAvatar(model)) { LOGE("avatar setup failed: %s", err.c_str()); return 1; }
+        avatar.pose(head, fwd, hands, scene.avatar, nullptr, nullptr);
+        scene.avatar.drawHead = thirdPerson;
     }
-    glm::quat rots[2] = {glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0)};
-    if (std::getenv("OODIE_HANDROT")) {  // left hand rolled palm-down, right hand tipped up
-        rots[0] = glm::angleAxis(glm::radians(90.0f), glm::vec3(0, 0, -1));
-        rots[1] = glm::angleAxis(glm::radians(50.0f), glm::vec3(1, 0, 0));
-    }
-    avatar.pose(head, fwd, hands, scene.avatar, nullptr, rots);
-    scene.avatar.drawHead = thirdPerson;
-    if (map && std::getenv("OODIE_HUB")) {
-        glm::vec3 top;
-        float yaw;
-        hatFrame(head, fwd, top, yaw);
-        hub.buildHats(top, yaw, scene.hats);
-    }
+
     r.render(0, scene);
     vkQueueWaitIdle(vk.queue);
 
@@ -369,4 +208,18 @@ int runRenderTest(const char* outPath, bool thirdPerson, bool map) {
     vkFreeMemory(vk.device, mem, nullptr);
     vk.destroy();
     return 0;
+}
+
+}  // namespace
+
+int runRenderTest(const char* outPath, bool thirdPerson) { return runImpl(outPath, thirdPerson, nullptr); }
+
+// --render-game <out.ppm> <door|-1> <seconds> [camx,camy,camz,tx,ty,tz]: a mode as the headset would see it (or from a camera)
+int runRenderGame(int argc, char** argv) {
+    GameOpts go;
+    const char* out = argc > 0 ? argv[0] : "render_game.ppm";
+    if (argc > 1) go.door = std::atoi(argv[1]);
+    if (argc > 2) go.seconds = (float)std::atof(argv[2]);
+    if (argc > 3) { go.hasCam = std::sscanf(argv[3], "%f,%f,%f,%f,%f,%f", &go.cam.x, &go.cam.y, &go.cam.z, &go.at.x, &go.at.y, &go.at.z) == 6; }
+    return runImpl(out, false, &go);
 }

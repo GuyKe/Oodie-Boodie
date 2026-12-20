@@ -28,6 +28,7 @@ constexpr int kMaxLights = 6;
 struct LightSetup {
     glm::vec4 posRadius{0};
     glm::vec4 colorIntensity{0};  // rgb, w = intensity (0 = off)
+    glm::vec4 cone{0};            // xyz = direction, w = cos(half angle): a spotlight (w = 0: a plain point light)
 };
 
 struct SceneFrame {
@@ -36,7 +37,8 @@ struct SceneFrame {
     glm::vec3 lightDir{0.4f, 1.0f, 0.3f};
     float dark = 0.0f;       // 0 normal .. ~0.9 horror: ambient light fades out and fog closes in
     std::vector<DrawItem> draws;
-    bool drawLevel = false;  // draw the map uploaded with Renderer::initLevel (replaces the gray-box floor/boxes)
+    bool drawLevel = false;  // draw the decor (and the map uploaded with Renderer::initLevel, if any); false = the gray-box test level
+    int zone = 0;            // which static decor mesh (Renderer::initDecor) is drawn
     AvatarDraw avatar;       // skinned character, drawn after the static geometry when visible
     glm::vec3 eyePos[2]{};   // world-space eye positions (the mirror needs them)
     MirrorSetup mirror;
@@ -58,7 +60,8 @@ public:
     // Scenery made of palette-coloured boxes and text. `staticMesh` is uploaded once; a dynamic mesh of up to
     // dynVertexCap vertices can be replaced at any time with updateDynamicDecor (applied before the next frame).
     // Call after initLevel and initAvatar (the mirror pipelines need both).
-    bool initDecor(const GltfImage& palette, const DecorMesh& staticMesh, uint32_t dynVertexCap, uint32_t dynIndexCap);
+    // Each zone is its own static mesh; only SceneFrame::zone is drawn (the rest cost nothing).
+    bool initDecor(const GltfImage& palette, const std::vector<DecorMesh>& zones, uint32_t dynVertexCap, uint32_t dynIndexCap);
     void updateDynamicDecor(const DecorMesh& mesh);
     // A shaft of light drawn additively after everything else (vertices + indices in mesh.solid). Needs initDecor first.
     bool initBeam(const DecorMesh& mesh, float yBottom, float yTop);
@@ -87,6 +90,7 @@ private:
         uint32_t firstIndex, indexCount;
         int materialSet;  // index into avatarSets_, or -1
         bool isHead;
+        bool isFur = false;
     };
 
     bool createMeshes();
@@ -157,7 +161,8 @@ private:
     VkDescriptorPool decorPool_ = VK_NULL_HANDLE;
     VkDescriptorSet decorSet_ = VK_NULL_HANDLE;
     GpuTexture decorPalette_;
-    DecorSlot staticDecor_, dynDecor_, hatDecor_;
+    std::vector<DecorSlot> zoneDecor_;
+    DecorSlot dynDecor_, hatDecor_;
     DecorMesh pendingDyn_;
     bool pendingDynValid_ = false;
     VkPipeline levelMirrorPipeline_ = VK_NULL_HANDLE, skinMirrorPipeline_ = VK_NULL_HANDLE, beamPipeline_ = VK_NULL_HANDLE;

@@ -1,0 +1,172 @@
+#include "synth.h"
+
+using namespace synth;
+
+// Looping music, synthesised: slow pads, pulses and bells. Every track is a few seconds of CPU on a background thread.
+namespace {
+constexpr int kRate = 22050;
+
+struct Track : Synth {
+    explicit Track(float seconds) : Synth(seconds, kRate) {}
+    // a soft pad note: two detuned saws + a sine, slow attack and release
+    void pad(float start, float dur, float f, float vol, float bright = 0.5f) {
+        const int i0 = (int)(start * rate), n = (int)(dur * rate);
+        double p1 = 0, p2 = 0, p3 = 0;
+        float lp = 0;
+        for (int i = 0; i < n; ++i) {
+            const float t = (float)i / rate;
+            p1 += f / rate; p2 += f * 1.004f / rate; p3 += f * 0.5f / rate;
+            const float env = std::min(1.0f, t / (dur * 0.35f)) * std::min(1.0f, (dur - t) / (dur * 0.4f));
+            const float saw = (float)(2 * (p1 - std::floor(p1)) - 1) * 0.5f + (float)(2 * (p2 - std::floor(p2)) - 1) * 0.5f;
+            lp += (0.02f + 0.1f * bright) * (saw - lp);
+            const size_t k = (size_t)(i0 + i) % d.pcm.size();   // wraps: the loop never clicks
+            add(k, (lp * 0.8f + std::sin((float)(2 * kPi * p3)) * 0.4f) * env * vol);
+        }
+    }
+    void kick(float start, float vol) { tone(start, 0.3f, [](float t) { return 110.0f * std::exp(-t * 28.0f) + 42.0f; }, vol, 0, 9.0f, 0.001f); }
+    void hat(float start, float vol) { noiseBurst(start, 0.05f, vol, 70.0f, 0.9f, 0.5f); }
+    void snare(float start, float vol) { noiseBurst(start, 0.18f, vol, 20.0f, 0.7f, 0.1f); tone(start, 0.12f, 190.0f, vol * 0.5f, 0, 25.0f); }
+    void bell(float start, float f, float vol, float decay = 3.0f) { fm(start, 2.0f, f, 3.5f, 1.4f, vol, decay); }
+    void saw(float start, float dur, float f, float vol, float decay) { tone(start, dur, f, vol, 4, decay, 0.01f); }
+};
+
+SoundData hubTrack() {   // a worn-out lab lobby: warm pad, slow pulse, sparse bells
+    const float bpm = 84, beat = 60.0f / bpm;
+    const float len = beat * 32;
+    Track t(len);
+    const float roots[4] = {-12, -16, -9, -14};   // Am F C G (A3 is 220)
+    const int chords[4][3] = {{0, 3, 7}, {0, 4, 7}, {0, 4, 7}, {0, 4, 7}};
+    for (int c = 0; c < 4; ++c)
+        for (int k = 0; k < 3; ++k) t.pad(c * beat * 8, beat * 8.4f, note(roots[c] + chords[c][k]), 0.12f, 0.3f);
+    for (int b = 0; b < 32; ++b) {
+        if (b % 4 == 0) t.kick(b * beat, 0.5f);
+        if (b % 2 == 1) t.hat(b * beat, 0.07f);
+        if (b % 8 == 4) t.snare(b * beat, 0.15f);
+    }
+    const int arp[8] = {0, 7, 12, 7, 3, 7, 10, 7};
+    for (int b = 0; b < 32; ++b)
+        if (b % 2 == 0 || b % 8 == 7) t.bell(b * beat + 0.02f, note(roots[b / 8] + 12 + arp[b % 8]), 0.1f, 4.0f);
+    t.normalize(0.7f);
+    return t.d;
+}
+
+SoundData baseTrack() {   // an abandoned facility: low drone, metal, breathing
+    const float len = 32.0f;
+    Track t(len);
+    t.pad(0, 16, note(-33), 0.3f, 0.1f);
+    t.pad(14, 18, note(-31), 0.28f, 0.1f);
+    t.pad(0, 16, note(-26), 0.14f, 0.2f);
+    t.pad(16, 16.2f, note(-27), 0.14f, 0.2f);
+    for (int i = 0; i < 9; ++i) {
+        const float at = 1.2f + i * 3.4f;
+        t.fm(at, 3.0f, note(-12 + (i * 5) % 9), 2.41f, 1.2f, 0.07f, 1.4f);
+        t.noiseBurst(at, 0.03f, 0.07f, 100.0f, 0.5f);
+    }
+    t.noiseSweep(0, len, 0.1f, [](float tt) { return 0.01f + 0.015f * std::sin(tt * 0.4f) * std::sin(tt * 0.4f); }, [](float) { return 1.0f; });
+    t.normalize(0.65f);
+    return t.d;
+}
+
+SoundData huntTrack() {   // stalked: a heartbeat, a rising saw, short stabs
+    const float bpm = 66, beat = 60.0f / bpm;
+    Track t(beat * 32);
+    for (int b = 0; b < 32; b += 2) {
+        t.tone(b * beat, 0.22f, [](float x) { return 64.0f - 90.0f * x; }, 0.7f, 0, 13.0f, 0.001f);
+        t.tone(b * beat + 0.26f, 0.22f, [](float x) { return 58.0f - 80.0f * x; }, 0.5f, 0, 13.0f, 0.001f);
+    }
+    t.pad(0, beat * 16, note(-24), 0.25f, 0.15f);
+    t.pad(beat * 16, beat * 16.2f, note(-23), 0.25f, 0.15f);
+    t.pad(0, beat * 32.1f, note(-12), 0.08f, 0.5f);
+    for (int b = 0; b < 8; ++b) t.fm(b * beat * 4 + beat * 3, 1.5f, note(-5 + (b % 3) * 1), 1.01f, 2.0f, 0.06f, 2.5f);
+    t.normalize(0.65f);
+    return t.d;
+}
+
+SoundData chaseTrack() {   // run!
+    const float bpm = 150, beat = 60.0f / bpm;
+    Track t(beat * 32);
+    for (int b = 0; b < 32; ++b) {
+        if (b % 2 == 0) t.kick(b * beat, 0.7f);
+        t.hat(b * beat + beat * 0.5f, 0.1f);
+        if (b % 4 == 2) t.snare(b * beat, 0.22f);
+        const float bass[4] = {-24, -24, -21, -22};
+        t.saw(b * beat, beat * 0.45f, note(bass[(b / 4) % 4]), 0.16f, 6.0f);
+    }
+    for (int b = 0; b < 8; ++b) t.saw(b * beat * 4 + beat * 1.5f, beat * 0.6f, note(-5 + (b % 2) * 6), 0.1f, 7.0f);
+    t.normalize(0.7f);
+    return t.d;
+}
+
+SoundData backroomsTrack() {   // the hum of a thousand lights
+    const float len = 28.0f;
+    Track t(len);
+    t.tone(0, len, 120.0f, 0.12f, 0, 0.0f, 0.01f);
+    t.tone(0, len, 240.0f, 0.1f, 4, 0.0f, 0.01f);
+    t.tone(0, len, 360.0f, 0.04f, 4, 0.0f, 0.01f);
+    t.noiseSweep(0, len, 0.07f, [](float) { return 0.8f; }, [](float x) { return 0.3f + 0.3f * std::sin(x * 7.0f); });
+    for (int i = 0; i < 6; ++i) t.fm(2 + i * 4.3f, 3.0f, note(7 + (i * 3) % 8) * 2, 1.003f, 0.3f, 0.07f, 1.2f);
+    t.normalize(0.5f);
+    t.fadeEnds(0.02f);
+    return t.d;
+}
+
+SoundData gamesTrack() {   // a music-box waltz that is slightly wrong
+    const float bpm = 150, beat = 60.0f / bpm;
+    Track t(beat * 48);
+    const int mel[24] = {7, 4, 0, 4, 7, 12, 11, 7, 4, 7, 11, 14, 12, 8, 5, 8, 12, 15, 14, 11, 7, 11, 14, 7};
+    for (int i = 0; i < 24; ++i) t.bell(i * beat * 2 + (i % 3 == 2 ? 0.01f : 0.0f), note(mel[i] - 3) * (i % 7 == 6 ? 1.06f : 1.0f), 0.2f, 4.0f);
+    for (int b = 0; b < 48; ++b) if (b % 3 == 0) t.tone(b * beat, 0.3f, note(-24 + ((b / 3) % 4) * 2), 0.25f, 0, 5.0f);
+    t.pad(0, beat * 24.2f, note(-17), 0.08f, 0.2f);
+    t.pad(beat * 24, beat * 24.2f, note(-20), 0.08f, 0.2f);
+    t.normalize(0.55f);
+    return t.d;
+}
+
+SoundData monsterTrack() {   // you are the nightmare: industrial pulse
+    const float bpm = 100, beat = 60.0f / bpm;
+    Track t(beat * 32);
+    for (int b = 0; b < 32; ++b) {
+        if (b % 4 == 0) t.kick(b * beat, 0.8f);
+        if (b % 8 == 6) t.kick(b * beat, 0.5f);
+        if (b % 4 == 2) t.snare(b * beat, 0.2f);
+        t.hat(b * beat + beat * 0.25f, 0.05f);
+    }
+    t.pad(0, beat * 32.2f, note(-33), 0.35f, 0.2f);
+    t.pad(0, beat * 16.1f, note(-21), 0.12f, 0.8f);
+    t.pad(beat * 16, beat * 16.2f, note(-22), 0.12f, 0.8f);
+    for (int b = 0; b < 8; ++b) t.fm(b * beat * 4, 1.0f, note(-30 + (b % 4) * 3), 1.5f, 2.5f, 0.12f, 3.0f);
+    t.normalize(0.7f);
+    return t.d;
+}
+
+SoundData arenaTrack() {   // action rivalry: fast and bright
+    const float bpm = 128, beat = 60.0f / bpm;
+    Track t(beat * 32);
+    for (int b = 0; b < 32; ++b) {
+        t.kick(b * beat, 0.7f);
+        t.hat(b * beat + beat * 0.5f, 0.12f);
+        if (b % 2 == 1) t.snare(b * beat, 0.2f);
+        const float bass[8] = {-24, -24, -22, -22, -19, -19, -22, -22};
+        t.saw(b * beat, beat * 0.4f, note(bass[(b / 2) % 8]), 0.15f, 8.0f);
+        t.saw(b * beat + beat * 0.5f, beat * 0.3f, note(bass[(b / 2) % 8] + 12), 0.07f, 10.0f);
+    }
+    t.pad(0, beat * 16.1f, note(-12), 0.1f, 0.7f);
+    t.pad(beat * 16, beat * 16.2f, note(-14), 0.1f, 0.7f);
+    t.normalize(0.7f);
+    return t.d;
+}
+}  // namespace
+
+SoundData makeMusic(int id) {
+    switch (id) {
+    case MUS_HUB: return hubTrack();
+    case MUS_BASE: return baseTrack();
+    case MUS_HUNT: return huntTrack();
+    case MUS_CHASE: return chaseTrack();
+    case MUS_BACKROOMS: return backroomsTrack();
+    case MUS_GAMES: return gamesTrack();
+    case MUS_MONSTER: return monsterTrack();
+    case MUS_ARENA: return arenaTrack();
+    default: return SoundData{};
+    }
+}

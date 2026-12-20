@@ -1,162 +1,170 @@
-#include <algorithm>
-#include <cmath>
-#include <functional>
+#include "synth.h"
 
-#include "audio.h"
+using namespace synth;
 
-// The game's sound effects, synthesised so there is nothing to ship: short chip-style blips, zaps and chimes.
-namespace {
-constexpr double kPi = 3.14159265358979;
-constexpr int kRate = 44100;
-
-struct Synth {
-    SoundData d;
-    uint32_t rng = 987654321;
-    explicit Synth(float seconds) {
-        d.rate = kRate;
-        d.pcm.assign((size_t)(seconds * kRate), 0);
-    }
-    float noise() {
-        rng = rng * 1664525u + 1013904223u;
-        return (rng >> 8) / 8388608.0f - 1.0f;
-    }
-    // add a tone starting at `start` seconds; freq(t) gives the pitch over the tone's own time
-    void tone(float start, float dur, const std::function<float(float)>& freq, float vol, int wave, float decay, float attack = 0.004f) {
-        double ph = 0;
-        const int i0 = (int)(start * kRate), n = (int)(dur * kRate);
-        for (int i = 0; i < n && i0 + i < (int)d.pcm.size(); ++i) {
-            const float t = (float)i / kRate;
-            ph += 2 * kPi * freq(t) / kRate;
-            float w;
-            const float c = std::fmod((float)ph / (2 * (float)kPi), 1.0f);
-            switch (wave) {
-            case 0: w = std::sin((float)ph); break;
-            case 1: w = c < 0.5f ? 1.0f : -1.0f; break;
-            case 2: w = c < 0.25f ? 1.0f : -1.0f; break;
-            case 3: w = 2 * std::fabs(2 * c - 1) - 1; break;
-            default: w = 2 * c - 1; break;
-            }
-            const float env = std::min(1.0f, t / attack) * std::exp(-t * decay) * std::min(1.0f, (dur - t) / 0.01f);
-            d.pcm[i0 + i] = (int16_t)std::clamp((int)d.pcm[i0 + i] + (int)(w * env * vol * 30000.0f), -32000, 32000);
-        }
-    }
-    void noiseBurst(float start, float dur, float vol, float decay, float lowpass) {
-        float lp = 0;
-        const int i0 = (int)(start * kRate), n = (int)(dur * kRate);
-        for (int i = 0; i < n && i0 + i < (int)d.pcm.size(); ++i) {
-            const float t = (float)i / kRate;
-            lp += lowpass * (noise() - lp);
-            d.pcm[i0 + i] = (int16_t)std::clamp((int)d.pcm[i0 + i] + (int)(lp * std::exp(-t * decay) * vol * 30000.0f), -32000, 32000);
-        }
-    }
-};
-float note(int semitonesFromA4) { return 440.0f * std::pow(2.0f, semitonesFromA4 / 12.0f); }
-}  // namespace
-
+// The game's sound effects, all synthesised: interface blips, wet gore, creature voices, machinery, guns.
 SoundData makeSfx(int id) {
+    auto up = [](float t, float a, float b, float k) { return a + (b - a) * (1.0f - std::exp(-t * k)); };
     switch (id) {
-    case SND_SELECT: {  // moving over a menu item
-        Synth s(0.08f);
-        s.tone(0, 0.07f, [](float) { return 880.0f; }, 0.35f, 2, 25.0f);
+    // ------------------------------------------------------------------ interface
+    case SND_SELECT: { Synth s(0.08f); s.tone(0, 0.07f, 880.0f, 0.3f, 2, 25.0f); return s.d; }
+    case SND_CONFIRM: { Synth s(0.24f); s.tone(0, 0.08f, note(3), 0.35f, 1, 12.0f); s.tone(0.07f, 0.16f, note(10), 0.35f, 1, 9.0f); return s.d; }
+    case SND_BACK: { Synth s(0.2f); s.tone(0, 0.08f, note(7), 0.3f, 1, 12.0f); s.tone(0.07f, 0.12f, note(0), 0.3f, 1, 12.0f); return s.d; }
+    case SND_BUZZ: { Synth s(0.28f); s.tone(0, 0.25f, 110.0f, 0.4f, 4, 4.0f); s.tone(0, 0.25f, 117.0f, 0.3f, 4, 4.0f); return s.d; }
+    case SND_COIN: { Synth s(0.5f); s.fm(0, 0.4f, 1568.0f, 3.5f, 1.2f, 0.3f, 7.0f); s.fm(0.07f, 0.4f, 2093.0f, 3.5f, 1.0f, 0.3f, 7.0f); return s.d; }
+    case SND_LEVELUP: { Synth s(1.2f); const int n[5] = {0, 4, 7, 12, 16}; for (int i = 0; i < 5; ++i) s.fm(i * 0.11f, 0.8f, note(n[i]) * 2, 2.0f, 1.0f, 0.28f, 4.0f); return s.d; }
+    case SND_QUEST: { Synth s(0.7f); s.fm(0, 0.5f, note(-2), 2.0f, 0.8f, 0.3f, 5.0f); s.fm(0.14f, 0.5f, note(5), 2.0f, 0.8f, 0.3f, 5.0f); s.fm(0.28f, 0.6f, note(12), 2.0f, 0.8f, 0.3f, 4.0f); return s.d; }
+    case SND_BEEP: { Synth s(0.2f); s.tone(0, 0.16f, 1000.0f, 0.35f, 0, 6.0f); return s.d; }
+    case SND_BELL: { Synth s(2.0f); s.fm(0, 1.9f, 523.0f, 2.76f, 2.0f, 0.4f, 2.2f); return s.d; }
+    case SND_PICKUP: { Synth s(0.15f); s.tone(0, 0.12f, [](float t) { return 500.0f + 900.0f * t * 6; }, 0.3f, 0, 12.0f); return s.d; }
+    case SND_DROP: { Synth s(0.16f); s.tone(0, 0.14f, [](float t) { return 220.0f * std::exp(-t * 10.0f) + 70.0f; }, 0.45f, 0, 18.0f); s.noiseBurst(0, 0.04f, 0.2f, 60.0f, 0.4f); return s.d; }
+    // ------------------------------------------------------------------ body and world
+    case SND_SLAP: { Synth s(0.14f); s.noiseBurst(0, 0.1f, 0.5f, 40.0f, 0.25f); s.tone(0, 0.1f, [](float t) { return 150.0f * std::exp(-t * 25.0f) + 60.0f; }, 0.4f, 0, 28.0f); return s.d; }
+    case SND_THUD: { Synth s(0.55f); s.tone(0, 0.5f, [](float t) { return 46.0f + 60.0f * std::exp(-t * 20.0f); }, 0.9f, 0, 9.0f); s.noiseBurst(0, 0.12f, 0.5f, 28.0f, 0.18f); return s.d; }
+    case SND_SPLASH: {
+        Synth s(1.1f);
+        s.noiseSweep(0, 1.0f, 0.7f, [](float t) { return 0.5f * std::exp(-t * 2.5f) + 0.06f; }, [](float t) { return std::min(1.0f, t / 0.01f) * std::exp(-t * 3.4f); });
+        for (int i = 0; i < 7; ++i) s.tone(0.05f + i * 0.07f, 0.12f, [i](float t) { return 400.0f + i * 130.0f + t * 1500.0f; }, 0.07f, 0, 14.0f);
+        s.tone(0, 0.4f, [](float t) { return 60.0f + 40.0f * std::exp(-t * 12.0f); }, 0.5f, 0, 8.0f);
         return s.d;
     }
-    case SND_CONFIRM: {
-        Synth s(0.22f);
-        s.tone(0, 0.08f, [](float) { return note(3); }, 0.4f, 1, 12.0f);
-        s.tone(0.07f, 0.14f, [](float) { return note(10); }, 0.4f, 1, 10.0f);
-        return s.d;
-    }
-    case SND_BACK: {
-        Synth s(0.2f);
-        s.tone(0, 0.08f, [](float) { return note(7); }, 0.35f, 1, 12.0f);
-        s.tone(0.07f, 0.12f, [](float) { return note(0); }, 0.35f, 1, 12.0f);
-        return s.d;
-    }
-    case SND_HURT: {  // you were hit: a rough falling buzz and a thud
-        Synth s(0.35f);
-        s.tone(0, 0.3f, [](float t) { return 260.0f * std::exp(-t * 4.0f) + 70.0f; }, 0.5f, 4, 6.0f);
-        s.noiseBurst(0, 0.1f, 0.35f, 30.0f, 0.4f);
-        return s.d;
-    }
-    case SND_HEAL: {
-        Synth s(0.6f);
-        for (int i = 0; i < 5; ++i) s.tone(0.07f * i, 0.3f, [i](float) { return note(-9 + i * 4 + (i > 2 ? -1 : 0)); }, 0.3f, 0, 6.0f);
-        return s.d;
-    }
-    case SND_SAVE: {  // the star: a bright rising shimmer
-        Synth s(1.5f);
-        const int ns[] = {3, 7, 10, 15, 19, 22};
-        for (int i = 0; i < 6; ++i) {
-            s.tone(0.09f * i, 1.2f, [i, &ns](float) { return note(ns[i]); }, 0.22f, 0, 3.2f);
-            s.tone(0.09f * i, 1.0f, [i, &ns](float) { return note(ns[i] + 12) * 1.003f; }, 0.08f, 0, 4.0f);
-        }
-        return s.d;
-    }
-    case SND_ENCOUNTER: {  // something wants to fight: three rising pings and a sweep
-        Synth s(0.9f);
-        for (int i = 0; i < 3; ++i) s.tone(0.13f * i, 0.1f, [](float) { return 740.0f; }, 0.4f, 1, 10.0f);
-        s.tone(0.45f, 0.4f, [](float t) { return 200.0f + 1400.0f * t; }, 0.28f, 4, 3.0f);
-        return s.d;
-    }
-    case SND_SHOOT: {
-        Synth s(0.18f);
-        s.tone(0, 0.15f, [](float t) { return 900.0f * std::exp(-t * 14.0f) + 180.0f; }, 0.3f, 2, 14.0f);
-        return s.d;
-    }
-    case SND_SLASH: {  // FIGHT lands
-        Synth s(0.35f);
-        s.noiseBurst(0, 0.25f, 0.55f, 14.0f, 0.55f);
-        s.tone(0, 0.2f, [](float t) { return 1500.0f * std::exp(-t * 12.0f) + 160.0f; }, 0.35f, 4, 12.0f);
-        return s.d;
-    }
-    case SND_STONE: {  // a heavy door grinding
-        Synth s(1.4f);
-        s.noiseBurst(0, 1.35f, 0.5f, 1.2f, 0.06f);
-        s.tone(0, 1.3f, [](float t) { return 48.0f + 6.0f * std::sin(t * 20.0f); }, 0.4f, 3, 1.5f, 0.05f);
-        return s.d;
-    }
-    case SND_CHIME: {  // a pure bell (pitched by the caller)
+    case SND_DOOR: {
         Synth s(1.0f);
-        s.tone(0, 0.9f, [](float) { return note(3); }, 0.38f, 0, 5.0f);
-        s.tone(0, 0.5f, [](float) { return note(3) * 2.76f; }, 0.12f, 0, 9.0f);
+        s.tone(0, 0.7f, [](float t) { return 180.0f + 220.0f * t; }, 0.22f, 4, 2.0f, 0.1f);
+        s.noiseBurst(0, 0.7f, 0.12f, 2.0f, 0.15f);
+        s.noiseBurst(0.7f, 0.1f, 0.5f, 30.0f, 0.2f);
+        s.tone(0.7f, 0.25f, 60.0f, 0.6f, 0, 10.0f);
         return s.d;
     }
-    case SND_BUZZ: {
-        Synth s(0.4f);
-        s.tone(0, 0.18f, [](float) { return 110.0f; }, 0.4f, 4, 5.0f);
-        s.tone(0.17f, 0.2f, [](float) { return 92.0f; }, 0.4f, 4, 6.0f);
+    case SND_GEN: { Synth s(1.0f); s.tone(0, 1.0f, 55.0f, 0.45f, 4, 0.0f, 0.2f); s.tone(0, 1.0f, 82.5f, 0.25f, 3, 0.0f, 0.2f); s.noiseBurst(0, 1.0f, 0.1f, 0.0f, 0.1f); return s.d; }
+    case SND_CRANK: { Synth s(0.35f); for (int i = 0; i < 4; ++i) { s.noiseBurst(i * 0.075f, 0.03f, 0.4f, 90.0f, 0.5f, 0.3f); s.tone(i * 0.075f, 0.05f, 900.0f - i * 40, 0.15f, 2, 40.0f); } return s.d; }
+    case SND_GLASS: {
+        Synth s(1.2f);
+        s.noiseBurst(0, 0.15f, 0.8f, 18.0f, 0.9f, 0.2f);
+        for (int i = 0; i < 18; ++i) s.tone(0.02f + i * 0.04f, 0.1f, 2500.0f + (i * 977) % 3000, 0.1f, 0, 30.0f, 0.001f);
+        s.noiseSweep(0.1f, 1.0f, 0.2f, [](float) { return 0.9f; }, [](float t) { return std::exp(-t * 6.0f) * (std::sin(t * 90.0f) > 0.7f ? 1.0f : 0.1f); });
         return s.d;
     }
-    case SND_SPARE: {  // mercy: a soft sparkle upward
-        Synth s(0.9f);
-        for (int i = 0; i < 7; ++i) s.tone(0.06f * i, 0.5f, [i](float) { return note(3 + i * 3) ; }, 0.2f, 0, 6.0f);
+    case SND_CLANG: { Synth s(1.2f); s.fm(0, 1.1f, 311.0f, 1.41f, 3.0f, 0.4f, 3.0f); s.fm(0, 0.8f, 623.0f, 2.3f, 2.0f, 0.2f, 5.0f); s.noiseBurst(0, 0.03f, 0.5f, 100.0f, 0.8f); return s.d; }
+    case SND_PICK: { Synth s(0.4f); s.noiseBurst(0, 0.02f, 0.7f, 150.0f, 0.9f); s.fm(0, 0.35f, 1760.0f, 1.9f, 1.5f, 0.35f, 14.0f); s.tone(0, 0.08f, 140.0f, 0.4f, 0, 30.0f); return s.d; }
+    case SND_ORE: { Synth s(0.6f); s.noiseBurst(0, 0.5f, 0.6f, 9.0f, 0.3f); for (int i = 0; i < 6; ++i) s.tone(0.05f + i * 0.06f, 0.05f, 300.0f + i * 90, 0.1f, 0, 40.0f); return s.d; }
+    case SND_FUSE: { Synth s(0.6f); s.noiseBurst(0, 0.12f, 0.7f, 20.0f, 0.8f, 0.05f); s.tone(0, 0.4f, [](float t) { return 800.0f * std::exp(-t * 6.0f) + 100.0f; }, 0.3f, 4, 8.0f); s.tone(0.12f, 0.3f, note(-5), 0.25f, 0, 6.0f); return s.d; }
+    case SND_ALARM: { Synth s(1.6f); for (int i = 0; i < 4; ++i) s.tone(i * 0.4f, 0.38f, [](float t) { return 640.0f + 280.0f * (t > 0.19f ? 1 : 0); }, 0.3f, 1, 0.0f, 0.01f); return s.d; }
+    case SND_SONAR: {
+        Synth s(3.0f);
+        for (int k = 0; k < 4; ++k) s.tone(k * 0.5f, 1.6f, [](float t) { return 1320.0f - 220.0f * t; }, 0.4f / (1 + k * 1.6f), 0, 2.2f, 0.005f);
+        s.tone(0, 2.5f, 55.0f, 0.3f, 0, 2.0f, 0.2f);
         return s.d;
     }
-    case SND_DEATH: {
-        Synth s(1.6f);
-        s.tone(0, 1.5f, [](float t) { return 440.0f * std::exp(-t * 1.4f); }, 0.4f, 3, 1.6f, 0.02f);
-        s.tone(0, 1.5f, [](float t) { return 220.0f * std::exp(-t * 1.4f); }, 0.3f, 1, 1.4f, 0.02f);
+    case SND_ELEVATOR: { Synth s(1.4f); s.fm(0, 1.3f, 988.0f, 2.0f, 0.6f, 0.4f, 2.5f); s.fm(0.5f, 0.9f, 740.0f, 2.0f, 0.6f, 0.4f, 3.0f); return s.d; }
+    case SND_CRACK: { Synth s(0.5f); s.noiseBurst(0, 0.05f, 0.9f, 60.0f, 0.9f, 0.15f); s.tone(0, 0.1f, [](float t) { return 900.0f - t * 6000; }, 0.3f, 3, 30.0f); s.noiseBurst(0.05f, 0.3f, 0.2f, 12.0f, 0.2f); return s.d; }
+    // ------------------------------------------------------------------ gore
+    case SND_SQUELCH: {
+        Synth s(0.6f);
+        s.noiseSweep(0, 0.5f, 1.0f, [](float t) { return 0.3f - 0.26f * t * 2; }, [](float t) { return std::min(1.0f, t / 0.01f) * std::exp(-t * 6.0f) * (0.6f + 0.4f * std::sin(t * 120.0f)); });
+        s.tone(0, 0.3f, [](float t) { return 150.0f - 100.0f * t * 3; }, 0.5f, 0, 6.0f);
+        for (int i = 0; i < 4; ++i) s.tone(0.06f + 0.07f * i, 0.07f, [i](float t) { return 300.0f + 200.0f * i - 700.0f * t; }, 0.14f, 0, 25.0f);
         return s.d;
     }
-    case SND_OPEN: {  // a gate opens: grinding plus a warm chord
-        Synth s(1.6f);
-        s.noiseBurst(0, 1.0f, 0.35f, 1.5f, 0.05f);
-        for (int i : {0, 4, 7}) s.tone(0.5f, 1.0f, [i](float) { return note(-9 + i); }, 0.2f, 3, 2.5f, 0.1f);
+    case SND_BONE: {
+        Synth s(0.5f);
+        s.noiseBurst(0, 0.03f, 0.9f, 140.0f, 0.9f, 0.25f);
+        s.tone(0, 0.08f, [](float t) { return 700.0f - 4000.0f * t; }, 0.4f, 3, 30.0f, 0.001f);
+        s.noiseBurst(0.07f, 0.03f, 0.7f, 140.0f, 0.8f, 0.25f);
+        s.tone(0.07f, 0.06f, [](float t) { return 500.0f - 3000.0f * t; }, 0.35f, 3, 35.0f, 0.001f);
+        s.tone(0, 0.2f, 90.0f, 0.4f, 0, 14.0f);
         return s.d;
     }
-    case SND_DRIP: {
-        Synth s(0.25f);
-        s.tone(0, 0.2f, [](float t) { return 1200.0f * std::exp(-t * 9.0f) + 400.0f; }, 0.35f, 0, 18.0f);
+    case SND_RIP: {
+        Synth s(1.3f);
+        s.noiseSweep(0, 1.2f, 0.9f, [](float t) { return 0.35f - 0.1f * t; }, [](float t) { return std::min(1.0f, t / 0.04f) * std::exp(-t * 1.6f) * (0.55f + 0.45f * std::fabs(std::sin(t * 55.0f))); });
+        s.voice(0, 1.1f, [](float t) { return 70.0f - 20.0f * t; }, [](float) { return 350.0f; }, [](float) { return 700.0f; }, 0.2f, [](float t) { return std::exp(-t * 1.8f); }, 1.0f);
+        for (int i = 0; i < 5; ++i) { s.tone(0.15f + i * 0.17f, 0.05f, 300.0f + 80.0f * i, 0.18f, 3, 40.0f); s.noiseBurst(0.15f + i * 0.17f, 0.05f, 0.5f, 60.0f, 0.5f); }
+        s.tone(0.9f, 0.3f, [](float t) { return 100.0f - 150.0f * t; }, 0.5f, 0, 8.0f);
         return s.d;
     }
-    case SND_BELL: {
+    case SND_SPLAT: {
+        Synth s(0.6f);
+        s.noiseBurst(0, 0.35f, 0.9f, 12.0f, 0.35f);
+        s.tone(0, 0.35f, [](float t) { return 85.0f - 90.0f * t; }, 0.8f, 0, 9.0f);
+        s.noiseBurst(0, 0.02f, 0.8f, 150.0f, 0.9f);
+        for (int i = 0; i < 6; ++i) s.noiseBurst(0.1f + i * 0.05f, 0.05f, 0.25f, 40.0f, 0.3f);
+        return s.d;
+    }
+    case SND_SCREAM_A: {
+        Synth s(1.3f);
+        s.voice(0, 1.2f, [](float t) { return 520.0f + 500.0f * std::min(t * 5.0f, 1.0f) + 40.0f * std::sin(t * 40.0f) - 150.0f * t; }, [](float t) { return 900.0f + 300.0f * t; },
+                [](float t) { return 1900.0f - 400.0f * t; }, 0.3f, [](float t) { return std::min(1.0f, t / 0.03f) * std::exp(-t * 1.5f); }, 0.6f);
+        return s.d;
+    }
+    case SND_SCREAM_B: {
+        Synth s(1.5f);
+        s.voice(0, 1.4f, [](float t) { return 300.0f + 380.0f * std::min(t * 4.0f, 1.0f) + 30.0f * std::sin(t * 31.0f) - 100.0f * t; }, [](float t) { return 700.0f + 200.0f * std::sin(t * 6.0f); },
+                [](float) { return 1300.0f; }, 0.3f, [](float t) { return std::min(1.0f, t / 0.05f) * std::exp(-t * 1.2f); }, 0.7f);
+        return s.d;
+    }
+    case SND_GURGLE: {
+        Synth s(1.0f);
+        s.voice(0, 0.9f, [](float t) { return 95.0f + 30.0f * std::sin(t * 25.0f); }, [](float) { return 400.0f; }, [](float) { return 800.0f; }, 0.3f, [](float t) { return std::exp(-t * 2.5f); }, 1.0f);
+        for (int i = 0; i < 9; ++i) s.tone(i * 0.09f, 0.08f, [i](float t) { return 200.0f + 90.0f * (i % 3) + 900.0f * t; }, 0.1f, 0, 20.0f);
+        s.noiseSweep(0, 0.9f, 0.3f, [](float) { return 0.2f; }, [](float t) { return std::exp(-t * 2.0f) * (0.5f + 0.5f * std::sin(t * 60.0f)); });
+        return s.d;
+    }
+    case SND_HIT: { Synth s(0.25f); s.noiseBurst(0, 0.08f, 0.7f, 35.0f, 0.3f); s.tone(0, 0.18f, [](float t) { return 110.0f * std::exp(-t * 14.0f) + 55.0f; }, 0.8f, 0, 12.0f); return s.d; }
+    // ------------------------------------------------------------------ creatures
+    case SND_GROWL: {
+        Synth s(1.4f);
+        s.voice(0, 1.3f, [](float t) { return 62.0f + 14.0f * std::sin(t * 18.0f) + 12.0f * t; }, [](float t) { return 380.0f + 150.0f * std::sin(t * 3.0f); }, [](float) { return 900.0f; }, 0.35f,
+                [](float t) { return std::min(1.0f, t / 0.15f) * std::exp(-t * 1.1f); }, 1.0f);
+        return s.d;
+    }
+    case SND_ROAR: {
         Synth s(2.0f);
-        for (float m : {1.0f, 2.0f, 2.76f, 5.4f}) s.tone(0, 1.9f, [m](float) { return 330.0f * m; }, 0.28f / m, 0, 2.6f * m);
+        s.voice(0, 1.9f, [](float t) { return 120.0f - 55.0f * t + 20.0f * std::sin(t * 30.0f); }, [](float t) { return 500.0f + 700.0f * std::min(t * 2.0f, 1.0f); }, [](float t) { return 1200.0f + 500.0f * t; }, 0.45f,
+                [](float t) { return std::min(1.0f, t / 0.08f) * std::exp(-t * 0.9f); }, 1.0f);
+        s.noiseBurst(0, 1.8f, 0.25f, 1.2f, 0.25f);
+        s.tone(0, 1.5f, 38.0f, 0.4f, 0, 1.0f, 0.1f);
         return s.d;
     }
-    default: {
-        Synth s(0.05f);
+    case SND_SHRIEK: {   // the jump-scare
+        Synth s(1.5f);
+        s.voice(0, 1.3f, [](float t) { return 700.0f + 900.0f * std::min(t * 6.0f, 1.0f) + 60.0f * std::sin(t * 70.0f); }, [](float) { return 1700.0f; }, [](float) { return 2900.0f; }, 0.4f,
+                [](float t) { return std::min(1.0f, t / 0.01f) * std::exp(-t * 1.6f); }, 0.8f);
+        s.noiseBurst(0, 0.5f, 0.6f, 3.0f, 0.7f);
+        s.tone(0, 0.5f, [](float t) { return 50.0f + 80.0f * std::exp(-t * 16.0f); }, 0.9f, 0, 4.0f);
         return s.d;
     }
+    case SND_HUM: {   // something humming in the dark
+        Synth s(2.4f);
+        s.tone(0, 2.4f, [](float t) { return 98.0f + 6.0f * std::sin(t * 2.0f); }, 0.3f, 0, 0.0f, 0.4f);
+        s.tone(0, 2.4f, [](float t) { return 147.0f + 8.0f * std::sin(t * 2.3f); }, 0.2f, 0, 0.0f, 0.4f);
+        s.tone(0, 2.4f, [](float t) { return 233.0f + 8.0f * std::sin(t * 3.1f); }, 0.1f, 3, 0.0f, 0.6f);
+        s.fadeEnds(0.3f);
+        return s.d;
+    }
+    case SND_CLICK: { Synth s(0.45f); for (int i = 0; i < 3; ++i) { s.noiseBurst(i * 0.13f, 0.02f, 0.6f, 160.0f, 0.7f, 0.3f); s.tone(i * 0.13f, 0.05f, 1200.0f + i * 150, 0.15f, 2, 50.0f); } return s.d; }
+    case SND_SKITTER: { Synth s(0.8f); for (int i = 0; i < 22; ++i) s.noiseBurst(i * 0.034f, 0.012f, 0.35f * (0.6f + 0.4f * std::sin(i * 1.3f)), 200.0f, 0.8f, 0.3f); return s.d; }
+    case SND_HEARTBEAT: { Synth s(0.7f); s.tone(0, 0.2f, [](float t) { return 70.0f - 100.0f * t; }, 0.9f, 0, 14.0f); s.tone(0.22f, 0.2f, [](float t) { return 62.0f - 90.0f * t; }, 0.6f, 0, 14.0f); return s.d; }
+    case SND_BREATH: { Synth s(1.8f); s.noiseSweep(0, 1.7f, 0.35f, [](float t) { return 0.04f + 0.1f * std::sin(t * 1.8f) * std::sin(t * 1.8f); }, [](float t) { return std::sin(t * 1.8f) > 0 ? std::sin(t * 1.8f) : 0.0f; }); return s.d; }
+    case SND_BITE: { Synth s(0.6f); s.noiseBurst(0, 0.06f, 0.9f, 60.0f, 0.9f, 0.2f); s.tone(0, 0.3f, [](float t) { return 220.0f * std::exp(-t * 9.0f) + 45.0f; }, 0.8f, 0, 8.0f); s.noiseBurst(0.05f, 0.3f, 0.5f, 10.0f, 0.3f);
+                       s.tone(0.08f, 0.05f, 400.0f, 0.2f, 3, 40.0f); return s.d; }
+    // ------------------------------------------------------------------ gadgets and guns
+    case SND_SHOT: { Synth s(0.5f); s.noiseBurst(0, 0.18f, 0.9f, 22.0f, 0.7f); s.tone(0, 0.2f, [](float t) { return 380.0f * std::exp(-t * 30.0f) + 70.0f; }, 0.7f, 0, 18.0f); s.noiseBurst(0.02f, 0.3f, 0.2f, 8.0f, 0.15f); return s.d; }
+    case SND_SHOTGUN: { Synth s(0.9f); s.noiseBurst(0, 0.35f, 1.0f, 10.0f, 0.6f); s.tone(0, 0.35f, [](float t) { return 220.0f * std::exp(-t * 20.0f) + 45.0f; }, 0.9f, 0, 9.0f); s.noiseBurst(0.04f, 0.6f, 0.3f, 5.0f, 0.1f); return s.d; }
+    case SND_STUN: { Synth s(0.5f); s.tone(0, 0.45f, [](float t) { return 150.0f + 80.0f * std::sin(t * 90.0f); }, 0.3f, 4, 3.0f); s.noiseBurst(0, 0.45f, 0.4f, 3.0f, 0.9f, 0.1f); return s.d; }
+    case SND_GRAPPLE: { Synth s(0.7f); s.noiseSweep(0, 0.4f, 0.5f, [](float t) { return 0.05f + t * 0.6f; }, [](float t) { return std::min(1.0f, t * 12.0f) * std::exp(-t * 6.0f); }); s.tone(0.35f, 0.25f, [](float t) { return 400.0f * std::exp(-t * 14.0f); }, 0.4f, 3, 14.0f); s.noiseBurst(0.35f, 0.04f, 0.6f, 80.0f, 0.8f); return s.d; }
+    case SND_EMPTY: { Synth s(0.1f); s.noiseBurst(0, 0.015f, 0.6f, 200.0f, 0.9f, 0.4f); s.tone(0, 0.04f, 1800.0f, 0.1f, 2, 60.0f); return s.d; }
+    case SND_HITMARK: { Synth s(0.1f); s.tone(0, 0.07f, 1500.0f, 0.3f, 2, 40.0f, 0.001f); return s.d; }
+    // ------------------------------------------------------------------ the games
+    case SND_DOLL: {   // a child's chant, music-box notes
+        Synth s(1.6f);
+        const int n[8] = {7, 4, 4, 5, 2, 2, 0, 2};
+        for (int i = 0; i < 8; ++i) s.fm(i * 0.19f, 0.5f, note(n[i]) * 1.0f, 3.0f, 1.2f, 0.28f, 5.0f);
+        return s.d;
+    }
+    case SND_GO: { Synth s(0.8f); s.fm(0, 0.7f, 1046.0f, 2.0f, 1.0f, 0.35f, 5.0f); s.fm(0.12f, 0.7f, 1568.0f, 2.0f, 1.0f, 0.3f, 5.0f); return s.d; }
+    case SND_WHISTLE: { Synth s(0.9f); s.tone(0, 0.8f, [](float t) { return 2400.0f + 120.0f * std::sin(t * 55.0f); }, 0.3f, 0, 1.5f, 0.02f); s.noiseBurst(0, 0.8f, 0.12f, 1.5f, 0.9f, 0.1f); return s.d; }
+    case SND_ROPE: { Synth s(0.7f); s.noiseSweep(0, 0.65f, 0.7f, [](float t) { return 0.04f + 0.25f * std::sin(t * 4.8f) * std::sin(t * 4.8f); }, [](float t) { return std::sin(t * 4.8f) * std::sin(t * 4.8f); }); return s.d; }
+    default: { Synth s(0.05f); (void)up; return s.d; }
     }
 }

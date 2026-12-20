@@ -71,23 +71,7 @@ add_custom_command(OUTPUT ${GLB_HDR}
           -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedSpirv.cmake
   DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/assets/playermodel.glb ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedSpirv.cmake
   COMMENT "Embedding playermodel.glb")
-# ---- the dog's face, painted onto the player's face patch (assets/dogface.jpg -> byte array) ----
-set(DOG_HDR ${SHADER_GEN_DIR}/dogface_jpg.h)
-add_custom_command(OUTPUT ${DOG_HDR}
-  COMMAND ${CMAKE_COMMAND} -DINPUT=${CMAKE_CURRENT_SOURCE_DIR}/assets/dogface.jpg -DOUTPUT=${DOG_HDR} -DNAME=dogface_jpg
-          -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedSpirv.cmake
-  DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/assets/dogface.jpg ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedSpirv.cmake
-  COMMENT "Embedding dogface.jpg")
-add_custom_target(embedded_assets DEPENDS ${GLB_HDR} ${DOG_HDR})
-
-# ---- the map is linked with .incbin (see src/app/map_asset.cpp) rather than turned into a C array ----
-set_source_files_properties(src/app/map_asset.cpp PROPERTIES
-  COMPILE_DEFINITIONS "OODIE_MAP_GLB_PATH=\"${CMAKE_CURRENT_SOURCE_DIR}/assets/map.glb\""
-  OBJECT_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/assets/map.glb)
-
-set_source_files_properties(src/app/asset_blobs.cpp PROPERTIES
-  COMPILE_DEFINITIONS "OODIE_ASSET_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/assets\""
-  OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/venus_flytrap.glb;${CMAKE_CURRENT_SOURCE_DIR}/assets/audio/opening_theme.mp3;${CMAKE_CURRENT_SOURCE_DIR}/assets/audio/friendly_theme.mp3")
+add_custom_target(embedded_assets DEPENDS ${GLB_HDR})
 
 # ---- game core (platform independent) ----
 add_library(oodie_core STATIC
@@ -95,39 +79,32 @@ add_library(oodie_core STATIC
   src/render/renderer.cpp
   src/render/gltf_model.cpp
   src/decor/decor.cpp
-  src/world/profile.cpp
-  src/world/hub.cpp
-  src/world/world_decor.cpp
   src/decor/font5x7.cpp
   src/avatar/gorilla_avatar.cpp
   src/avatar/avatar_asset.cpp
   src/app/avatar_test.cpp
-  src/app/story_test.cpp
-  src/app/battle_test.cpp
-  src/app/game_test.cpp
-  src/app/horror_test.cpp
   src/platform/xr_runtime.cpp
   src/app/app.cpp
   src/app/scene.cpp
   src/app/level.cpp
-  src/app/map_build.cpp
-  src/app/map_asset.cpp
-  src/app/asset_blobs.cpp
   src/audio/audio.cpp
   src/audio/sfx.cpp
-  src/story/story.cpp
-  src/story/ruins.cpp
-  src/story/deep.cpp
-  src/story/horror.cpp
-  src/story/horror_build.cpp
-  src/story/lobby.cpp
-  src/game/enemies.cpp
-  src/game/creatures.cpp
-  src/game/battle.cpp
-  src/game/menu.cpp
-  src/game/game.cpp
-  src/game/savefile.cpp
-  src/app/map_test.cpp
+  src/audio/music.cpp
+  src/ape/body.cpp
+  src/ape/gore.cpp
+  src/ape/geo.cpp
+  src/ape/nav.cpp
+  src/ape/items.cpp
+  src/ape/progress.cpp
+  src/ape/ui.cpp
+  src/ape/mode.cpp
+  src/ape/monsters.cpp
+  src/ape/bots.cpp
+  src/ape/hub.cpp
+  src/ape/game.cpp
+  src/ape/warehouse.cpp
+  src/ape/mode_monster.cpp
+  src/ape/modes_stub.cpp
   src/app/loco_test.cpp
   src/locomotion/collision_world.cpp
   src/locomotion/arm_locomotion.cpp
