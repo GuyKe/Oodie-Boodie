@@ -7,6 +7,7 @@
 
 #include "ape/body.h"
 #include "ape/monsters.h"
+#include "ape/road.h"
 #include "ape/truck.h"
 
 using glm::vec3;
@@ -185,6 +186,21 @@ void buildScenery(Geo& g) {
                 g.b.cylinder(W, 0.35f, 0.12f, 10, DC_BLACK);
             }
         }
+    }
+    // small dressing all over: tyres, hay, bushes, tumbleweeds, scarecrows, skulls, cracked ground
+    for (int tries = 0, n = 0; tries < 3000 && n < 260; ++tries) {
+        const float a = rng.range(0, 2 * kPi), r = rng.range(16.0f, 103.0f);
+        const vec3 p(std::sin(a) * r, 0, std::cos(a) * r);
+        if (!freeSpot(p)) continue;
+        ++n;
+        roadDressing(g, p, rng, true);
+    }
+    // stacked supplies and barrels beside the green zone and along the rails
+    for (int i = 0; i < 12; ++i) {
+        const float side = i % 2 ? 1.0f : -1.0f;
+        const vec3 p(side * rng.range(19.0f, 24.0f), 0, -12.0f - 2.6f * (i / 2));
+        g.solid(p + vec3(0, 0.4f, 0), {0.4f, 0.4f, 0.4f}, DC_WOOD, rng.range(0, 3.0f));
+        g.barrel(p + vec3(0.9f, 0, 0.2f), 0.33f, 0.9f, i % 3 ? DC_RUST : DC_HAZARD);
     }
     // far mesas: stepped silhouettes above the barrier
     for (int i = 0; i < 14; ++i) {

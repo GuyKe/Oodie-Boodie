@@ -238,6 +238,96 @@ void cactus(Geo& g, const vec3& p, Rng& rng) {
     }
 }
 
+// ---- small dressing props shared by the road and the outpost -----------------------------------------------------------------
+void tumbleweed(Geo& g, const vec3& p, Rng& rng) {
+    const float r = rng.range(0.25f, 0.5f);
+    for (int k = 0; k < 3; ++k) {
+        const float a = rng.range(0, 3.14f);
+        g.b.ellipsoid(p + vec3(0, r, 0), {r, r * 0.9f, r * 0.55f}, k % 2 ? DC_TAN : DC_BROWN, a + k * 1.05f, false, 3, 6);
+    }
+}
+void tires(Geo& g, const vec3& p, int n, Rng& rng) {
+    for (int i = 0; i < n; ++i) {
+        const vec3 q = p + vec3(0, 0.15f + 0.3f * (i / 2), 0) + (i % 2 ? vec3(0.55f, 0, 0.1f) : vec3(0));
+        g.b.cylinder(glm::translate(glm::mat4(1.0f), q), 0.42f, 0.15f, 10, DC_BLACK);
+        g.b.cylinder(glm::translate(glm::mat4(1.0f), q + vec3(0, 0.02f, 0)), 0.22f, 0.16f, 8, DC_METAL_DK);
+    }
+    (void)rng;
+}
+void hayBale(Geo& g, const vec3& p, float yaw) {
+    g.solid(p + vec3(0, 0.45f, 0), {0.75f, 0.45f, 0.45f}, DC_GOLD, yaw);
+    g.b.box(p + vec3(0, 0.45f, 0), {0.77f, 0.04f, 0.47f}, yaw, DC_BROWN);
+    g.b.box(p + vec3(0, 0.45f, 0), {0.77f, 0.47f, 0.04f}, yaw, DC_BROWN);
+}
+void fence(Geo& g, const vec3& a, const vec3& b) {
+    const vec3 d = b - a;
+    const float len = glm::length(d), yaw = std::atan2(d.x, d.z);
+    const int n = std::max(1, (int)(len / 2.0f));
+    for (int i = 0; i <= n; ++i) g.b.box(a + d * (float)i / (float)n + vec3(0, 0.6f, 0), {0.06f, 0.6f, 0.06f}, 0, DC_WOOD_DARK);
+    for (float y : {0.55f, 1.0f}) g.b.box((a + b) * 0.5f + vec3(0, y, 0), {0.03f, 0.05f, len * 0.5f}, yaw, DC_WOOD);
+}
+void billboard(Geo& g, const vec3& p, float yaw, const char* line1, const char* line2, int bg, int fg) {
+    const vec3 n(std::sin(yaw), 0, std::cos(yaw)), r = glm::normalize(glm::cross(vec3(0, 1, 0), n));
+    g.b.box(p + r * 2.2f + vec3(0, 2.4f, 0), {0.1f, 2.4f, 0.1f}, 0, DC_METAL_DK);
+    g.b.box(p - r * 2.2f + vec3(0, 2.4f, 0), {0.1f, 2.4f, 0.1f}, 0, DC_METAL_DK);
+    g.b.box(p + vec3(0, 5.4f, 0) - n * 0.08f, {2.8f, 1.2f, 0.07f}, yaw, DC_BLACK);
+    g.b.box(p + vec3(0, 5.4f, 0), {2.7f, 1.1f, 0.05f}, yaw, bg);
+    g.b.textCentered(line1, p + vec3(0, 5.75f, 0) + n * 0.07f, r, vec3(0, 1, 0), 0.075f, fg, false);
+    g.b.textCentered(line2, p + vec3(0, 5.0f, 0) + n * 0.07f, r, vec3(0, 1, 0), 0.04f, fg, false);
+    g.collider(p + vec3(2.2f, 2.5f, 0), {0.2f, 2.5f, 0.3f});
+    g.collider(p + vec3(-2.2f, 2.5f, 0), {0.2f, 2.5f, 0.3f});
+}
+void scarecrow(Geo& g, const vec3& p, float yaw) {
+    g.b.box(p + vec3(0, 1.0f, 0), {0.05f, 1.0f, 0.05f}, 0, DC_WOOD_DARK);
+    g.b.box(p + vec3(0, 1.5f, 0), {0.7f, 0.05f, 0.05f}, yaw, DC_WOOD_DARK);
+    g.b.box(p + vec3(0, 1.3f, 0), {0.2f, 0.3f, 0.12f}, yaw, DC_BRICK);
+    g.b.ellipsoid(p + vec3(0, 1.85f, 0), {0.17f, 0.2f, 0.17f}, DC_CREAM, yaw, false, 4, 8);
+    g.b.box(p + vec3(0, 2.05f, 0), {0.3f, 0.03f, 0.3f}, yaw, DC_BROWN);
+    g.b.box(p + vec3(0, 2.15f, 0), {0.16f, 0.12f, 0.16f}, yaw, DC_BROWN);
+}
+void skull(Geo& g, const vec3& p, float yaw) {
+    g.b.ellipsoid(p + vec3(0, 0.15f, 0), {0.22f, 0.17f, 0.25f}, DC_BONE, yaw, false, 4, 8);
+    g.b.box(p + vec3(0, 0.05f, 0.2f), {0.13f, 0.06f, 0.1f}, yaw, DC_BONE);
+    g.b.box(p + vec3(0.08f, 0.17f, 0.2f), {0.05f, 0.05f, 0.02f}, yaw, DC_BLACK);
+    g.b.box(p + vec3(-0.08f, 0.17f, 0.2f), {0.05f, 0.05f, 0.02f}, yaw, DC_BLACK);
+}
+void oilStain(Geo& g, const vec3& p, Rng& rng) {
+    for (int k = 0; k < 3; ++k) g.deco(p + vec3(rng.range(-0.5f, 0.5f), 0.022f, rng.range(-0.5f, 0.5f)), {rng.range(0.4f, 1.0f), 0.002f, rng.range(0.3f, 0.8f)}, DC_BLACK, rng.range(0, 3.0f));
+}
+void dryBush(Geo& g, const vec3& p, Rng& rng) {
+    for (int k = 0; k < 5; ++k) {
+        const float a = k * 1.26f + rng.range(0, 0.5f);
+        g.b.taper(p, p + vec3(std::cos(a) * 0.5f, 0.5f + rng.range(0, 0.25f), std::sin(a) * 0.5f), 0.03f, 0.01f, 4, k % 2 ? DC_BROWN : DC_MOSS, false, true);
+    }
+}
+void crateStack(Geo& g, const vec3& p, float yaw, Rng& rng) {
+    g.solid(p + vec3(0, 0.4f, 0), {0.4f, 0.4f, 0.4f}, DC_WOOD, yaw);
+    g.b.box(p + vec3(0, 0.4f, 0), {0.42f, 0.04f, 0.42f}, yaw, DC_WOOD_DARK);
+    if (rng.chance(0.6f)) g.solid(p + vec3(0.1f, 1.2f, 0), {0.3f, 0.4f, 0.3f}, DC_WOOD, yaw + 0.4f);
+    if (rng.chance(0.5f)) g.barrel(p + vec3(0.9f, 0, 0.1f), 0.33f, 0.9f, rng.chance(0.5f) ? DC_RUST : DC_HAZARD);
+}
+// one random dressing prop; returns the radius a vehicle should avoid (0 = none)
+float dressing(Geo& g, const vec3& p, Rng& rng, bool solidOnes) {
+    const int k = rng.i(12);
+    switch (k) {
+    case 0: case 1: tumbleweed(g, p, rng); return 0;
+    case 2: tires(g, p, 2 + rng.i(4), rng); if (solidOnes) g.collider(p + vec3(0.3f, 0.5f, 0), {0.8f, 0.5f, 0.6f}); return solidOnes ? 1.0f : 0;
+    case 3: hayBale(g, p, rng.range(0, 3.0f)); if (solidOnes) g.collider(p + vec3(0, 0.45f, 0), {0.8f, 0.45f, 0.8f}); return solidOnes ? 1.1f : 0;
+    case 4: scarecrow(g, p, rng.range(0, 6.0f)); return 0;
+    case 5: skull(g, p, rng.range(0, 6.0f)); return 0;
+    case 6: oilStain(g, p, rng); return 0;
+    case 7: case 8: dryBush(g, p, rng); return 0;
+    case 9: crateStack(g, p, rng.range(0, 3.0f), rng); if (solidOnes) g.collider(p + vec3(0.3f, 0.7f, 0), {1.2f, 0.7f, 0.6f}); return solidOnes ? 1.3f : 0;
+    default: { // a patch of cracked dry ground
+        for (int i = 0; i < 4; ++i) g.deco(p + vec3(rng.range(-0.8f, 0.8f), 0.02f, rng.range(-0.8f, 0.8f)), {rng.range(0.3f, 1.2f), 0.002f, 0.015f}, DC_BROWN, rng.range(0, 3.0f));
+        return 0;
+    }
+    }
+}
+
+}  // namespace
+float roadDressing(Geo& g, const vec3& p, Rng& rng, bool solidOnes) { return dressing(g, p, rng, solidOnes); }
+namespace {
 void wreck(Geo& g, RoadInfo& info, const vec3& p, float yaw, Rng& rng) {
     static const int cols[4] = {DC_RUST, DC_TEAL, DC_BRICK, DC_GOLD};
     const int c = cols[rng.i(4)];
@@ -464,6 +554,16 @@ void buildRoadMap(MapData& out, RoadInfo& info) {
         }
         g.b.setTransform(base);
     }
+    // dressing inside the walls and along the verge
+    for (int i = 0; i < 40; ++i) {
+        const vec3 p(rng.range(info.townMinX + 3.0f, info.townMaxX - 3.0f), 0, rng.range(info.townMinZ + 4.0f, info.townMaxZ - 4.0f));
+        if (std::fabs(p.x) < 8.0f) continue;             // the road
+        bool clash = false;
+        for (const RoadDisc& d : info.obstacles) if (std::hypot(d.x - p.x, d.z - p.z) < d.r + 3.0f) clash = true;
+        if (clash || std::fabs(std::fabs(p.x) - 16.8f) < 6.5f) continue;
+        const float r = dressing(g, p, rng, false);
+        (void)r;
+    }
     // wrecks on the road to weave around
     for (float z = -120.0f; z > -2340.0f; z -= 95.0f + rng.range(0, 40.0f)) {
         const float x = roadCenterX(z) + (rng.chance(0.5f) ? 1 : -1) * rng.range(2.5f, 4.0f);
@@ -485,6 +585,36 @@ void buildRoadMap(MapData& out, RoadInfo& info) {
         } else {   // barrels
             for (int i = 0; i < 3; ++i) g.barrel({x + i * 0.7f, 0, z + rng.range(-0.3f, 0.3f)}, 0.33f, 0.9f, rng.chance(0.5f) ? DC_RUST : DC_YELLOW);
             info.obstacles.push_back({x + 0.7f, z, 1.2f});
+        }
+    }
+    // dressing: tumbleweeds, tyres, hay, scarecrows, skulls, oil, bushes, billboards, fences along the verge
+    for (float z = -60.0f; z > -2380.0f; z -= rng.range(5.0f, 9.0f)) {
+        const float side = rng.chance(0.5f) ? 1.0f : -1.0f;
+        const float x = roadCenterX(z) + side * rng.range(7.5f, 30.0f);
+        if (nearPoi(x, z) || std::fabs(x) > 90.0f || (z > -90.0f && std::fabs(x) < 45.0f)) continue;
+        const float r = dressing(g, {x, 0, z}, rng, true);
+        if (r > 0) info.obstacles.push_back({x + 0.3f, z, r});
+    }
+    // billboards with a joke or two
+    static const char* boards[][2] = {{"BUY MORE JERKY", "DUSTY GAP GENERAL STORE"}, {"THEY ARE REAL", "TRUST NO ONE IN A SILVER SUIT"}, {"NEXT GAS 2 KM", "OR WALK"},
+                                      {"DINER AHEAD", "BEST PIE BEFORE AREA 51"}, {"KEEP DRIVING", "THE DEAD DO NOT TIP"}, {"UFO CROSSING", "SLOW DOWN"}, {"BIG BOB'S TIRES", "WE HAVE LOTS NOW"}};
+    int bi = 0;
+    for (float z = -250.0f; z > -2300.0f; z -= 230.0f + rng.range(0, 60.0f)) {
+        const float side = (bi % 2) ? 1.0f : -1.0f;
+        const float x = roadCenterX(z) + side * 11.0f;
+        if (nearPoi(x, z)) { continue; }
+        billboard(g, {x, 0, z}, side > 0 ? -1.2f : 1.2f + 3.14f, boards[bi % 7][0], boards[bi % 7][1], bi % 3 == 0 ? DC_NAVY : (bi % 3 == 1 ? DC_BRICK : DC_MOSS), DC_CREAM);
+        info.obstacles.push_back({x + 2.2f, z, 0.6f});
+        info.obstacles.push_back({x - 2.2f, z, 0.6f});
+        ++bi;
+    }
+    // a wooden fence line along some stretches of the verge
+    for (float z = -150.0f; z > -2300.0f; z -= 310.0f) {
+        const float len = rng.range(30.0f, 80.0f);
+        for (float zz = z; zz > z - len; zz -= 10.0f) {
+            const float x0 = roadCenterX(zz) + 8.2f, x1 = roadCenterX(zz - 10.0f) + 8.2f;
+            if (nearPoi(x0, zz)) continue;
+            fence(g, {x0, 0, zz}, {x1, 0, zz - 10.0f});
         }
     }
     // distance signs every 400 m

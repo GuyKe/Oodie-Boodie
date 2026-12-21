@@ -39,6 +39,7 @@ struct RoadInfo {
     float roadHalf = 6.0f;
 };
 
+float roadDressing(Geo& g, const glm::vec3& p, Rng& rng, bool solidOnes);   // one random small prop (tyres, hay, bushes ...); returns its avoid-radius
 float roadCenterX(float z);               // where the middle of the road is at this z
 bool inTown(const RoadInfo& r, float x, float z);
 void buildRoadMap(MapData& out, RoadInfo& info);

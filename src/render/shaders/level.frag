@@ -35,6 +35,54 @@ vec3 extraLight(vec3 world) {
     return add;
 }
 
+
+// Procedural surface detail for the flat-coloured decor: the palette swatch tells us roughly what a surface is made of (wood, sand, metal,
+// plaster ...), so grain, seams, speckle and dirt are layered on in world space. Cheap value noise, no extra textures.
+float hash3(vec3 p) { p = fract(p * 0.3183099 + vec3(0.1, 0.2, 0.3)); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float vnoise(vec3 x) {
+    vec3 i = floor(x), f = fract(x);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(hash3(i), hash3(i + vec3(1, 0, 0)), f.x), mix(hash3(i + vec3(0, 1, 0)), hash3(i + vec3(1, 1, 0)), f.x), f.y),
+               mix(mix(hash3(i + vec3(0, 0, 1)), hash3(i + vec3(1, 0, 1)), f.x), mix(hash3(i + vec3(0, 1, 1)), hash3(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+vec3 detail(vec3 base, vec3 w, vec3 n, float dist) {
+    float fade = 1.0 - smoothstep(25.0, 70.0, dist);          // far away the detail would only shimmer
+    if (fade <= 0.0) return base;
+    float lum = dot(base, vec3(0.3, 0.55, 0.15));
+    float sat = max(base.r, max(base.g, base.b)) - min(base.r, min(base.g, base.b));
+    bool warm = base.r > base.b * 1.25 && base.r >= base.g;   // browns, tans, rust
+    vec3 an0 = abs(n);
+    bool wood = warm && base.g < base.r * 0.82 && lum < 0.55 && sat > 0.1;
+    bool ground = warm && w.y < 0.1 && an0.y > 0.7;   // the desert floor itself
+    bool sand = ground || (warm && base.g >= base.r * 0.78 && lum > 0.4);
+    if (ground) wood = false;
+    vec3 an = abs(n);
+    // the two world axes lying in the surface
+    vec2 uv = an.y > 0.7 ? w.xz : (an.x > an.z ? w.zy : w.xy);
+    float g = 1.0;
+    if (wood) {
+        float along = an.y > 0.7 ? uv.y : uv.x;                // grain runs along one axis, planks are 0.22 m wide
+        float across = an.y > 0.7 ? uv.x : uv.y;
+        float plank = floor(across / 0.22);
+        float grain = vnoise(vec3(along * 1.4, across * 38.0, plank)) * 0.5 + vnoise(vec3(along * 6.0, across * 90.0, plank * 3.0)) * 0.25;
+        float seam = smoothstep(0.012, 0.0, abs(fract(across / 0.22) - 0.5) - 0.485);
+        g = 0.82 + 0.34 * grain - 0.35 * seam + (hash3(vec3(plank, 3.0, 1.0)) - 0.5) * 0.16;
+    } else if (sand) {
+        g = 0.88 + 0.2 * vnoise(vec3(uv * 5.0, 1.0)) + 0.08 * vnoise(vec3(uv * 40.0, 2.0)) + 0.1 * vnoise(vec3(uv * 0.35, 7.0)) - 0.05;
+    } else if (sat < 0.12) {                                    // greys: asphalt, concrete, metal
+        float sp = vnoise(vec3(uv * 55.0, 4.0));
+        g = 0.9 + 0.12 * vnoise(vec3(uv * 3.0, 5.0)) + 0.16 * (sp - 0.5) * (an.y > 0.7 ? 1.6 : 0.8);
+        if (lum > 0.3 && an.y < 0.7) g -= 0.05 * step(0.5, fract(uv.y * 2.0)) ;   // panel lines on walls
+    } else {                                                    // painted plaster and everything else
+        g = 0.92 + 0.1 * vnoise(vec3(uv * 9.0, 6.0)) + 0.06 * vnoise(vec3(uv * 50.0, 8.0));
+        float h = fract(uv.y / 0.6);
+        g -= 0.07 * smoothstep(0.03, 0.0, abs(h - 0.0)) * step(an.y, 0.7);       // faint board lines
+    }
+    // dirt gathers low down
+    g *= mix(0.8, 1.0, smoothstep(0.0, 1.2, w.y - frame.eyePos[0].y + 1.7)) ;
+    return base * mix(1.0, g, fade);
+}
+
 layout(set = 1, binding = 0) uniform sampler2D baseColor;
 
 layout(push_constant) uniform Push {
@@ -57,6 +105,7 @@ void main() {
         base = (texture(baseColor, vWorld.zy * s).rgb * w.x + texture(baseColor, vWorld.xz * s).rgb * w.y + texture(baseColor, vWorld.xy * s).rgb * w.z) * pc.color.rgb;
     } else {
         base = texture(baseColor, vUV).rgb * pc.color.rgb;
+        base = detail(base, vWorld, n, length(vWorld - frame.eyePos[0].xyz));
     }
     vec3 fill = vec3(0.075, 0.08, 0.10) * (0.6 + 0.4 * n.y);  // the baked cave texture is almost black: a little fill so the floor reads
     // lightDir.w = darkness (horror rooms): the ambient light fades out, only lamps and glowing things show, and fog closes in
