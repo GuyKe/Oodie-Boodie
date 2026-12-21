@@ -12,6 +12,7 @@ const Info kInfo[I_COUNT] = {
     {"BOLT", 12, 0.22f},      {"SCRAP", 20, 0.26f},      {"GOLD BAR", 90, 0.26f},   {"DIAMOND", 150, 0.22f}, {"ORE", 45, 0.26f},
     {"FUSE", 0, 0.24f},       {"RED KEYCARD", 0, 0.24f}, {"BLUE KEYCARD", 0, 0.24f}, {"PICKAXE", 0, 0.3f},   {"FLARE", 0, 0.24f},
     {"PISTOL", 0, 0.26f},     {"SHOTGUN", 0, 0.3f},      {"ALMOND WATER", 30, 0.24f}, {"BATTERY", 25, 0.22f},
+    {"RIFLE", 0, 0.32f},      {"FUEL CAN", 0, 0.3f},     {"REPAIR KIT", 0, 0.28f},
 };
 }  // namespace
 
@@ -81,6 +82,26 @@ void drawItem(DecorBuilder& b, const Item& it, float time) {
         b.box({0, -0.01f, 0.06f}, {0.03f, 0.02f, 0.1f}, 0, DC_WOOD);
         b.box({0, -0.02f, -0.24f}, {0.025f, 0.05f, 0.1f}, 0.0f, DC_WOOD_DARK);
         break;
+    case I_RIFLE:
+        b.box({0, 0.02f, 0.14f}, {0.022f, 0.026f, 0.42f}, 0, DC_METAL_DK);
+        b.box({0, 0.0f, 0.62f}, {0.012f, 0.012f, 0.14f}, 0, DC_METAL);
+        b.box({0, -0.02f, -0.2f}, {0.026f, 0.05f, 0.12f}, 0, DC_WOOD_DARK);
+        b.box({0, -0.07f, 0.06f}, {0.016f, 0.06f, 0.02f}, 0, DC_BLACK);
+        b.box({0, 0.065f, 0.12f}, {0.012f, 0.02f, 0.1f}, 0, DC_METAL);
+        b.box({0, 0.036f, 0.5f}, {0.006f, 0.012f, 0.006f}, 0, DC_NEON_RED, true);
+        break;
+    case I_FUELCAN:
+        b.box({0, 0, 0}, {0.1f, 0.14f, 0.05f}, 0, DC_RED);
+        b.box({0, 0.0f, 0.051f}, {0.06f, 0.03f, 0.002f}, 0, DC_YELLOW);
+        b.box({0.05f, 0.16f, 0}, {0.03f, 0.025f, 0.03f}, 0, DC_METAL_DK);
+        b.box({-0.03f, 0.165f, 0}, {0.05f, 0.012f, 0.012f}, 0, DC_METAL);
+        break;
+    case I_REPAIR:
+        b.box({0, 0, 0}, {0.13f, 0.07f, 0.08f}, 0, DC_GREEN);
+        b.box({0, 0.0f, 0.081f}, {0.04f, 0.012f, 0.002f}, 0, DC_WHITE);
+        b.box({0, 0.0f, 0.081f}, {0.012f, 0.04f, 0.002f}, 0, DC_WHITE);
+        b.box({0, 0.08f, 0}, {0.05f, 0.012f, 0.012f}, 0, DC_METAL);
+        break;
     case I_BOTTLE:
         b.taper({0, -0.08f, 0}, {0, 0.05f, 0}, 0.04f, 0.04f, 8, DC_GLASS_TEAL);
         b.taper({0, 0.05f, 0}, {0, 0.11f, 0}, 0.04f, 0.014f, 8, DC_GLASS_TEAL);
@@ -111,6 +132,7 @@ int ItemSystem::spawn(int kind, const vec3& pos, const vec3& vel) {
     it.rot = glm::angleAxis((float)(it.id * 1.7f), vec3(0, 1, 0));
     if (kind == I_PISTOL) it.ammo = 12;
     if (kind == I_SHOTGUN) it.ammo = 6;
+    if (kind == I_RIFLE) it.ammo = 24;
     it.resting = glm::length(vel) < 1e-4f && world_ == nullptr;
     items_.push_back(it);
     return it.id;
@@ -183,7 +205,7 @@ void ItemSystem::update(float dt, const vec3& head, const vec3& fwd, const HandI
                 hi->rot = hd.rot;
                 hi->vel = hd.vel;
                 if (hi->kind == I_PICKAXE) hi->rot = hd.rot * glm::angleAxis(1.5708f, vec3(1, 0, 0));
-                if (hi->kind == I_PISTOL || hi->kind == I_SHOTGUN) hi->rot = hd.rot * glm::angleAxis(3.14159f, vec3(0, 1, 0));
+                if (hi->kind == I_PISTOL || hi->kind == I_SHOTGUN || hi->kind == I_RIFLE) hi->rot = hd.rot * glm::angleAxis(3.14159f, vec3(0, 1, 0));
             }
         } else if (hd.active && grip && !prevGrip_[h]) {
             // grip pressed with an empty hand: take the nearest item in reach, else pull something out of the backpack

@@ -27,6 +27,16 @@ struct RoadLoot {
     int tier = 0;           // 0 plain, 1 good, 2 rich
 };
 
+// the Area 51 complex at the end of the road: a walled yard, an atrium, a lab and the core chamber, locked behind three blast doors
+struct RaidInfo {
+    glm::vec3 nodes[3];                 // power nodes in the yard: destroy them to open door A
+    glm::vec3 doorA, doorB, doorC;      // centres on the floor; widths 6, 6, 8
+    glm::vec3 reader{0};                // keycard reader beside door B
+    RoadStation restock, console;       // the restock bay and the lab's override console
+    glm::vec3 coreCentre{0}, wardenAt{0};
+    float yardZ0 = -2400, yardZ1 = -2430, atriumZ1 = -2470, labZ1 = -2505, coreZ1 = -2565;
+};
+
 struct RoadInfo {
     glm::vec3 truckPos{0, 0, -44.0f};
     float townMinX = -42, townMaxX = 42, townMinZ = -78, townMaxZ = 30;
@@ -37,6 +47,7 @@ struct RoadInfo {
     std::vector<RoadDisc> obstacles;
     float areaZ = -2400.0f;              // Area 51's gate
     float roadHalf = 6.0f;
+    RaidInfo raid;
 };
 
 float roadDressing(Geo& g, const glm::vec3& p, Rng& rng, bool solidOnes);   // one random small prop (tyres, hay, bushes ...); returns its avoid-radius

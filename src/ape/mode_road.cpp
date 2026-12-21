@@ -7,6 +7,7 @@
 #include "ape/bots.h"
 #include "ape/modes.h"
 #include "ape/road.h"
+#include "ape/road_fx.h"
 #include "ape/truck.h"
 #include "ape/ui.h"
 
@@ -21,9 +22,10 @@ constexpr float kPi = 3.14159265f;
 constexpr float kWheelBase = 7.0f, kMaxSteer = 0.5f, kWheelMax = 1.4f;
 constexpr float kHpMax = 100.0f;
 
-enum Panel { P_STORE = 1, P_GARAGE, P_SELL, P_PUMP, P_HELP };
-enum Btn { B_MED = 1, B_AMMO, B_SHOTGUN, B_TANK, B_ENGINE, B_ARMOR, B_REPAIR, B_SELL, B_FUEL10, B_FUEL_FULL };
-enum EnemyKind { E_ZOMBIE, E_RUNNER, E_ALIEN, E_BRUTE };
+enum Panel { P_STORE = 1, P_GARAGE, P_SELL, P_PUMP, P_HELP, P_RESTOCK, P_CONSOLE };
+enum Btn { B_MED = 1, B_AMMO, B_CELLS, B_TANK, B_ENGINE, B_ARMOR, B_REPAIR, B_SELL, B_FUEL10, B_FUEL_FULL, B_SHELLS, B_ROCKETS, B_REFILL, B_HEAL, B_KITBUY, B_OVERRIDE };
+enum EnemyKind { E_ZOMBIE, E_RUNNER, E_LEAPER, E_ALIEN, E_BRUTE };
+enum BossKind { BK_WALKER, BK_WORM, BK_BEAST, BK_COUNT, BK_OVERMIND };
 
 vec3 rotY(const vec3& v, float yaw) { const float c = std::cos(yaw), s = std::sin(yaw); return {c * v.x + s * v.z, v.y, -s * v.x + c * v.z}; }
 float wrapAngle(float a) { while (a > kPi) a -= 2 * kPi; while (a < -kPi) a += 2 * kPi; return a; }
@@ -34,13 +36,39 @@ struct Truck {
 struct Enemy {
     int kind = E_ZOMBIE;
     vec3 pos{0};
-    float yaw = 0, hp = 40, phase = 0, atk = 0, flash = 0, deadT = 0, shoot = 2, board = 0, seed = 0;
-    bool alive = true, aggro = false, boarded = false;
+    float yaw = 0, hp = 40, phase = 0, atk = 0, flash = 0, deadT = 0, shoot = 2, board = 0, seed = 0, leapT = 0, leapCd = 1.5f, roarT = 3.0f;
+    vec3 leapFrom{0}, leapTo{0};
+    bool alive = true, aggro = false, boarded = false, elite = false;
     int poi = -1;
 };
-struct Plasma { vec3 p, v; float life; };
+// something flying at the truck or the player: plasma, rockets, acid, rocks
+struct Plasma { vec3 p, v; float life; float dmg = 14.0f, tdmg = 5.0f, r = 0.5f; int kind = 0; bool grav = false; };
+// our own heavy rounds (flak, rockets) and their blasts
+struct Shot { vec3 p, v; int kind; float life; };
+struct Boom { vec3 p; float t, r; int color; };
+struct Mount { int kind; vec3 local; vec3 aim; int grab = -1; float cd = 0, charge = 0; };
+struct Boss {
+    int kind = -1;
+    bool active = false, dead = false;
+    vec3 pos{0};
+    float yaw = 0, hp = 0, maxHp = 1, t = 0, atk = 3, flash = 0, stride = 0, aux = 0, aux2 = 0, stT = 0;
+    int phase = 0;
+    vec3 mark{0};     // where a slam or charge is aimed
+};
 struct Popup { vec3 p; std::string s; float t; int color; };
-struct Tracer { vec3 a, b; float life; };
+struct Tracer { vec3 a, b; float life; float r = 0.006f; int color = DC_YELLOW; };
+// the Area 51 raid
+struct Raid {
+    int stage = 0;                     // 0 on the road, 1 yard, 2 atrium, 3 lab, 4 core
+    bool waves[5] = {false, false, false, false, false};
+    float nodeHp[3] = {90, 90, 90};
+    bool nodeAlive[3] = {true, true, true};
+    float door[3] = {0, 0, 0};         // 0 shut .. 1 open
+    bool unlocked[3] = {false, false, false};
+    bool keyDropped = false, wardenDown = false;
+    float alarmT = 0, beamA = 0, beamHurt = 0, addsT = 8.0f, orbT = 3.0f;
+    int lastDoorState = -1;
+};
 struct Crew { ApeFigure fig; float cd = 1.0f, flash = 0; vec3 aim{0}; int seat = 0; };
 
 class RoadMode : public Mode {
@@ -69,7 +97,13 @@ public:
         truck_.x = info_.truckPos.x;
         truck_.z = info_.truckPos.z;
         ui_.clear();
-        enemies_.clear(); plasma_.clear(); pops_.clear(); tracers_.clear(); crew_.clear();
+        enemies_.clear(); plasma_.clear(); pops_.clear(); tracers_.clear(); crew_.clear(); shots_.clear(); booms_.clear();
+        raid_ = Raid(); doorsDirty_ = true;
+        cells_ = 60; shells_ = 24; rockets_ = 6; pourT_[0] = pourT_[1] = 0; mercyT_ = 0; boss_ = Boss(); bossNext_ = 0; bossKills_ = 0; stepDist_ = 0; lastHeadL_ = vec3(0);
+        static const int mk[4] = {roadfx::M_RAIL, roadfx::M_FLAK, roadfx::M_ROCKET, roadfx::M_ARC};
+        static const vec3 mp[4] = {{0, 2.15f, 8.7f}, {-1.25f, 2.15f, 6.2f}, {1.25f, 2.15f, 6.2f}, {-1.25f, 2.15f, 3.4f}};
+        mounts_.clear();
+        for (int i = 0; i < 4; ++i) { Mount m; m.kind = mk[i]; m.local = mp[i]; m.aim = glm::normalize(vec3(i == 1 ? -0.6f : (i == 2 ? 0.6f : 0.0f), 0.25f, i == 0 ? 1.0f : -0.6f)); mounts_.push_back(m); }
         std::fill(spawned_.begin(), spawned_.end(), false);
         std::fill(opened_.begin(), opened_.end(), false);
         hp_ = kHpMax; cash_ = 120; loot_ = 0; ammo_ = 36; meds_ = 0;
@@ -90,10 +124,13 @@ public:
         // you start on the ground behind the wagon; the pistol waits on the console shelf
         const vec3 start = truckWorld(vec3(0, 0, 12.0f));
         c.teleport(start);
-        pistol_ = c.items->spawn(I_PISTOL, truckWorld(vec3(0.0f, 1.15f, 5.5f)) + vec3(0, 0.1f, 0));
-        for (int i = 0; i < 6; ++i) c.items->spawn(I_BOTTLE, truckWorld(vec3(-1.0f + 0.2f * i, 1.1f, 8.5f)) + vec3(0, 0.1f, 0));
+        pistol_ = c.items->spawn(I_PISTOL, truckWorld(vec3(-1.2f, 1.3f, 1.4f)));
+        c.items->spawn(I_RIFLE, truckWorld(vec3(-1.2f, 1.3f, 2.1f)));
+        c.items->spawn(I_SHOTGUN, truckWorld(vec3(-1.2f, 1.3f, 2.8f)));
+        c.items->spawn(I_REPAIR, truckWorld(vec3(1.2f, 1.3f, 1.4f)));
+        if (const char* bz = std::getenv("OODIE_BOSS")) forceBoss_ = std::atoi(bz);
         if (const char* z = std::getenv("OODIE_ROAD_Z")) {   // screenshots: start further up the road
-            truck_.z = (float)std::atof(z); truck_.x = roadCenterX(truck_.z); rebuildTruck(true);
+            truck_.z = (float)std::atof(z); truck_.x = roadCenterX(truck_.z); rebuildTruck(true); nextAmbush_ = truck_.z - 100.0f;
             c.teleport(truckWorld(vec3(0, 0, 12.0f)));
         }
         refreshPanels(c);
@@ -114,8 +151,14 @@ public:
         drive(c);
         if (c.head.y < O_.y - 4.0f) c.teleport(truckWorld(vec3(0, 1.05f, 6.0f)));
         spawnEnemies(c);
+        mounts(c);
+        supplies(c);
+        shots(c);
+        bosses(c);
+        raid(c);
         enemies(c);
         plasmas(c);
+        footsteps(c);
         crew(c);
         guns(c);
         melee(c);
@@ -127,7 +170,6 @@ public:
         tracers_.erase(std::remove_if(tracers_.begin(), tracers_.end(), [](const Tracer& t) { return t.life <= 0; }), tracers_.end());
         if (phase_ != P_PLAY) return;
         // the end of the road
-        if (local(c.head).z < info_.areaZ + 14.0f && local(c.head).y > -2.0f) win(c);
         // music follows the danger
         int want = inTown(info_, local(c.head).x, local(c.head).z) ? 0 : 1;
         for (const Enemy& e : enemies_) if (e.alive && e.aggro && glm::length(e.pos - c.head) < 40.0f) want = 2;
@@ -151,6 +193,10 @@ public:
         if (w == "v") return truck_.v;
         if (w == "hp") return hp_;
         if (w == "kills") return (float)kills_;
+        if (w == "bosshp") return boss_.active ? boss_.hp : -1.0f;
+        if (w == "bossdead") return boss_.dead ? 1.0f : 0.0f;
+        if (w == "cells") return (float)cells_;
+        if (w == "hull") return truck_.hp;
         if (w == "cash") return (float)cash_;
         return 0.0f;
     }
@@ -162,6 +208,9 @@ public:
         else if (w == "hp") hp_ = v;
         else if (w == "truckz") { truck_.z = v; rebuildTruck(true); }
         else if (w == "nextambush") nextAmbush_ = v;
+        else if (w == "boss") forceBoss_ = (int)v;
+        else if (w == "cells") cells_ = (int)v;
+        else if (w == "bosshp") boss_.hp = v;
     }
 
     // ----------------------------------------------------------------------------------------------------------------------
@@ -202,11 +251,91 @@ public:
         // the dead and the aliens
         for (const Enemy& e : enemies_) if (glm::length(e.pos - eye) < 130.0f) drawEnemy(b, e, time);
         for (const Plasma& p : plasma_) { b.ellipsoid(p.p, vec3(0.16f), DC_SLIME, 0, true, 4, 6); b.ellipsoid(p.p, vec3(0.3f), DC_MINT, 0, true, 4, 6); }
-        for (const Tracer& t : tracers_) b.capsule(t.a, t.b, 0.006f, DC_YELLOW, 3, true);
+        for (const Tracer& t : tracers_) b.capsule(t.a, t.b, t.r, t.color, 4, true);
         // the crew
         for (const Crew& cr : crew_) {
             drawApe(b, cr.fig, eye);
             if (cr.flash > 0) b.box(cr.fig.pos + glm::normalize(cr.aim - cr.fig.pos) * 0.5f, vec3(0.07f), 0, DC_YELLOW, true);
+        }
+        {   // blowing dust in a storm, glowing spores in the fog
+            const float p = std::clamp(-local(eye).z / 2400.0f, 0.0f, 1.0f), st = stormAt(p), fg = fogAt(p);
+            const int n = (int)(70.0f * st + 40.0f * fg);
+            for (int i = 0; i < n; ++i) {
+                const float u = i * 12.9898f;
+                const vec3 base(std::fmod(std::fabs(std::sin(u) * 43758.5453f), 1.0f), std::fmod(std::fabs(std::sin(u * 1.7f) * 24634.63f), 1.0f), std::fmod(std::fabs(std::sin(u * 2.3f) * 17311.3f), 1.0f));
+                vec3 q = (base - vec3(0.5f)) * vec3(40.0f, 12.0f, 40.0f);
+                q += vec3(-time * (st > 0 ? 18.0f : 1.5f), 0, time * (st > 0 ? 6.0f : 0.5f)) * (0.6f + base.y);
+                q.x = std::fmod(q.x + 2000.0f, 40.0f) - 20.0f; q.z = std::fmod(q.z + 2000.0f, 40.0f) - 20.0f;
+                const vec3 w = eye + q + vec3(0, -2.0f, 0);
+                if (i < (int)(70.0f * st)) b.box(w, {0.35f, 0.012f, 0.02f}, time * 0.2f + u, DC_TAN);
+                else b.ellipsoid(w, vec3(0.04f + 0.03f * std::sin(time * 3.0f + u)), (i & 1) ? DC_SLIME : DC_MINT, 0, true, 3, 5);
+            }
+        }
+        drawBoss(b, eye, time);
+        if (truck_.z < -2150.0f || local(eye).z < info_.raid.yardZ0 + 90.0f) {
+            const RaidInfo& R = info_.raid;
+            for (int i = 0; i < 3; ++i) {
+                const vec3 dp = doorPos(i);
+                const float hw = doorHalf(i), h = i == 2 ? 7.2f : 6.4f, lift = raid_.door[i] * (h + 0.4f);
+                b.box(dp + vec3(0, h * 0.5f + lift, 0), {hw, h * 0.5f, 0.45f}, 0, DC_METAL_DK, false);
+                for (int k = 0; k < 6; ++k) b.box(dp + vec3(-hw + 0.5f + k * (2 * hw - 1.0f) / 5.0f, h * 0.5f + lift, 0.46f), {0.28f, h * 0.5f - 0.1f, 0.03f}, 0, k % 2 ? DC_HAZARD : DC_METAL, false);
+                b.box(dp + vec3(0, h + 0.5f, 0.5f), {hw + 0.4f, 0.35f, 0.3f}, 0, raid_.unlocked[i] ? DC_GREEN : DC_NEON_RED, true);
+                b.textCentered(i == 0 ? "CHECKPOINT 1" : i == 1 ? "CHECKPOINT 2" : "CORE", dp + vec3(0, 3.0f + lift, 0.52f), vec3(1, 0, 0), vec3(0, 1, 0), 0.05f, raid_.unlocked[i] ? DC_GREEN : DC_RED, true);
+            }
+            for (int i = 0; i < 3; ++i) {
+                const vec3 n = nodeCentre(i);
+                if (raid_.nodeAlive[i]) {
+                    const float f = 0.8f + 0.2f * std::sin(time * 6.0f + i * 2.0f);
+                    b.ellipsoid(n, vec3(0.75f * f), DC_NEON_RED, 0, true, 5, 8);
+                    b.ellipsoid(n, vec3(1.1f), DC_ORANGE, 0, true, 4, 8);
+                    for (int k = 0; k < 3; ++k) { const float a = time * 2.0f + k * 2.094f + i; b.ellipsoid(n + vec3(std::sin(a) * 1.3f, std::sin(a * 1.3f) * 0.3f, std::cos(a) * 1.3f), vec3(0.13f), DC_YELLOW, 0, true, 3, 5); }
+                    b.box(n + vec3(0, 1.4f, 0), {0.5f * raid_.nodeHp[i] / 90.0f, 0.06f, 0.06f}, 0, DC_YELLOW, true);
+                } else b.ellipsoid(n - vec3(0, 0.6f, 0), vec3(0.5f, 0.25f, 0.5f), DC_BLACK, 0, false, 3, 6);
+            }
+            // the sweeping beams
+            if (boss_.active && boss_.kind == BK_OVERMIND && !boss_.dead && boss_.phase >= 1) {
+                const vec3 cc = O_ + R.coreCentre;
+                for (int k = 0; k < (boss_.phase >= 2 ? 3 : 2); ++k) {
+                    const float a = raid_.beamA + k * (boss_.phase >= 2 ? 2.094f : 3.14159f);
+                    const vec3 dir(std::sin(a), 0, std::cos(a));
+                    b.capsule(vec3(cc.x, O_.y + 1.35f, cc.z) + dir * 1.0f, vec3(cc.x, O_.y + 1.35f, cc.z) + dir * 30.0f, 0.1f, DC_NEON_RED, 5, true);
+                    b.capsule(vec3(cc.x, O_.y + 1.35f, cc.z) + dir * 1.0f, vec3(cc.x, O_.y + 1.35f, cc.z) + dir * 30.0f, 0.04f, DC_WHITE, 4, true);
+                }
+            }
+        }
+        for (const Boom& bm : booms_) {
+            if (bm.t < 0) continue;
+            const float k = bm.t / 0.5f;
+            b.ellipsoid(bm.p, vec3(bm.r * (0.25f + 0.75f * k)), bm.color, 0, true, 5, 8);
+            b.ellipsoid(bm.p, vec3(bm.r * (0.15f + 0.4f * k)), DC_YELLOW, 0, true, 4, 6);
+        }
+        for (const Mount& m : mounts_) {
+            const vec3 pv = mountPivot(m);
+            roadfx::drawMount(b, m.kind, pv, mountAim(m), truckWorld({m.local.x, 1.05f, m.local.z}), m.grab >= 0, m.charge, time);
+            const char* nm = roadfx::mountName(m.kind);
+            char am[40];
+            const int n = m.kind == roadfx::M_FLAK ? shells_ : m.kind == roadfx::M_ROCKET ? rockets_ : cells_;
+            std::snprintf(am, sizeof am, "%s %d", m.kind == roadfx::M_FLAK ? "SHELLS" : m.kind == roadfx::M_ROCKET ? "ROCKETS" : "CELLS", n);
+            const vec3 rt = rotY({1, 0, 0}, truck_.yaw);
+            const vec3 plate = truckWorld({m.local.x, 1.62f, m.local.z + 0.0f}) + rotY({0, 0, 0.2f}, truck_.yaw);
+            b.textCentered(nm, plate + vec3(0, 0.08f, 0), rt, vec3(0, 1, 0), 0.0085f, DC_WHITE, true);
+            b.textCentered(am, plate - vec3(0, 0.02f, 0), rt, vec3(0, 1, 0), 0.0075f, n > 0 ? DC_GREEN : DC_RED, true);
+        }
+        // the fuel port and the hull socket
+        {
+            const mat4 M = truckM();
+            const vec3 rt = rotY({1, 0, 0}, truck_.yaw);
+            const float lowFuel = truck_.fuel / tankMax() < 0.2f ? 0.5f + 0.5f * std::sin(time * 8.0f) : 1.0f;
+            b.boxM(M * glm::translate(mat4(1.0f), vec3(1.52f, 1.3f, 1.2f)), {0.13f, 0.13f, 0.13f}, DC_RED, lowFuel > 0.9f ? false : true);
+            b.boxM(M * glm::translate(mat4(1.0f), vec3(1.52f, 1.3f, 1.2f)), {0.07f, 0.16f, 0.07f}, DC_YELLOW, true);
+            b.textCentered("FUEL PORT", truckWorld({1.4f, 1.62f, 1.2f}), rt, vec3(0, 1, 0), 0.0085f, DC_ORANGE, true);
+            b.boxM(M * glm::translate(mat4(1.0f), vec3(-1.52f, 1.3f, 1.2f)), {0.13f, 0.13f, 0.13f}, DC_GREEN, truck_.hp < 25.0f);
+            b.boxM(M * glm::translate(mat4(1.0f), vec3(-1.52f, 1.3f, 1.2f)), {0.07f, 0.16f, 0.025f}, DC_WHITE, true);
+            b.boxM(M * glm::translate(mat4(1.0f), vec3(-1.52f, 1.3f, 1.2f)), {0.16f, 0.07f, 0.025f}, DC_WHITE, true);
+            b.textCentered("HULL KIT", truckWorld({-1.4f, 1.62f, 1.2f}), rt, vec3(0, 1, 0), 0.0085f, DC_GREEN, true);
+            // the weapon rack on the left rail
+            b.boxM(M * glm::translate(mat4(1.0f), vec3(-1.62f, 1.55f, 2.1f)), {0.03f, 0.5f, 0.9f}, DC_WOOD_DARK, false);
+            b.textCentered("WEAPON RACK", truckWorld({-1.55f, 2.2f, 2.1f}), rt, vec3(0, 1, 0), 0.0085f, DC_YELLOW, true);
         }
         // the searchlights of Area 51
         for (int i = 0; i < 4; ++i) {
@@ -227,18 +356,48 @@ public:
         if (phase_ == P_DYING && won_) drawBanner(b, eye, fwd_, "AREA 51", "YOU MADE IT", DC_SLIME, 1.0f);
     }
 
-    std::vector<std::string> hud(const vec3&) const override {
-        char s[80];
-        std::vector<std::string> l = {"ROAD TO AREA 51"};
-        std::snprintf(s, sizeof s, "HP %d  CASH $%d", (int)std::max(0.0f, hp_), cash_);
+    std::vector<std::string> hud(const vec3& head) const override {
+        char s[96];
+        std::vector<std::string> l = {"WRIST SCANNER"};
+        std::snprintf(s, sizeof s, "HP %d  HULL %d  $%d", (int)std::max(0.0f, hp_), (int)std::lround(truck_.hp), cash_);
         l.push_back(s);
         std::snprintf(s, sizeof s, "FUEL %d%%  %d KMH", (int)std::lround(100.0f * truck_.fuel / tankMax()), (int)std::lround(std::fabs(truck_.v) * 3.6f));
         l.push_back(s);
-        std::snprintf(s, sizeof s, "LOOT $%d  AMMO %d", loot_, ammo_);
+        std::snprintf(s, sizeof s, "AMMO %d  LOOT $%d  KITS %d", ammo_, loot_, meds_);
         l.push_back(s);
-        std::snprintf(s, sizeof s, "AREA 51 IN %.1f KM", std::max(0.0f, (truck_.z - info_.areaZ) / 1000.0f));
-        l.push_back(s);
+        // scanner: the closest threat, as a bearing from the truck's nose
+        const Enemy* best = nullptr;
+        float bd = 1e9f;
+        for (const Enemy& e : enemies_) if (e.alive && e.aggro) { const float d = glm::length(e.pos - head); if (d < bd) { bd = d; best = &e; } }
+        if (boss_.active && !boss_.dead) {
+            const vec3 d = boss_.pos - head;
+            const float rel = wrapAngle(std::atan2(d.x, d.z) - (truck_.yaw + kPi));
+            std::snprintf(s, sizeof s, "BOSS %dM %s", (int)glm::length(d), bearing(rel));
+            l.push_back(s);
+        } else if (best) {
+            const vec3 d = best->pos - head;
+            const float rel = wrapAngle(std::atan2(d.x, d.z) - (truck_.yaw + kPi));
+            std::snprintf(s, sizeof s, "CONTACT %dM %s", (int)bd, bearing(rel));
+            l.push_back(s);
+        } else l.push_back("NO CONTACTS");
+        if (raid_.stage >= 1) {
+            int nodes = 0; for (int i = 0; i < 3; ++i) nodes += raid_.nodeAlive[i] ? 1 : 0;
+            if (boss_.active && boss_.kind == BK_OVERMIND) l.push_back("KILL THE OVERMIND");
+            else if (!raid_.unlocked[0]) { std::snprintf(s, sizeof s, "DESTROY NODES: %d LEFT", nodes); l.push_back(s); }
+            else if (!raid_.unlocked[1]) l.push_back(raid_.keyDropped ? "USE THE KEYCARD AT DOOR B" : "KILL THE WARDEN: KEYCARD");
+            else if (!raid_.unlocked[2]) l.push_back("CLEAR LAB, USE CONSOLE");
+            else l.push_back("ENTER THE CORE");
+        } else {
+            std::snprintf(s, sizeof s, "AREA 51 IN %.1f KM", std::max(0.0f, (truck_.z - info_.areaZ) / 1000.0f));
+            l.push_back(s);
+        }
         return l;
+    }
+    static const char* bearing(float rel) {   // rel: 0 = straight ahead of the truck, positive = to its left
+        const float a = std::fabs(rel);
+        if (a < 0.4f) return "AHEAD";
+        if (a > 2.5f) return "BEHIND";
+        return rel > 0 ? "LEFT" : "RIGHT";
     }
 
     void lighting(const vec3& eye, float time, SceneFrame& s) const override {
@@ -249,9 +408,19 @@ public:
         float dark;
         if (p < 0.4f) { const float t = smooth01(p / 0.4f); sky = glm::mix(day, dusk, t); dark = 0.03f * t; }
         else { const float t = smooth01((p - 0.4f) / 0.4f); sky = glm::mix(dusk, night, t); dark = 0.03f + 0.17f * t; }
+        // weather: dust storms (thick brown air) and eerie green alien fog
+        const float st = stormAt(p), fg = fogAt(p);
+        sky = glm::mix(sky, glm::vec3(0.55f, 0.40f, 0.25f) * (1.0f - 0.55f * smooth01((p - 0.4f) / 0.4f)), st);
+        sky = glm::mix(sky, glm::vec3(0.10f, 0.28f, 0.20f), fg * 0.85f);
+        dark += 0.10f * st + 0.08f * fg;
+        const int room = roomOf(eye);
+        if (room >= 2) {   // inside the complex: dim, cold and full of red alarm light
+            sky = room == 2 ? glm::vec3(0.02f, 0.02f, 0.03f) : room == 3 ? glm::vec3(0.01f, 0.03f, 0.02f) : glm::vec3(0.04f, 0.0f, 0.02f);
+            dark = room == 4 ? 0.11f : 0.09f;
+        }
         s.clear = glm::vec4(sky, 1);
         s.dark = dark;
-        const float night01 = smooth01((p - 0.3f) / 0.4f);
+        const float night01 = std::max(smooth01((p - 0.3f) / 0.4f), room >= 2 ? 1.0f : 0.0f);
         // the engine's headlights
         const mat4 M = truckM();
         const vec3 head = vec3(M * glm::vec4(0, 2.1f, -9.4f, 1.0f)), dir = glm::normalize(vec3(M * glm::vec4(0, -0.05f, -1.0f, 0.0f)));
@@ -275,6 +444,9 @@ public:
     }
 
 private:
+    static float bump(float p, float a, float b) { return smooth01((p - a) / 0.03f) * (1.0f - smooth01((p - b) / 0.03f)); }
+    static float stormAt(float p) { return std::max(bump(p, 0.10f, 0.20f), bump(p, 0.52f, 0.62f)); }
+    static float fogAt(float p) { return std::max(bump(p, 0.30f, 0.45f), bump(p, 0.70f, 0.82f)); }
     // ---- frames ----
     mat4 truckM() const { return glm::translate(glm::mat4(1.0f), O_ + vec3(truck_.x, 0, truck_.z)) * glm::rotate(glm::mat4(1.0f), truck_.yaw, vec3(0, 1, 0)); }
     vec3 truckWorld(const vec3& l) const { return vec3(truckM() * glm::vec4(l, 1.0f)); }
@@ -290,6 +462,13 @@ private:
         Geo g(&truckMesh_);
         g.b.setTransform(truckM() * glm::translate(glm::mat4(1.0f), vec3(0, 0, -kTruckOriginZ)));
         buildTrain(g, 0.0f, DC_RUST, DC_WOOD_DARK, "No.1", false);
+        g.b.setTransform(glm::mat4(1.0f));
+        if (truck_.z < -2200.0f) {
+            const RaidInfo& R = info_.raid;
+            const vec3 dp[3] = {R.doorA, R.doorB, R.doorC};
+            const float hw[3] = {3.2f, 3.2f, 4.0f};
+            for (int i = 0; i < 3; ++i) if (raid_.door[i] < 0.9f) g.collider(O_ + dp[i] + vec3(0, 6.0f, 0), {hw[i], 6.0f, 0.7f});
+        }
         truckColPos_ = g.colPos();
         truckColIdx_ = g.colIdx();
         colDirty_ = true;
@@ -409,8 +588,8 @@ private:
         if (truck_.fuel > 0) outOfFuel_ = false;
         engineT_ -= dt;
         if (std::fabs(v) > 0.4f && engineT_ <= 0) { engineT_ = 0.55f; c.sfx(SND_GEN, truckWorld({0, 1, -6}), 0.25f, 0.6f + 0.03f * std::fabs(v)); }
-        if (std::fabs(v) > 0.01f || grab_ >= 0 || std::fabs(truck_.wheel) > 0.01f) truckMoved_ = true;
-        if (std::fabs(v) > 0.01f) { rebuildTruck(false); }
+        if (std::fabs(v) > 0.01f || grab_ >= 0 || std::fabs(truck_.wheel) > 0.01f || doorsDirty_) truckMoved_ = true;
+        if (std::fabs(v) > 0.01f || doorsDirty_) { rebuildTruck(false); doorsDirty_ = false; }
         // carry whoever stands on it
         const mat4 Mnew = truckM();
         if (wasRiding && riding_ && std::fabs(v) > 0.001f) {
@@ -446,15 +625,16 @@ private:
         e.yaw = rng_.range(0, 6.28f);
         e.phase = rng_.range(0, 6.28f);
         e.seed = rng_.f();
-        e.hp = kind == E_ZOMBIE ? 40.0f : kind == E_RUNNER ? 28.0f : kind == E_ALIEN ? 60.0f : 220.0f;
+        e.hp = kind == E_ZOMBIE ? 40.0f : kind == E_RUNNER ? 28.0f : kind == E_LEAPER ? 36.0f : kind == E_ALIEN ? 60.0f : 220.0f;
         e.shoot = rng_.range(1.0f, 3.0f);
         enemies_.push_back(e);
     }
     int pickKind(float prog, bool aliens) {
         const float r = rng_.f();
         if (aliens) return (prog > 0.7f && r < 0.18f) ? E_BRUTE : (r < 0.8f ? E_ALIEN : E_ZOMBIE);
-        if (prog > 0.35f && r < 0.2f) return E_ALIEN;
-        return r < 0.28f ? E_RUNNER : E_ZOMBIE;
+        if (prog > 0.1f && r < 0.2f) return E_LEAPER;
+        if (prog > 0.35f && r > 0.8f) return E_ALIEN;
+        return r < 0.4f ? E_RUNNER : E_ZOMBIE;
     }
 
     void spawnEnemies(ModeCtx& c) {
@@ -522,8 +702,8 @@ private:
             c.gore->blood(e.pos + vec3(0, 1.0f, 0), vec3(0, 1, 0), 22, 4.0f, 1.0f);
             c.gore->splat(vec3(e.pos.x, 0.01f, e.pos.z), vec3(0, 1, 0), 0.6f);
             c.sfx(SND_SPLAT, e.pos, 0.8f);
-            c.sfx(e.kind >= E_ALIEN ? SND_SHRIEK : SND_GROWL, e.pos, 0.6f);
-            cash_ += e.kind == E_ZOMBIE ? 4 : e.kind == E_RUNNER ? 6 : e.kind == E_ALIEN ? 12 : 40;
+            c.sfx(e.kind >= E_ALIEN || e.kind == E_LEAPER ? SND_SHRIEK : SND_GROWL, e.pos, 0.6f);
+            cash_ += e.kind == E_ZOMBIE ? 4 : e.kind == E_RUNNER ? 6 : e.kind == E_LEAPER ? 8 : e.kind == E_ALIEN ? 12 : 40;
             if (rng_.chance(0.12f)) c.items->spawn(I_BOTTLE, e.pos + vec3(0, 0.6f, 0), vec3(0, 3, 0));
         }
     }
@@ -539,7 +719,9 @@ private:
             vec3 to = tgt - e.pos;
             to.y = 0;
             const float d = glm::length(to);
-            const float aggroR = e.kind == E_RUNNER ? 34.0f : e.kind >= E_ALIEN ? 46.0f : 26.0f;
+            const float aggroR = e.kind == E_RUNNER ? 34.0f : e.kind == E_LEAPER ? 60.0f : e.kind >= E_ALIEN ? 46.0f : 26.0f;
+            const int er = roomOf(e.pos), pr = roomOf(tgt);
+            if (er != 0 && er != pr && !(std::abs(er - pr) == 1 && raid_.door[std::min(er, pr) - 1] > 0.8f)) { e.phase += dt * 1.0f; if (e.aggro && e.poi != -5 && e.poi != -7) e.aggro = false; if (e.poi == -5 || e.poi == -7) continue; }
             if (!e.aggro && d < aggroR && !inTown(info_, local(tgt).x, local(tgt).z)) e.aggro = true;
             if (e.aggro && (d > aggroR * 2.6f || inTown(info_, local(tgt).x, local(tgt).z))) e.aggro = false;
             e.atk = std::max(0.0f, e.atk - dt);
@@ -550,7 +732,34 @@ private:
             }
             const vec3 dirv = d > 1e-3f ? to / d : vec3(0, 0, 1);
             e.yaw = std::atan2(dirv.x, dirv.z);
-            float speed = e.kind == E_ZOMBIE ? 1.9f : e.kind == E_RUNNER ? 4.6f : e.kind == E_ALIEN ? 3.2f : 2.6f;
+            e.roarT -= dt;
+            if (e.roarT <= 0) { e.roarT = rng_.range(5.0f, 11.0f); c.sfx(e.kind >= E_ALIEN ? SND_ROAR : (e.kind == E_LEAPER ? SND_SKITTER : SND_GROWL), e.pos, 0.55f, e.kind == E_BRUTE ? 0.6f : 1.0f); }
+            if (e.kind == E_LEAPER && e.leapT > 0) {   // in the air
+                e.leapT -= dt;
+                const float u = std::clamp(1.0f - e.leapT / 0.85f, 0.0f, 1.0f);
+                e.pos = glm::mix(e.leapFrom, e.leapTo, u) + vec3(0, 3.0f * std::sin(u * kPi), 0);
+                e.yaw = std::atan2(e.leapTo.x - e.leapFrom.x, e.leapTo.z - e.leapFrom.z);
+                if (e.leapT <= 0) {
+                    e.pos = e.leapTo;
+                    if (onTruck(e.pos + vec3(0, 0.1f, 0))) { e.boarded = true; hullHit(c, 4.0f, e.pos); c.sfx(SND_THUD, e.pos, 0.8f); }
+                    if (glm::length(vec3(e.pos.x - c.head.x, 0, e.pos.z - c.head.z)) < 1.8f && c.head.y - e.pos.y < 2.2f) hurtPlayer(c, 12.0f, e.pos);
+                }
+                continue;
+            }
+            if (e.kind == E_LEAPER) {
+                e.leapCd -= dt;
+                if (!e.boarded && e.leapCd <= 0 && d > 4.5f && d < 17.0f) {
+                    e.leapCd = rng_.range(2.8f, 4.6f);
+                    e.leapT = 0.85f;
+                    e.leapFrom = e.pos;
+                    vec3 land = c.head + heading() * truck_.v * 0.85f * (riding_ ? 1.0f : 0.0f);
+                    land.y = riding_ ? groundY + 1.05f : groundY;
+                    e.leapTo = land + vec3(rng_.range(-0.6f, 0.6f), 0, rng_.range(-0.6f, 0.6f)) * (riding_ ? 1.0f : 0.0f);
+                    c.sfx(SND_SHRIEK, e.pos, 0.7f, 1.2f);
+                    continue;
+                }
+            }
+            float speed = e.kind == E_ZOMBIE ? 1.9f : e.kind == E_RUNNER ? 4.6f : e.kind == E_LEAPER ? 6.5f : e.kind == E_ALIEN ? 3.2f : 2.6f;
             bool move = true;
             if (e.kind >= E_ALIEN) {
                 // keep a firing distance and shoot bolts
@@ -561,7 +770,7 @@ private:
                     e.shoot = rng_.range(2.0f, 3.4f) / (e.kind == E_BRUTE ? 1.4f : 1.0f);
                     const vec3 o = e.pos + vec3(0, 1.3f, 0);
                     const vec3 aim = c.head + vec3(0, -0.15f, 0) + rng_.unit() * 0.5f;
-                    plasma_.push_back({o, glm::normalize(aim - o) * 15.0f, 4.0f});
+                    { Plasma pl; pl.p = o; pl.v = glm::normalize(aim - o) * 15.0f; pl.life = 4.0f; pl.dmg = e.kind == E_BRUTE ? 22.0f : 14.0f; pl.tdmg = 5.0f; plasma_.push_back(pl); }
                     c.sfx(SND_STUN, o, 0.7f, 1.3f);
                 }
             }
@@ -587,21 +796,23 @@ private:
                     fix.x = sgn * 2.1f;
                     np = vec3(truckM() * glm::vec4(fix, 1.0f));
                 }
-                if (nearSide && std::fabs(truck_.v) < 1.5f && e.kind <= E_RUNNER && nl.z > -0.5f) {
+                if (nearSide && std::fabs(truck_.v) < 1.5f && e.kind <= E_LEAPER && nl.z > -0.5f) {
                     e.board += dt;
                     if (e.board > 1.6f) { e.boarded = true; e.board = 0; c.sfx(SND_THUD, e.pos, 0.6f); }
                 } else e.board = std::max(0.0f, e.board - dt);
                 np.y = groundY;
+                confine(np, e.pos);
                 e.pos = np;
             }
             e.phase += dt * (e.kind == E_RUNNER ? 9.0f : 5.0f);
             // melee
             const float ey = e.boarded ? groundY + 1.05f : groundY;
-            if (e.kind <= E_RUNNER || e.kind == E_BRUTE) {
+            if (e.kind <= E_LEAPER || e.kind == E_BRUTE) {
                 const float reach = e.kind == E_BRUTE ? 2.0f : 1.35f;
                 if (d < reach && c.head.y - ey < 1.5f && e.atk <= 0) {
                     e.atk = e.kind == E_RUNNER ? 0.8f : 1.1f;
-                    hurtPlayer(c, e.kind == E_RUNNER ? 7.0f : e.kind == E_BRUTE ? 22.0f : 9.0f, e.pos);
+                    hurtPlayer(c, e.kind == E_RUNNER ? 7.0f : e.kind == E_LEAPER ? 10.0f : e.kind == E_BRUTE ? 22.0f : 9.0f, e.pos);
+                    if (e.boarded) hullHit(c, 2.0f, e.pos);
                     c.sfx(SND_SLAP, e.pos, 0.7f);
                 }
             }
@@ -610,14 +821,670 @@ private:
 
     void plasmas(ModeCtx& c) {
         for (Plasma& p : plasma_) {
+            if (p.grav) p.v.y -= 9.8f * c.dt;
             const vec3 np = p.p + p.v * c.dt;
             p.life -= c.dt;
             CastHit h;
-            if (c.world && c.world->sphereCast(p.p, 0.1f, glm::normalize(p.v), glm::length(p.v) * c.dt, h)) { p.life = 0; c.gore->splat(h.point, h.normal, 0.3f, false); }
-            if (glm::length(np - (c.head + vec3(0, -0.15f, 0))) < 0.55f) { p.life = 0; hurtPlayer(c, 14.0f, p.p); }
+            const vec3 tl = vec3(glm::inverse(truckM()) * glm::vec4(np, 1.0f));
+            const bool onTruckHull = std::fabs(tl.x) < 2.1f && tl.z > -9.4f && tl.z < 9.8f && tl.y > 0.2f && tl.y < 4.6f;
+            bool hit = false;
+            if (onTruckHull) { hit = true; hullHit(c, p.tdmg, np); }
+            else if (c.world && c.world->sphereCast(p.p, 0.1f, glm::normalize(p.v), glm::length(p.v) * c.dt, h)) { hit = true; c.gore->splat(h.point, h.normal, 0.3f, false); }
+            else if (np.y < O_.y + 0.05f) hit = true;
+            const bool direct = glm::length(np - (c.head + vec3(0, -0.15f, 0))) < 0.55f;
+            if (direct) { p.life = 0; hurtPlayer(c, p.dmg, p.p); }
+            else if (hit) {
+                p.life = 0;
+                if (p.kind != 0 || p.r > 1.0f) explode(c, np, p.r, p.dmg, false);
+                else booms_.push_back({np, 0.0f, 1.0f, DC_SLIME});
+            }
             p.p = np;
         }
         plasma_.erase(std::remove_if(plasma_.begin(), plasma_.end(), [](const Plasma& p) { return p.life <= 0; }), plasma_.end());
+    }
+
+    // ---- truck damage and repair ----
+    void hullHit(ModeCtx& c, float dmg, const vec3& at) {
+        const float was = truck_.hp;
+        truck_.hp = std::max(0.0f, truck_.hp - dmg * (1.0f - 0.1f * armLv_));
+        c.sfx(SND_CLANG, at, 0.8f, 0.9f + 0.2f * rng_.f());
+        shake_ = std::max(shake_, std::min(0.6f, dmg * 0.03f));
+        if (riding_) c.haptic(-1, std::min(0.8f, dmg * 0.04f));
+        if (was > 0 && truck_.hp <= 0) { pop(truckWorld({0, 3.4f, 0}), "HULL BREACHED - ENGINE DEAD", DC_RED); c.sfxUi(SND_ALARM, 0.7f); }
+        else if (was > 25 && truck_.hp <= 25) pop(truckWorld({0, 3.4f, 0}), "HULL CRITICAL", DC_ORANGE);
+    }
+
+    // fuel cans and repair kits are real objects: hold one at the truck's fuel port or hull socket
+    vec3 fuelPort() const { return truckWorld({1.52f, 1.3f, 1.2f}); }
+    vec3 hullSocket() const { return truckWorld({-1.52f, 1.3f, 1.2f}); }
+    void supplies(ModeCtx& c) {
+        bool pouring[2] = {false, false};
+        for (Item& it : c.items->items()) {
+            if (it.gone || it.heldBy < 0) continue;
+            if (it.kind == I_FUELCAN && glm::length(it.pos - fuelPort()) < 0.55f) {
+                pouring[0] = true;
+                pourT_[0] += c.dt;
+                if (std::fmod(pourT_[0], 0.3f) < c.dt) c.sfx(SND_GURGLE, fuelPort(), 0.4f, 1.3f);
+                c.haptic(it.heldBy, 0.12f);
+                if (pourT_[0] > 1.6f) {
+                    pourT_[0] = 0; it.gone = true;
+                    truck_.fuel = std::min(tankMax(), truck_.fuel + 0.4f * tankMax());
+                    pop(fuelPort() + vec3(0, 0.6f, 0), "FUEL +40%", DC_ORANGE);
+                    c.sfx(SND_COIN, fuelPort(), 0.6f);
+                    c.prog->quest(Q_ROAD_FUEL);
+                }
+            }
+            if (it.kind == I_REPAIR && glm::length(it.pos - hullSocket()) < 0.55f) {
+                pouring[1] = true;
+                pourT_[1] += c.dt;
+                if (std::fmod(pourT_[1], 0.25f) < c.dt) c.sfx(SND_CLANG, hullSocket(), 0.3f, 1.8f);
+                c.haptic(it.heldBy, 0.12f);
+                if (pourT_[1] > 1.6f) {
+                    pourT_[1] = 0; it.gone = true;
+                    truck_.hp = std::min(100.0f, truck_.hp + 45.0f);
+                    pop(hullSocket() + vec3(0, 0.6f, 0), "HULL +45", DC_GREEN);
+                    c.sfx(SND_COIN, hullSocket(), 0.6f);
+                }
+            }
+        }
+        if (!pouring[0]) pourT_[0] = 0;
+        if (!pouring[1]) pourT_[1] = 0;
+        // mercy: never be stranded with nothing to fix or fill the truck with
+        const bool inT = inTown(info_, truck_.x, truck_.z);
+        bool haveFuel = false, haveKit = false;
+        for (const Item& it : c.items->items()) { if (it.gone) continue; haveFuel |= it.kind == I_FUELCAN; haveKit |= it.kind == I_REPAIR; }
+        const bool stuck = !inT && ((truck_.fuel <= 0 && !haveFuel) || (truck_.hp <= 0 && !haveKit));
+        if (stuck) {
+            mercyT_ += c.dt;
+            if (mercyT_ > 25.0f) {
+                mercyT_ = 0;
+                if (truck_.hp <= 0 && !haveKit) { c.items->spawn(I_REPAIR, truckWorld({1.0f, 1.6f, 1.6f})); pop(truckWorld({0, 3.4f, 0}), "SPARE REPAIR KIT UNDER THE SEAT", DC_GREEN); }
+                else { c.items->spawn(I_FUELCAN, truckWorld({1.0f, 1.6f, 1.6f})); pop(truckWorld({0, 3.4f, 0}), "A SPARE FUEL CAN ROLLS OUT", DC_ORANGE); }
+            }
+        } else mercyT_ = 0;
+    }
+
+    // footsteps on the metal deck, rattling with the truck
+    void footsteps(ModeCtx& c) {
+        const vec3 l = vec3(glm::inverse(truckM()) * glm::vec4(c.head, 1.0f));
+        if (riding_) {
+            stepDist_ += glm::length(vec3(l.x - lastHeadL_.x, 0, l.z - lastHeadL_.z));
+            if (stepDist_ > 0.75f) { stepDist_ = 0; c.sfx(SND_CLANG, c.head - vec3(0, 1.4f, 0), 0.22f, 1.3f + 0.2f * rng_.f()); }
+        }
+        lastHeadL_ = l;
+    }
+
+    // ---- heavy weapons on the truck ----
+    vec3 mountPivot(const Mount& m) const { return truckWorld(m.local); }
+    vec3 mountAim(const Mount& m) const { return glm::normalize(rotY(m.aim, truck_.yaw)); }
+    void mounts(ModeCtx& c) {
+        const float dt = c.dt;
+        for (Mount& m : mounts_) {
+            m.cd = std::max(0.0f, m.cd - dt);
+            const vec3 pv = mountPivot(m), aim = mountAim(m);
+            const vec3 handle = pv - aim * 0.55f;
+            if (m.grab >= 0) {
+                const HandIn& hd = c.hands[m.grab];
+                if (!hd.gripping() || glm::length(hd.pos - pv) > 1.1f) { m.grab = -1; m.charge = 0; }
+            }
+            if (m.grab < 0) {
+                for (int h = 0; h < 2; ++h) {
+                    if (!c.hands[h].gripping() || c.items->held(h) || h == grab_) continue;
+                    bool taken = false;
+                    for (const Mount& o : mounts_) taken |= (&o != &m && o.grab == h);
+                    if (taken) continue;
+                    if (glm::length(c.hands[h].pos - handle) < 0.32f) { m.grab = h; c.sfx(SND_CLICK, pv, 0.7f, 0.7f); c.haptic(h, 0.3f); break; }
+                }
+            }
+            if (m.grab < 0) { m.charge = std::max(0.0f, m.charge - dt); continue; }
+            const HandIn& hd = c.hands[m.grab];
+            vec3 a = pv - hd.pos;
+            if (glm::length(a) > 0.05f) {
+                a = glm::normalize(a);
+                a.y = std::max(a.y, -0.3f);
+                m.aim = glm::normalize(rotY(glm::normalize(a), -truck_.yaw));
+            }
+            const vec3 ax = mountAim(m), tip = pv + ax * 1.2f;
+            const bool trig = hd.shooting();
+            m.charge = trig ? std::min(1.0f, m.charge + dt * 1.6f) : std::max(0.0f, m.charge - dt * 2.0f);
+            if (!trig) continue;
+            switch (m.kind) {
+            case roadfx::M_RAIL:
+                if (m.cd > 0) break;
+                if (cells_ < 5) { m.cd = 0.4f; c.sfx(SND_EMPTY, pv, 0.8f); break; }
+                cells_ -= 5; m.cd = 1.3f;
+                fireRail(c, pv + ax * 1.5f, ax);
+                c.haptic(m.grab, 1.0f); shake_ = std::max(shake_, 0.35f);
+                break;
+            case roadfx::M_FLAK:
+                if (m.cd > 0) break;
+                if (shells_ < 1) { m.cd = 0.4f; c.sfx(SND_EMPTY, pv, 0.8f); break; }
+                --shells_; m.cd = 0.45f;
+                shots_.push_back({tip, ax * 72.0f, 0, 1.5f});
+                c.sfx(SND_SHOTGUN, pv, 1.0f, 0.65f); c.haptic(m.grab, 0.8f); shake_ = std::max(shake_, 0.2f);
+                break;
+            case roadfx::M_ROCKET:
+                if (m.cd > 0) break;
+                if (rockets_ < 1) { m.cd = 0.4f; c.sfx(SND_EMPTY, pv, 0.8f); break; }
+                --rockets_; m.cd = 1.3f;
+                shots_.push_back({tip, ax * 46.0f, 1, 3.2f});
+                c.sfx(SND_STUN, pv, 1.0f, 0.5f); c.sfx(SND_SHOTGUN, pv, 0.6f, 0.45f); c.haptic(m.grab, 1.0f); shake_ = std::max(shake_, 0.3f);
+                break;
+            case roadfx::M_ARC:
+                fireArc(c, m, pv + ax * 0.95f, ax);
+                break;
+            }
+        }
+    }
+    void fireRail(ModeCtx& c, const vec3& o, const vec3& d) {
+        float len = 140.0f;
+        CastHit wh;
+        if (c.world && c.world->sphereCast(o, 0.0f, d, len, wh) && wh.distance > 0.3f) len = wh.distance;
+        tracers_.push_back({o, o + d * len, 0.35f, 0.07f, DC_CYAN});
+        tracers_.push_back({o, o + d * len, 0.35f, 0.025f, DC_WHITE});
+        c.sfx(SND_SHOTGUN, o, 1.0f, 0.5f); c.sfx(SND_STUN, o, 1.0f, 0.4f);
+        for (Enemy& e : enemies_) {
+            if (!e.alive) continue;
+            const vec3 oc = e.pos + vec3(0, 1.0f, 0) - o;
+            const float t = glm::dot(oc, d);
+            if (t < 0 || t > len || glm::length(oc - d * t) > 1.1f) continue;
+            e.aggro = true;
+            hurtEnemy(c, e, 180.0f, d);
+        }
+        bossRay(c, o, d, len, 180.0f);
+        for (Enemy& e : enemies_) if (e.alive && glm::length(e.pos - c.head) < 60.0f) e.aggro = true;
+    }
+    void fireArc(ModeCtx& c, Mount& m, const vec3& o, const vec3& d) {
+        if (cells_ <= 0) { if (m.cd <= 0) { m.cd = 0.5f; c.sfx(SND_EMPTY, o, 0.8f); } return; }
+        arcCells_ += c.dt * 7.0f;
+        while (arcCells_ >= 1.0f) { arcCells_ -= 1.0f; cells_ = std::max(0, cells_ - 1); }
+        std::vector<Enemy*> tg;
+        for (Enemy& e : enemies_) {
+            if (!e.alive) continue;
+            const vec3 to = e.pos + vec3(0, 1.0f, 0) - o;
+            const float dist = glm::length(to);
+            if (dist < 1.0f || dist > 30.0f || glm::dot(to / dist, d) < 0.8f) continue;
+            tg.push_back(&e);
+        }
+        std::sort(tg.begin(), tg.end(), [&](Enemy* a, Enemy* b) { return glm::length(a->pos - o) < glm::length(b->pos - o); });
+        if (tg.size() > 4) tg.resize(4);
+        vec3 from = o;
+        auto bolt = [&](const vec3& a, const vec3& b) {
+            vec3 prev = a;
+            for (int i = 1; i <= 6; ++i) {
+                vec3 q = glm::mix(a, b, i / 6.0f) + (i < 6 ? rng_.unit() * 0.25f : vec3(0));
+                tracers_.push_back({prev, q, 0.06f, 0.012f, i % 2 ? DC_MINT : DC_VIOLET});
+                prev = q;
+            }
+        };
+        for (Enemy* e : tg) {
+            const vec3 to = e->pos + vec3(0, 1.0f, 0);
+            bolt(from, to);
+            from = to;
+            e->aggro = true;
+            e->hp -= 0.0f;
+            hurtEnemy(c, *e, 42.0f * c.dt, d);
+            e->flash = 0.0f;
+        }
+        const float bt = bossRay(c, o, d, 40.0f, 34.0f * c.dt);
+        if (tg.empty() && bt < 0) bolt(o, o + d * 8.0f);
+        else if (bt > 0) bolt(o, o + d * bt);
+        if (m.cd <= 0) { m.cd = 0.13f; c.sfx(SND_STUN, o, 0.5f, 1.1f + 0.2f * rng_.f()); c.haptic(m.grab, 0.4f); }
+    }
+
+    // flak shells and rockets
+    void explode(ModeCtx& c, const vec3& at, float radius, float dmg, bool own) {
+        booms_.push_back({at, 0.0f, radius, own ? DC_ORANGE : DC_SLIME});
+        c.sfx(SND_CRACK, at, 1.0f, 0.5f);
+        c.sfx(SND_THUD, at, 1.0f, 0.5f);
+        if (glm::length(at - c.head) < 40.0f) shake_ = std::max(shake_, std::min(0.7f, radius * 0.1f));
+        if (own) {
+            for (Enemy& e : enemies_) {
+                if (!e.alive) continue;
+                const float d = glm::length(e.pos + vec3(0, 0.9f, 0) - at);
+                if (d < radius) { e.aggro = true; hurtEnemy(c, e, dmg * (1.0f - 0.6f * d / radius), e.pos - at + vec3(0, 0.3f, 0)); }
+            }
+            bossBlast(c, at, radius, dmg);
+        } else {
+            const float d = glm::length(c.head - at);
+            if (d < radius) hurtPlayer(c, dmg * (1.0f - d / radius), at);
+        }
+    }
+    void shots(ModeCtx& c) {
+        for (Shot& sh : shots_) {
+            const vec3 np = sh.p + sh.v * c.dt;
+            sh.life -= c.dt;
+            bool boom = sh.life <= 0;
+            const vec3 dir = glm::normalize(sh.v);
+            CastHit h;
+            const vec3 tl = vec3(glm::inverse(truckM()) * glm::vec4(sh.p, 1.0f));
+            const bool nearTruck = std::fabs(tl.x) < 3.0f && tl.z > -10.0f && tl.z < 11.0f && tl.y < 5.0f;
+            if (!nearTruck && c.world && c.world->sphereCast(sh.p, 0.05f, dir, glm::length(sh.v) * c.dt, h)) boom = true;
+            if (np.y < O_.y + 0.05f) boom = true;
+            for (const Enemy& e : enemies_) if (e.alive && glm::length(e.pos + vec3(0, 1.0f, 0) - np) < 1.3f) boom = true;
+            if (bossTouch(np)) boom = true;
+            if (sh.kind == 0 && !boom) {   // flak airbursts when something is close
+                for (const Enemy& e : enemies_) if (e.alive && glm::length(e.pos + vec3(0, 1.0f, 0) - np) < 3.2f) boom = true;
+            }
+            tracers_.push_back({sh.p, np, 0.05f, sh.kind == 1 ? 0.05f : 0.02f, sh.kind == 1 ? DC_ORANGE : DC_YELLOW});
+            sh.p = np;
+            if (boom) { explode(c, sh.p, sh.kind == 1 ? 6.5f : 4.5f, sh.kind == 1 ? 210.0f : 55.0f, true); sh.life = -1; }
+        }
+        shots_.erase(std::remove_if(shots_.begin(), shots_.end(), [](const Shot& s2) { return s2.life < 0; }), shots_.end());
+        for (Boom& b : booms_) b.t += c.dt;
+        booms_.erase(std::remove_if(booms_.begin(), booms_.end(), [](const Boom& b) { return b.t > 0.5f; }), booms_.end());
+    }
+
+    // ---- road bosses ----
+    static float bossBaseHp(int k) { return k == BK_WALKER ? 1800.0f : k == BK_WORM ? 2600.0f : k == BK_BEAST ? 3400.0f : 4600.0f; }
+    static const char* bossName(int k) { return k == BK_WALKER ? "IRON WALKER" : k == BK_WORM ? "SAND LEVIATHAN" : k == BK_BEAST ? "SIEGE BEAST" : "THE OVERMIND"; }
+    void spawnBoss(ModeCtx& c, int k) {
+        boss_ = Boss();
+        boss_.kind = k;
+        boss_.active = true;
+        boss_.maxHp = boss_.hp = bossBaseHp(k) * (1.0f + 0.3f * (party_ - 1));
+        const vec3 T = O_ + vec3(truck_.x, 0, truck_.z), hd = heading();
+        const vec3 right(hd.z, 0, -hd.x);
+        bossSide_ = rng_.chance(0.5f) ? 1.0f : -1.0f;
+        boss_.pos = T + hd * 70.0f + right * bossSide_ * 40.0f;
+        boss_.pos.y = O_.y;
+        if (k == BK_OVERMIND) boss_.pos = O_ + info_.raid.coreCentre;
+        boss_.atk = 3.0f;
+        banner_ = 4.0f; bannerLine_ = std::string("BOSS: ") + bossName(k); bannerSub_ = k == BK_WALKER ? "SHOOT THE REACTOR IN ITS CHEST" : k == BK_WORM ? "AIM FOR THE GLOWING THROAT" : k == BK_BEAST ? "BURST THE GLOWING SACS ON ITS BACK" : "BREAK ITS EYE. DUCK THE BEAMS.";
+        c.sfxUi(SND_ALARM, 0.6f);
+        c.sfx(SND_ROAR, boss_.pos, 1.0f, 0.4f);
+        c.music(MUS_CHASE); musicState_ = 2;
+    }
+    // sphere description of the boss: weak point(s) and a body
+    void bossSpheres(std::vector<std::pair<vec3, float>>& weak, vec3& body, float& bodyR, float& weakMul, float& bodyMul) const {
+        const Boss& B = boss_;
+        weak.clear();
+        if (B.kind == BK_WALKER) {
+            weak.push_back({B.pos + rotY({0, 10.9f, 1.95f}, B.yaw), 1.5f});
+            body = B.pos + vec3(0, 8.0f, 0); bodyR = 6.5f;
+            weakMul = 0.25f + 0.75f * B.aux; bodyMul = 0.12f;
+        } else if (B.kind == BK_WORM) {
+            const vec3 head = roadfx::leviathanHead(B.pos, B.yaw, B.t, B.aux2);
+            const vec3 fw(std::sin(B.yaw), 0, std::cos(B.yaw));
+            weak.push_back({head + fw * 2.6f, 2.0f});
+            body = head; bodyR = 4.2f; weakMul = 1.0f; bodyMul = 0.2f;
+        } else if (B.kind == BK_OVERMIND) {
+            weak.push_back({B.pos + vec3(0, 0.3f, 4.4f), 2.0f});
+            body = B.pos; bodyR = 5.0f; weakMul = raid_.addsT < 0 ? 1.0f : 1.0f; bodyMul = 0.08f;
+            int adds = 0;
+            for (const Enemy& e : enemies_) if (e.alive && e.poi == -7) ++adds;
+            if (adds >= 4) weakMul = 0.25f;
+        } else {
+            weak.push_back({B.pos + rotY({1.5f, 7.6f, -2.6f}, B.yaw), 1.5f});
+            weak.push_back({B.pos + rotY({-1.5f, 7.6f, -2.6f}, B.yaw), 1.5f});
+            body = B.pos + vec3(0, 5.5f, 0); bodyR = 5.8f; weakMul = 1.0f; bodyMul = 0.15f;
+        }
+    }
+    void damageBoss(ModeCtx& c, float dmg, const vec3& at) {
+        boss_.hp -= dmg;
+        boss_.flash = 0.12f;
+        c.gore->blood(at, vec3(0, 1, 0), 4, 4.0f, 1.0f);
+        if (boss_.hp <= 0 && !boss_.dead) killBoss(c);
+    }
+    // a ray: returns the distance along it if the boss was hit (and applies `dmg`), else -1
+    float bossRay(ModeCtx& c, const vec3& o, const vec3& d, float maxLen, float dmg) {
+        { const float nt = nodeRay(c, o, d, maxLen, dmg * 0.8f); if (nt >= 0) return nt; }
+        if (!boss_.active || boss_.dead) return -1.0f;
+        std::vector<std::pair<vec3, float>> weak; vec3 body; float br, wm, bm;
+        bossSpheres(weak, body, br, wm, bm);
+        auto hit = [&](const vec3& ctr, float r) { const vec3 oc = ctr - o; const float t = glm::dot(oc, d); if (t < 0 || t > maxLen) return -1.0f; const float dd = glm::length(oc - d * t); return dd < r ? t - std::sqrt(std::max(0.0f, r * r - dd * dd)) : -1.0f; };
+        float best = -1.0f, mul = 0;
+        for (const auto& w : weak) { const float t = hit(w.first, w.second); if (t >= 0 && (best < 0 || t < best)) { best = t; mul = wm; } }
+        const float tb = hit(body, br);
+        if (tb >= 0 && (best < 0 || tb < best - 0.5f)) { best = tb; mul = bm; }
+        if (best < 0) return -1.0f;
+        if (mul == wm) c.sfxUi(SND_HITMARK, 0.7f, 1.4f);
+        damageBoss(c, dmg * mul, o + d * best);
+        return std::max(0.01f, best);
+    }
+    bool bossTouch(const vec3& p) const {
+        if (!boss_.active || boss_.dead) return false;
+        std::vector<std::pair<vec3, float>> weak; vec3 body; float br, wm, bm;
+        bossSpheres(weak, body, br, wm, bm);
+        for (const auto& w : weak) if (glm::length(p - w.first) < w.second) return true;
+        return glm::length(p - body) < br * 0.9f;
+    }
+    void bossBlast(ModeCtx& c, const vec3& at, float radius, float dmg) {
+        nodeBlast(c, at, radius, dmg);
+        if (!boss_.active || boss_.dead) return;
+        std::vector<std::pair<vec3, float>> weak; vec3 body; float br, wm, bm;
+        bossSpheres(weak, body, br, wm, bm);
+        float best = 0;
+        for (const auto& w : weak) { const float d = glm::length(at - w.first) - w.second; if (d < radius) best = std::max(best, dmg * wm * (1.0f - std::max(0.0f, d) / radius * 0.5f)); }
+        const float db = glm::length(at - body) - br;
+        if (db < radius) best = std::max(best, dmg * bm * (1.0f - std::max(0.0f, db) / radius * 0.5f));
+        if (best > 0) { if (best > dmg * 0.4f) c.sfxUi(SND_HITMARK, 0.7f, 1.4f); damageBoss(c, best, at); }
+    }
+    void killBoss(ModeCtx& c) {
+        boss_.dead = true;
+        boss_.aux2 = 0;
+        boss_.atk = 0;
+        ++bossKills_;
+        c.sfx(SND_ROAR, boss_.pos + vec3(0, 6, 0), 1.0f, 0.3f);
+        for (int i = 0; i < 6; ++i) booms_.push_back({boss_.pos + vec3(rng_.range(-4.0f, 4.0f), rng_.range(2.0f, 10.0f), rng_.range(-4.0f, 4.0f)), -0.1f * i, 5.0f, DC_ORANGE});
+        banner_ = 4.0f; bannerLine_ = std::string(bossName(boss_.kind)) + " DOWN"; bannerSub_ = "SALVAGE DROPPED ON THE TRUCK";
+        cash_ += 150 + 60 * boss_.kind;
+        cells_ += 30; shells_ += 10; rockets_ += 3;
+        c.items->spawn(I_FUELCAN, truckWorld({0.6f, 1.8f, 1.8f}));
+        c.items->spawn(I_REPAIR, truckWorld({-0.6f, 1.8f, 1.8f}));
+        pop(c.head + vec3(0, 0.7f, 0), "SALVAGE: CELLS, SHELLS, ROCKETS", DC_YELLOW);
+        c.prog->quest(Q_ROAD_KILLS, 5);
+    }
+    void bosses(ModeCtx& c) {
+        static const float trig[BK_COUNT] = {-520.0f, -1250.0f, -1900.0f};
+        if (forceBoss_ >= 0) { spawnBoss(c, forceBoss_); forceBoss_ = -1; }
+        if (!boss_.active && bossNext_ < BK_COUNT && truck_.z < trig[bossNext_] && !inTown(info_, truck_.x, truck_.z)) { spawnBoss(c, bossNext_); ++bossNext_; }
+        if (!boss_.active) return;
+        Boss& B = boss_;
+        const float dt = c.dt;
+        B.t += dt;
+        B.flash = std::max(0.0f, B.flash - dt);
+        if (B.dead) {
+            B.aux2 += dt;
+            B.pos.y -= dt * (B.kind == BK_OVERMIND ? 0.4f : 2.0f);
+            if (std::fmod(B.aux2, 0.4f) < dt) booms_.push_back({B.pos + vec3(rng_.range(-4.0f, 4.0f), rng_.range(1.0f, 9.0f), rng_.range(-4.0f, 4.0f)), 0.0f, 4.0f, DC_ORANGE});
+            if (B.aux2 > 4.0f) { B.active = false; if (B.kind == BK_OVERMIND) win(c); else { c.music(MUS_HUNT); musicState_ = 1; } }
+            return;
+        }
+        const vec3 T = O_ + vec3(truck_.x, 0, truck_.z), hd = heading();
+        const vec3 right(hd.z, 0, -hd.x);
+        const float spd = std::fabs(truck_.v);
+        const bool rage = B.hp < B.maxHp * 0.5f;
+        auto chase = [&](const vec3& want, float maxSp) {
+            vec3 d = want - B.pos; d.y = 0;
+            const float l = glm::length(d);
+            if (l > 0.05f) B.pos += d / l * std::min(l, maxSp * dt);
+            B.pos.y = O_.y;
+        };
+        auto face = [&](const vec3& tg) { B.yaw = std::atan2(tg.x - B.pos.x, tg.z - B.pos.z); };
+        B.atk -= dt;
+        if (B.kind == BK_OVERMIND) { overmind(c); return; }
+        if (B.kind == BK_WALKER) {
+            chase(T + hd * 10.0f + right * bossSide_ * 27.0f, spd + (rage ? 11.0f : 8.0f));
+            face(T);
+            B.stride += dt * (2.0f + spd * 0.35f);
+            B.aux = 0.5f + 0.5f * std::sin(B.t * 0.7f);
+            if (B.atk <= 0) {
+                B.atk = rage ? 3.2f : 4.8f;
+                const int n = rage ? 5 : 3;
+                c.sfx(SND_ALARM, B.pos + vec3(0, 12, 0), 0.7f, 1.5f);
+                for (int i = 0; i < n; ++i) {
+                    const vec3 from = B.pos + rotY({(i % 2 ? 4.0f : -4.0f), 13.8f, 1.0f}, B.yaw);
+                    const vec3 aim = T + vec3(0, 2.0f, 0) + hd * spd * 1.2f + rng_.unit() * 3.0f;
+                    Plasma pl; pl.p = from; pl.v = glm::normalize(aim - from) * 26.0f; pl.life = 4.0f; pl.dmg = 30.0f; pl.tdmg = 15.0f; pl.r = 5.0f; pl.kind = 1;
+                    plasma_.push_back(pl);
+                    c.sfx(SND_STUN, from, 0.8f, 0.6f);
+                }
+            }
+        } else if (B.kind == BK_WORM) {
+            B.aux2 = 0.65f + 0.35f * std::sin(B.t * 0.5f);
+            if (B.aux == 0 || B.aux == 1) {   // normal: follow and spit
+                chase(T + hd * 6.0f + right * bossSide_ * 21.0f, spd + 7.0f);
+                face(T);
+                if (B.atk <= 0) {
+                    B.atk = rage ? 1.9f : 2.8f;
+                    const vec3 head = roadfx::leviathanHead(B.pos, B.yaw, B.t, B.aux2), mouth = head + vec3(std::sin(B.yaw), 0, std::cos(B.yaw)) * 2.5f;
+                    const vec3 aim = T + vec3(0, 1.8f, 0) + hd * spd * 1.6f;
+                    const float tf = 1.5f;
+                    Plasma pl; pl.p = mouth; pl.v = (aim - mouth) / tf + vec3(0, 0.5f * 9.8f * tf, 0); pl.life = 3.0f; pl.dmg = 18.0f; pl.tdmg = 9.0f; pl.r = 3.0f; pl.kind = 2; pl.grav = true;
+                    plasma_.push_back(pl);
+                    c.sfx(SND_GURGLE, mouth, 1.0f, 0.5f);
+                }
+                lungeT_ += dt;
+                if (lungeT_ > (rage ? 6.0f : 9.0f)) { lungeT_ = 0; B.aux = 2; B.stT = 0; B.mark = T + hd * (spd * 1.6f); B.mark.y = O_.y; c.sfx(SND_ROAR, B.pos, 1.0f, 0.5f); }
+            } else if (B.aux == 2) {          // telegraph the slam
+                B.stT += dt;
+                face(B.mark);
+                if (B.stT > 1.4f) { B.aux = 3; B.stT = 0; }
+            } else {                          // the slam: it dives for the marked spot
+                B.stT += dt;
+                chase(B.mark - vec3(std::sin(B.yaw), 0, std::cos(B.yaw)) * 3.0f, 30.0f);
+                if (B.stT > 0.35f && B.stT - dt <= 0.35f) {
+                    booms_.push_back({B.mark + vec3(0, 1, 0), 0, 8.0f, DC_TAN});
+                    c.sfx(SND_THUD, B.mark, 1.0f, 0.4f); c.sfx(SND_CRACK, B.mark, 1.0f, 0.5f);
+                    shake_ = std::max(shake_, 0.8f);
+                    if (glm::length(vec3(T.x - B.mark.x, 0, T.z - B.mark.z)) < 8.0f) { hullHit(c, 28.0f, T); if (riding_) hurtPlayer(c, 10.0f, B.mark); }
+                }
+                if (B.stT > 1.6f) B.aux = 0;
+            }
+        } else {   // siege beast
+            B.stride += dt * (2.5f + spd * 0.3f + (B.aux == 1 ? 8.0f : 0.0f));
+            if (B.aux == 0) {
+                chase(T - hd * 6.0f + right * bossSide_ * 17.0f, spd + 9.0f);
+                face(T);
+                if (B.atk <= 0) {
+                    B.atk = rage ? 2.0f : 3.2f;
+                    const vec3 from = B.pos + rotY({0, 8.6f, 2.0f}, B.yaw);
+                    for (int i = 0; i < (rage ? 3 : 2); ++i) {
+                        const vec3 aim = T + vec3(0, 2.0f, 0) + hd * spd * 1.2f + rng_.unit() * 2.5f;
+                        Plasma pl; pl.p = from; pl.v = glm::normalize(aim - from) * 24.0f; pl.life = 4.0f; pl.dmg = 20.0f; pl.tdmg = 9.0f; pl.r = 3.5f; pl.kind = 0;
+                        plasma_.push_back(pl);
+                    }
+                    c.sfx(SND_STUN, from, 0.9f, 0.5f);
+                }
+                lungeT_ += dt;
+                if (lungeT_ > (rage ? 6.0f : 8.5f)) { lungeT_ = 0; B.aux = 1; B.stT = 0; c.sfx(SND_ROAR, B.pos, 1.0f, 0.45f); }
+            } else if (B.aux == 1) {          // charge the truck
+                B.stT += dt;
+                chase(T, 26.0f);
+                face(T);
+                if (glm::length(vec3(T.x - B.pos.x, 0, T.z - B.pos.z)) < 9.0f) {
+                    hullHit(c, 26.0f, T + hd * 2.0f);
+                    truck_.v *= 0.4f;
+                    c.sfx(SND_THUD, B.pos, 1.0f, 0.4f);
+                    shake_ = 1.0f;
+                    if (riding_) { hurtPlayer(c, 8.0f, B.pos); }
+                    B.aux = 2; B.stT = 0;
+                } else if (B.stT > 3.0f) { B.aux = 2; B.stT = 0; }
+            } else {                          // back off
+                B.stT += dt;
+                chase(T - hd * 6.0f + right * bossSide_ * 30.0f, 16.0f);
+                face(T);
+                if (B.stT > 2.2f) B.aux = 0;
+            }
+        }
+        if (B.hp < B.maxHp * 0.5f && B.phase == 0) { B.phase = 1; c.sfx(SND_ROAR, B.pos, 1.0f, 0.5f); banner_ = 2.5f; bannerLine_ = std::string(bossName(B.kind)); bannerSub_ = "ENRAGED"; }
+    }
+    void drawBoss(DecorBuilder& b, const vec3& eye, float time) const {
+        const Boss& B = boss_;
+        if (!B.active) return;
+        const bool fl = B.flash > 0;
+        if (B.kind == BK_OVERMIND) {
+            int adds = 0;
+            for (const Enemy& e : enemies_) if (e.alive && e.poi == -7) ++adds;
+            roadfx::drawOvermind(b, B.pos, B.t, adds >= 4 ? 1.0f : 0.0f, fl, B.phase > 0 ? 1.0f : 0.0f);
+        } else if (B.kind == BK_WALKER) roadfx::drawWalker(b, B.pos, B.yaw, B.stride, B.aux, fl, time);
+        else if (B.kind == BK_WORM) {
+            const float mouth = (B.aux == 2 || B.aux == 3 || B.atk < 0.5f) ? 1.0f : 0.15f;
+            roadfx::drawLeviathan(b, B.pos, B.yaw, B.t, B.aux2, mouth, fl, time);
+            if (B.aux == 2) {   // a ring on the ground where it will slam
+                const float k = std::min(1.0f, B.stT / 1.4f);
+                for (int i = 0; i < 16; ++i) {
+                    const float a = i * 0.3927f;
+                    b.box(B.mark + vec3(std::cos(a), 0.06f, std::sin(a)) * 7.5f, {0.4f, 0.04f, 0.9f}, -a + 1.5708f, k > 0.7f ? DC_NEON_RED : DC_ORANGE, true);
+                }
+            }
+        } else roadfx::drawBeast(b, B.pos, B.yaw, B.stride, B.aux == 1 ? 1.0f : 0.0f, fl, time);
+        if (!B.dead) roadfx::drawBar(b, B.pos + vec3(0, B.kind == BK_OVERMIND ? 7.5f : (B.kind == BK_WORM ? 17.0f : 19.0f), 0), eye, std::max(0.0f, B.hp / B.maxHp), bossName(B.kind), DC_RED);
+    }
+
+
+    // ---- the Area 51 raid ----
+    int roomOf(const vec3& worldPos) const {   // 0 outside, 1 yard, 2 atrium, 3 lab, 4 core
+        const vec3 l = local(worldPos);
+        const RaidInfo& R = info_.raid;
+        if (l.z > R.yardZ0 || l.z < R.coreZ1 || std::fabs(l.x) > 34.5f) return 0;
+        if (l.z > R.yardZ1) return std::fabs(l.x) <= 30.0f ? 1 : 0;
+        if (l.z > R.atriumZ1) return 2;
+        if (l.z > R.labZ1) return std::fabs(l.x) <= 26.0f ? 3 : 0;
+        return 4;
+    }
+    vec3 doorPos(int i) const { return O_ + (i == 0 ? info_.raid.doorA : i == 1 ? info_.raid.doorB : info_.raid.doorC); }
+    float doorHalf(int i) const { return i == 2 ? 4.0f : 3.2f; }
+    // keep a walker out of other rooms: it may only cross a door plane through an open door
+    void confine(vec3& np, const vec3& prev) const {
+        const int rn = roomOf(np), rp = roomOf(prev);
+        if (rn == 0 && rp == 0) return;
+        if (rn == 0 && rp != 0) { np = prev; return; }
+        if (rn != rp && rp != 0) {
+            const int lo = std::min(rn, rp);   // the door between rooms lo and lo+1 is door index lo-1
+            const int di = lo - 1;
+            const bool open = di >= 0 && di < 3 && raid_.door[di] > 0.8f && std::fabs(np.x - doorPos(di).x) < doorHalf(di) - 0.3f;
+            if (!open) np = prev;
+        }
+    }
+    void raidWave(ModeCtx& c, int stage) {
+        const RaidInfo& R = info_.raid;
+        auto spawnAt = [&](int kind, float x, float z, bool elite = false) {
+            addEnemy(kind, O_ + vec3(x, 0, z), -5);
+            Enemy& e = enemies_.back();
+            e.aggro = true;
+            if (elite) { e.elite = true; e.hp = 520.0f * (1.0f + 0.2f * (party_ - 1)); }
+        };
+        const float more = 1.0f + 0.25f * (party_ - 1);
+        auto n = [&](int base) { return (int)std::lround(base * more); };
+        if (stage == 1) {
+            for (int i = 0; i < n(4); ++i) spawnAt(E_ALIEN, rng_.range(-24.0f, 24.0f), rng_.range(R.yardZ1 + 4.0f, R.yardZ0 - 16.0f));
+            for (int i = 0; i < n(3); ++i) spawnAt(E_LEAPER, rng_.range(-24.0f, 24.0f), rng_.range(R.yardZ1 + 4.0f, R.yardZ0 - 10.0f));
+            for (int i = 0; i < n(2); ++i) spawnAt(E_BRUTE, rng_.range(-20.0f, 20.0f), R.yardZ1 + 6.0f);
+            banner_ = 3.5f; bannerLine_ = "AREA 51 YARD"; bannerSub_ = "DESTROY THE THREE POWER NODES TO OPEN CHECKPOINT 1";
+        } else if (stage == 2) {
+            spawnAt(E_BRUTE, R.wardenAt.x, R.wardenAt.z, true);
+            for (int i = 0; i < n(5); ++i) spawnAt(E_ALIEN, rng_.range(-28.0f, 28.0f), rng_.range(R.atriumZ1 + 6.0f, R.yardZ1 - 8.0f));
+            for (int i = 0; i < n(4); ++i) spawnAt(E_LEAPER, rng_.range(-28.0f, 28.0f), rng_.range(R.atriumZ1 + 6.0f, R.yardZ1 - 8.0f));
+            banner_ = 3.5f; bannerLine_ = "THE ATRIUM"; bannerSub_ = "THE WARDEN HOLDS THE RED KEYCARD. RESTOCK ON THE WEST SIDE.";
+        } else if (stage == 3) {
+            for (int i = 0; i < n(6); ++i) spawnAt(E_ALIEN, rng_.range(-22.0f, 22.0f), rng_.range(R.labZ1 + 5.0f, R.atriumZ1 - 8.0f));
+            for (int i = 0; i < n(6); ++i) spawnAt(E_LEAPER, rng_.range(-22.0f, 22.0f), rng_.range(R.labZ1 + 5.0f, R.atriumZ1 - 8.0f));
+            for (int i = 0; i < n(2); ++i) spawnAt(E_BRUTE, rng_.range(-15.0f, 15.0f), R.labZ1 + 8.0f);
+            banner_ = 3.5f; bannerLine_ = "THE LAB"; bannerSub_ = "CLEAR IT, THEN USE THE CONSOLE TO OPEN THE CORE";
+        } else if (stage == 4) {
+            forceBoss_ = BK_OVERMIND;
+            raid_.addsT = 6.0f;
+        }
+        c.sfxUi(SND_ALARM, 0.6f);
+    }
+    int livingIn(int room) const { int n = 0; for (const Enemy& e : enemies_) if (e.alive && roomOf(e.pos) == room) ++n; return n; }
+    void raid(ModeCtx& c) {
+        const RaidInfo& R = info_.raid;
+        const float dt = c.dt;
+        // doors slide
+        for (int i = 0; i < 3; ++i) {
+            const float target = raid_.unlocked[i] ? 1.0f : 0.0f;
+            if (raid_.door[i] != target) { raid_.door[i] = approach(raid_.door[i], target, dt * 0.4f); doorsDirty_ = true; if (std::fmod(runTime(), 0.35f) < dt) c.sfx(SND_CRANK, doorPos(i) + vec3(0, 3, 0), 0.6f, 0.5f); }
+        }
+        const int room = roomOf(c.head);
+        if (room > raid_.stage) {
+            raid_.stage = room;
+            if (!raid_.waves[room]) { raid_.waves[room] = true; raidWave(c, room); }
+        }
+        if (raid_.stage >= 1 && !(boss_.active && boss_.kind == BK_OVERMIND && boss_.dead)) {
+            raid_.alarmT -= dt;
+            if (raid_.alarmT <= 0) { raid_.alarmT = 2.4f; c.sfx(SND_ALARM, O_ + vec3(0, 8, R.yardZ0 - 10.0f), 0.55f, 0.8f); c.sfx(SND_ALARM, c.head + vec3(0, 3, 0), 0.25f, 0.8f); }
+        }
+        // the warden's keycard
+        if (!raid_.keyDropped) {
+            bool any = false, alive = false;
+            for (const Enemy& e : enemies_) if (e.elite) { any = true; if (e.alive) alive = true; }
+            if (any && !alive) { raid_.keyDropped = true; raid_.wardenDown = true; for (const Enemy& e : enemies_) if (e.elite) c.items->spawn(I_KEY_RED, e.pos + vec3(0, 1.2f, 0), vec3(0, 2, 0)); pop(c.head + vec3(0, 0.7f, 0), "THE WARDEN DROPPED A KEYCARD", DC_RED); }
+        }
+        if (!raid_.unlocked[1]) {
+            for (Item& it : c.items->items()) {
+                if (it.gone || it.kind != I_KEY_RED || glm::length(it.pos - (O_ + R.reader + vec3(0, 1.5f, 0))) > 0.55f) continue;
+                it.gone = true; raid_.unlocked[1] = true;
+                c.sfx(SND_BEEP, O_ + R.reader, 1.0f); c.sfx(SND_DOOR, doorPos(1), 1.0f, 0.6f);
+                pop(O_ + R.reader + vec3(0, 2.2f, 0), "CHECKPOINT 2 OPEN", DC_GREEN);
+            }
+        }
+        // the three power nodes
+        if (!raid_.unlocked[0]) {
+            int left = 0;
+            for (int i = 0; i < 3; ++i) left += raid_.nodeAlive[i] ? 1 : 0;
+            if (left == 0) { raid_.unlocked[0] = true; pop(O_ + R.doorA + vec3(0, 6, 3), "CHECKPOINT 1 OPEN", DC_GREEN); c.sfx(SND_DOOR, doorPos(0), 1.0f, 0.6f); }
+        }
+        if (!raid_.unlocked[2] && raid_.stage >= 3 && livingIn(3) == 0 && raid_.waves[3]) { labClear_ = true; }
+        // restock bay and lab console panels live in the Ui; their buttons arrive through click()
+    }
+    vec3 nodeCentre(int i) const { return O_ + info_.raid.nodes[i] + vec3(0, 2.7f, 0); }
+    void nodeHurt(ModeCtx& c, int i, float dmg) {
+        if (!raid_.nodeAlive[i]) return;
+        raid_.nodeHp[i] -= dmg;
+        c.sfxUi(SND_HITMARK, 0.5f);
+        if (raid_.nodeHp[i] <= 0) {
+            raid_.nodeAlive[i] = false;
+            booms_.push_back({nodeCentre(i), 0.0f, 4.0f, DC_NEON_RED});
+            c.sfx(SND_CRACK, nodeCentre(i), 1.0f, 0.7f); c.sfx(SND_GLASS, nodeCentre(i), 1.0f);
+            int left = 0; for (int k = 0; k < 3; ++k) left += raid_.nodeAlive[k] ? 1 : 0;
+            pop(nodeCentre(i) + vec3(0, 1.0f, 0), left ? ("NODE DESTROYED - " + std::to_string(left) + " LEFT") : "ALL NODES DESTROYED", DC_YELLOW);
+        }
+    }
+    float nodeRay(ModeCtx& c, const vec3& o, const vec3& d, float maxLen, float dmg) {
+        float best = -1.0f;
+        for (int i = 0; i < 3; ++i) {
+            if (!raid_.nodeAlive[i]) continue;
+            const vec3 oc = nodeCentre(i) - o;
+            const float t = glm::dot(oc, d);
+            if (t < 0 || t > maxLen || glm::length(oc - d * t) > 0.8f) continue;
+            if (best < 0 || t < best) best = t;
+            nodeHurt(c, i, dmg);
+        }
+        return best;
+    }
+    void nodeBlast(ModeCtx& c, const vec3& at, float radius, float dmg) {
+        for (int i = 0; i < 3; ++i) if (raid_.nodeAlive[i] && glm::length(nodeCentre(i) - at) < radius + 0.7f) nodeHurt(c, i, dmg);
+    }
+
+    // ---- the Overmind ----
+    void overmind(ModeCtx& c) {
+        Boss& B = boss_;
+        const float dt = c.dt;
+        const RaidInfo& R = info_.raid;
+        B.pos = O_ + R.coreCentre + vec3(0, 1.2f * std::sin(B.t * 0.7f), 0);
+        const bool rage = B.hp < B.maxHp * 0.66f, fury = B.hp < B.maxHp * 0.33f;
+        B.phase = fury ? 2 : rage ? 1 : 0;
+        int adds = 0;
+        for (const Enemy& e : enemies_) if (e.alive && e.poi == -7) ++adds;
+        // fans of orbs at the player
+        raid_.orbT -= dt;
+        if (raid_.orbT <= 0) {
+            raid_.orbT = fury ? 1.7f : rage ? 2.3f : 3.0f;
+            const vec3 from = B.pos + vec3(0, 0.2f, 5.0f);
+            const int n = fury ? 7 : 5;
+            for (int i = 0; i < n; ++i) {
+                const vec3 aim = c.head + vec3(0, -0.2f, 0) + vec3((i - n / 2) * 1.6f, rng_.range(-0.4f, 0.4f), 0);
+                Plasma pl; pl.p = from; pl.v = glm::normalize(aim - from) * (fury ? 16.0f : 13.0f); pl.life = 4.5f; pl.dmg = 17.0f; pl.tdmg = 0.0f; pl.r = 1.0f; pl.kind = 0;
+                plasma_.push_back(pl);
+            }
+            c.sfx(SND_STUN, from, 1.0f, 0.45f);
+        }
+        // minions
+        raid_.addsT -= dt;
+        if (raid_.addsT <= 0 && adds < 6) {
+            raid_.addsT = fury ? 9.0f : 13.0f;
+            for (int i = 0; i < 3; ++i) { addEnemy(E_LEAPER, B.pos + vec3(rng_.range(-8.0f, 8.0f), 0, rng_.range(5.0f, 10.0f)) - vec3(0, B.pos.y, 0) + vec3(0, O_.y, 0), -7); enemies_.back().aggro = true; }
+            c.sfx(SND_SHRIEK, B.pos, 1.0f, 0.6f);
+        }
+        // sweeping beams (second phase): head-height lines through the middle
+        if (rage) {
+            raid_.beamA += dt * (fury ? 0.85f : 0.55f);
+            raid_.beamHurt -= dt;
+            const vec3 cc = O_ + R.coreCentre;
+            for (int k = 0; k < (fury ? 3 : 2); ++k) {
+                const float a = raid_.beamA + k * (fury ? 2.094f : 3.14159f);
+                const vec3 dir(std::sin(a), 0, std::cos(a));
+                const vec3 rel = vec3(c.head.x - cc.x, 0, c.head.z - cc.z);
+                const float along = glm::dot(rel, dir), across = std::fabs(rel.x * dir.z - rel.z * dir.x);
+                if (along > 1.0f && along < 30.0f && across < 0.55f && c.head.y - O_.y > 0.75f && c.head.y - O_.y < 2.0f && raid_.beamHurt <= 0) { raid_.beamHurt = 0.45f; hurtPlayer(c, 16.0f, cc); }
+            }
+            if (std::fmod(B.t, 0.6f) < dt) c.sfx(SND_HUM, cc, 0.5f, 0.6f);
+        }
+        if (B.hp < B.maxHp * 0.66f && B.aux == 0) { B.aux = 1; banner_ = 3.0f; bannerLine_ = "THE OVERMIND"; bannerSub_ = "THE BEAMS SWEEP AT HEAD HEIGHT - DUCK OR GET BEHIND A PILLAR"; c.sfx(SND_ROAR, B.pos, 1.0f, 0.4f); }
+        if (B.hp < B.maxHp * 0.33f && B.aux == 1) { B.aux = 2; banner_ = 3.0f; bannerLine_ = "THE OVERMIND"; bannerSub_ = "FURY"; c.sfx(SND_ROAR, B.pos, 1.0f, 0.35f); }
     }
 
     // ---- the crew ----
@@ -658,20 +1525,21 @@ private:
             Item* it = c.items->held(h);
             reload_[h] = std::max(0.0f, reload_[h] - c.dt);
             cd_[h] = std::max(0.0f, cd_[h] - c.dt);
-            if (!it || (it->kind != I_PISTOL && it->kind != I_SHOTGUN)) continue;
-            const int mag = it->kind == I_PISTOL ? 12 : 6;
+            if (!it || (it->kind != I_PISTOL && it->kind != I_SHOTGUN && it->kind != I_RIFLE)) continue;
+            const int mag = it->kind == I_PISTOL ? 12 : it->kind == I_RIFLE ? 24 : 6;
             if (it->ammo <= 0 && reload_[h] <= 0 && ammo_ > 0) { const int n = std::min(mag, ammo_); it->ammo = n; ammo_ -= n; reload_[h] = 0.9f; c.sfx(SND_CLICK, it->pos, 0.8f); }
-            if (!trigEdge_[h] || cd_[h] > 0 || reload_[h] > 0) continue;
+            const bool auto_ = it->kind == I_RIFLE && c.hands[h].shooting();
+            if (!(trigEdge_[h] || auto_) || cd_[h] > 0 || reload_[h] > 0) continue;
             if (it->ammo <= 0) { c.sfx(SND_EMPTY, it->pos, 0.8f); continue; }
             --it->ammo;
             const bool shot = it->kind == I_SHOTGUN;
-            cd_[h] = shot ? 0.85f : 0.2f;
+            cd_[h] = shot ? 0.85f : it->kind == I_RIFLE ? 0.1f : 0.2f;
             const vec3 o = c.hands[h].pos + c.hands[h].forward() * 0.25f, fw = glm::normalize(c.hands[h].forward());
             c.sfx(shot ? SND_SHOTGUN : SND_SHOT, o, 1.0f);
             c.haptic(h, shot ? 1.0f : 0.7f);
             for (Enemy& e : enemies_) if (e.alive && glm::length(e.pos - c.head) < 45.0f) e.aggro = true;
             const int pellets = shot ? 7 : 1;
-            for (int p = 0; p < pellets; ++p) fire(c, o, shot ? glm::normalize(fw + rng_.unit() * 0.07f) : fw, shot ? 15.0f : 26.0f, shot ? 24.0f : 70.0f);
+            for (int p = 0; p < pellets; ++p) fire(c, o, shot ? glm::normalize(fw + rng_.unit() * 0.07f) : (it->kind == I_RIFLE ? glm::normalize(fw + rng_.unit() * 0.008f) : fw), shot ? 15.0f : it->kind == I_RIFLE ? 21.0f : 26.0f, shot ? 24.0f : it->kind == I_RIFLE ? 110.0f : 70.0f);
         }
     }
     void fire(ModeCtx& c, const vec3& o, const vec3& d, float dmg, float range) {
@@ -682,20 +1550,23 @@ private:
         if (c.world && c.world->sphereCast(o, 0.0f, d, range, wh)) best = wh.distance;
         for (Enemy& e : enemies_) {
             if (!e.alive) continue;
-            const float sc = e.kind == E_BRUTE ? 1.5f : 1.0f;
+            const float sc = e.elite ? 2.0f : (e.kind == E_BRUTE ? 1.5f : 1.0f);
             auto ray = [&](const vec3& ctr, float rad) { const vec3 oc = ctr - o; const float t = glm::dot(oc, d); if (t < 0 || t > best) return -1.0f; return glm::length(oc - d * t) < rad ? t : -1.0f; };
             const float th = ray(e.pos + vec3(0, 1.55f * sc, 0), 0.22f * sc), tc = ray(e.pos + vec3(0, 0.9f * sc, 0), 0.42f * sc);
             if (th >= 0 && th < best) { best = th; hit = &e; head = true; }
             else if (tc >= 0 && tc < best) { best = tc; hit = &e; head = false; }
         }
+        { const float bt = bossRay(c, o, d, best, dmg * 1.4f); if (bt > 0 && bt < best) { best = bt; hit = nullptr; } }
         tracers_.push_back({o, o + d * best, 0.05f});
         if (hit) { hurtEnemy(c, *hit, head ? dmg * 2.5f : dmg, d); c.sfxUi(SND_HITMARK, 0.6f); }
-        else if (c.world && best < range) c.gore->splat(wh.point, wh.normal, 0.15f, false);
+        else if (c.world && best < range && !boss_.active) c.gore->splat(wh.point, wh.normal, 0.15f, false);
     }
     void melee(ModeCtx& c) {
         for (int h = 0; h < 2; ++h) {
             const float sp = glm::length(c.hands[h].vel);
             if (sp < 4.0f || c.items->held(h)) continue;
+            for (int i = 0; i < 3; ++i) if (raid_.nodeAlive[i] && glm::length(c.hands[h].pos - nodeCentre(i)) < 0.9f && nodeCool_[h] <= 0) { nodeCool_[h] = 0.25f; nodeHurt(c, i, 10.0f + sp * 2.0f); c.haptic(h, 0.7f); c.sfx(SND_CLANG, c.hands[h].pos, 0.8f); }
+            nodeCool_[h] = std::max(0.0f, nodeCool_[h] - c.dt * 0.5f);
             for (Enemy& e : enemies_) {
                 if (!e.alive || e.flash > 0) continue;
                 const vec3 ctr = e.pos + vec3(0, 1.0f, 0);
@@ -732,12 +1603,19 @@ private:
         c.haptic(-1, 0.3f);
         const float r = rng_.f();
         auto val = [&](int lo, int hi) { return (int)std::lround(rng_.range((float)lo, (float)hi) * (1.0f + 0.9f * tier)); };
-        if (tier >= 2 && r < 0.6f) { const int v = val(60, 110); loot_ += v; pop(p, "ALIEN TECH $" + std::to_string(v), DC_SLIME); }
-        else if (r < 0.28f) { const int v = val(8, 16); loot_ += v; pop(p, "SCRAP $" + std::to_string(v), DC_WHITE); }
-        else if (r < 0.46f) { const int v = val(6, 12); loot_ += v; pop(p, "CANNED FOOD $" + std::to_string(v), DC_WHITE); }
-        else if (r < 0.62f) { const int n = 12 + 6 * tier; ammo_ += n; pop(p, "+" + std::to_string(n) + " AMMO", DC_YELLOW); }
-        else if (r < 0.76f) { const float f = 18.0f + 8.0f * tier; truck_.fuel = std::min(tankMax(), truck_.fuel + f); pop(p, "FUEL CAN +" + std::to_string((int)f) + "%", DC_ORANGE); c.sfxUi(SND_COIN, 0.5f); }
-        else if (r < 0.88f) { ++meds_; pop(p, "MEDKIT", DC_GREEN); }
+        const vec3 up = p + vec3(0, 0.25f, 0);
+        if (tier >= 2 && r < 0.5f) { const int v = val(60, 110); loot_ += v; pop(p, "ALIEN TECH $" + std::to_string(v), DC_SLIME); }
+        else if (r < 0.2f) { const int v = val(8, 16); loot_ += v; pop(p, "SCRAP $" + std::to_string(v), DC_WHITE); }
+        else if (r < 0.32f) { const int n = 12 + 6 * tier; ammo_ += n; pop(p, "+" + std::to_string(n) + " AMMO", DC_YELLOW); }
+        else if (r < 0.48f) { c.items->spawn(I_FUELCAN, up, vec3(0, 2.0f, 0)); pop(p, "FUEL CAN", DC_ORANGE); }
+        else if (r < 0.60f) { c.items->spawn(I_REPAIR, up, vec3(0, 2.0f, 0)); pop(p, "REPAIR KIT", DC_GREEN); }
+        else if (r < 0.70f) { ++meds_; pop(p, "MEDKIT", DC_GREEN); }
+        else if (r < 0.82f) {   // weapon parts: heavy ammo
+            const int k = rng_.i(3);
+            if (k == 0) { cells_ += 20 + 8 * tier; pop(p, "ENERGY CELLS", DC_CYAN); }
+            else if (k == 1) { shells_ += 8 + 3 * tier; pop(p, "FLAK SHELLS", DC_YELLOW); }
+            else { rockets_ += 2 + tier; pop(p, "ROCKETS", DC_ORANGE); }
+        }
         else { const int v = val(22, 40); loot_ += v; pop(p, "ELECTRONICS $" + std::to_string(v), DC_CYAN); }
     }
 
@@ -752,15 +1630,18 @@ private:
         char buf[96];
         {   // general store
             UiPanel& p = ui_.panel(P_STORE);
-            place(p, info_.store, 1.2f, 0.95f);
+            place(p, info_.store, 1.25f, 1.1f);
             p.title = "GENERAL STORE"; p.accent = DC_SKY;
             p.clearContent();
-            std::snprintf(buf, sizeof buf, "CASH $%d", cash_); p.text(buf, 0, 0.62f, 0.011f, DC_GREEN);
-            p.add(B_MED, "MEDKIT  $50", 0, 0.38f, 1.0f, 0.1f, cash_ >= 50 ? DC_WHITE : DC_STONE, cash_ >= 50);
-            std::snprintf(buf, sizeof buf, "AMMO PACK +24  $30   (HAVE %d)", ammo_); p.add(B_AMMO, buf, 0, 0.14f, 1.0f, 0.1f, cash_ >= 30 ? DC_WHITE : DC_STONE, cash_ >= 30);
-            p.add(B_SHOTGUN, "SHOTGUN  $220", 0, -0.1f, 1.0f, 0.1f, cash_ >= 220 ? DC_WHITE : DC_STONE, cash_ >= 220);
-            std::snprintf(buf, sizeof buf, "MEDKITS %d - USED AT LOW HEALTH", meds_); p.text(buf, 0, -0.42f, 0.008f, DC_STONE);
-            p.text("GRIP A GUN. TRIGGER FIRES.", 0, -0.6f, 0.008f, DC_STONE);
+            std::snprintf(buf, sizeof buf, "CASH $%d", cash_); p.text(buf, 0, 0.78f, 0.011f, DC_GREEN);
+            auto row = [&](int id, const char* label, int cost, float y) { char t[64]; std::snprintf(t, sizeof t, "%s  $%d", label, cost); p.add(id, t, 0, y, 1.05f, 0.09f, cash_ >= cost ? DC_WHITE : DC_STONE, cash_ >= cost); };
+            row(B_MED, "MEDKIT", 50, 0.54f);
+            row(B_AMMO, "9MM AMMO +24", 30, 0.32f);
+            row(B_CELLS, "ENERGY CELLS +40", 60, 0.10f);
+            row(B_SHELLS, "FLAK SHELLS +10", 40, -0.12f);
+            row(B_ROCKETS, "ROCKETS +4", 80, -0.34f);
+            std::snprintf(buf, sizeof buf, "9MM %d  CELLS %d  SHELLS %d  ROCKETS %d", ammo_, cells_, shells_, rockets_); p.text(buf, 0, -0.62f, 0.0075f, DC_STONE);
+            p.text("HEAVY WEAPONS ARE ON THE TRUCK - GRAB A HANDLE", 0, -0.8f, 0.0072f, DC_STONE);
         }
         {   // garage
             UiPanel& p = ui_.panel(P_GARAGE);
@@ -784,6 +1665,28 @@ private:
             p.add(B_SELL, loot_ > 0 ? "SELL EVERYTHING" : "NOTHING TO SELL", 0, 0.02f, 0.8f, 0.1f, loot_ > 0 ? DC_GREEN : DC_STONE, loot_ > 0);
             std::snprintf(buf, sizeof buf, "CASH $%d", cash_); p.text(buf, 0, -0.32f, 0.011f, DC_GREEN);
         }
+        if (c.head.z - O_.z < info_.raid.yardZ0 + 40.0f) {   // restock bay and lab console (only built near the end of the road)
+            UiPanel& p = ui_.panel(P_RESTOCK);
+            place(p, info_.raid.restock, 1.2f, 0.85f, 1.7f);
+            p.title = "RESTOCK BAY"; p.accent = DC_SKY;
+            p.clearContent();
+            std::snprintf(buf, sizeof buf, "CASH $%d   HP %d", cash_, (int)std::lround(std::max(0.0f, hp_))); p.text(buf, 0, 0.6f, 0.010f, DC_GREEN);
+            auto row = [&](int id, const char* label, int cost, float y, bool ok) { char t[64]; std::snprintf(t, sizeof t, "%s  $%d", label, cost); p.add(id, t, 0, y, 1.0f, 0.09f, ok && cash_ >= cost ? DC_WHITE : DC_STONE, ok && cash_ >= cost); };
+            row(B_REFILL, "REFILL ALL AMMO", 80, 0.34f, true);
+            row(B_HEAL, "FULL HEAL", 60, 0.12f, hp_ < kHpMax - 1.0f);
+            row(B_KITBUY, "HULL REPAIR KIT", 100, -0.1f, true);
+            p.text("THE KEYCARD READER IS BESIDE DOOR B", 0, -0.45f, 0.0072f, DC_STONE);
+            UiPanel& q = ui_.panel(P_CONSOLE);
+            q.center = O_ + info_.raid.console.pos + vec3(0, 1.9f, 1.0f);
+            q.right = vec3(1, 0, 0); q.up = vec3(0, 1, 0); q.hw = 0.9f; q.hh = 0.5f;
+            q.title = "CORE ACCESS"; q.accent = DC_ORANGE;
+            q.clearContent();
+            const int alive = livingIn(3);
+            if (raid_.unlocked[2]) q.text("CORE DOOR OPEN", 0, 0.1f, 0.012f, DC_GREEN);
+            else if (!raid_.waves[3]) q.text("LAB LOCKED DOWN", 0, 0.1f, 0.011f, DC_RED);
+            else if (alive > 0) { std::snprintf(buf, sizeof buf, "HOSTILES IN THE LAB: %d", alive); q.text(buf, 0, 0.1f, 0.010f, DC_RED); }
+            else q.add(B_OVERRIDE, "OPEN THE CORE", 0, 0.0f, 0.7f, 0.1f, DC_GREEN, true);
+        } else { ui_.remove(P_RESTOCK); ui_.remove(P_CONSOLE); }
         {   // the nearest pump, when the truck or you are close
             const RoadStation* best = nullptr;
             float bd = 22.0f;
@@ -816,7 +1719,13 @@ private:
         switch (b) {
         case B_MED: if (spend(50)) ++meds_; break;
         case B_AMMO: if (spend(30)) ammo_ += 24; break;
-        case B_SHOTGUN: if (spend(220)) c.items->spawn(I_SHOTGUN, c.head + vec3(0, 0.1f, 0) + glm::normalize(flat(c.fwd) + vec3(0, 0.001f, 0)) * 0.7f); break;
+        case B_REFILL: if (spend(80)) { ammo_ = std::max(ammo_, 72); cells_ = std::max(cells_, 80); shells_ = std::max(shells_, 30); rockets_ = std::max(rockets_, 10); pop(c.head + vec3(0, 0.6f, 0), "AMMO RESTOCKED", DC_YELLOW); } break;
+        case B_HEAL: if (hp_ < kHpMax - 1.0f && spend(60)) { hp_ = kHpMax; pop(c.head + vec3(0, 0.6f, 0), "HEALED", DC_GREEN); } break;
+        case B_KITBUY: if (spend(100)) c.items->spawn(I_REPAIR, c.head + vec3(0, 0.1f, 0) + glm::normalize(flat(c.fwd) + vec3(0, 0.001f, 0)) * 0.6f); break;
+        case B_OVERRIDE: if (!raid_.unlocked[2]) { raid_.unlocked[2] = true; c.sfxUi(SND_CONFIRM, 0.8f); c.sfx(SND_DOOR, doorPos(2), 1.0f, 0.6f); pop(doorPos(2) + vec3(0, 7, 2), "THE CORE IS OPEN", DC_ORANGE); } break;
+        case B_CELLS: if (spend(60)) cells_ += 40; break;
+        case B_SHELLS: if (spend(40)) shells_ += 10; break;
+        case B_ROCKETS: if (spend(80)) rockets_ += 4; break;
         case B_TANK: { const int cost = 250 + 120 * tankLv_; if (tankLv_ < 3 && spend(cost)) { ++tankLv_; truck_.fuel = std::min(tankMax(), truck_.fuel + 30.0f); } break; }
         case B_ENGINE: { const int cost = 300 + 150 * engLv_; if (engLv_ < 3 && spend(cost)) ++engLv_; break; }
         case B_ARMOR: { const int cost = 180 + 90 * armLv_; if (armLv_ < 3 && spend(cost)) ++armLv_; break; }
@@ -856,8 +1765,16 @@ private:
         b.boxM(M, half, color, glow);
     }
     void drawEnemy(DecorBuilder& b, const Enemy& e, float time) const {
-        const bool alien = e.kind >= E_ALIEN;
-        const float sc = e.kind == E_BRUTE ? 1.5f : 1.0f;
+        if (e.kind == E_LEAPER) {
+            float lie = 0;
+            vec3 pos = e.pos;
+            if (!e.alive) { lie = -std::min(1.0f, e.deadT * 3.0f) * 1.4f; pos.y -= std::max(0.0f, e.deadT - 6.0f) * 0.4f; }
+            else if (e.leapT > 0) lie = 0.6f - 1.2f * (1.0f - e.leapT / 0.85f);
+            roadfx::drawHound(b, pos, e.yaw, e.phase * 1.4f, 0.5f + 0.5f * std::sin(time * 6.0f + e.seed * 9.0f), e.flash > 0, lie);
+            return;
+        }
+        const bool alien = e.kind >= E_ALIEN;   // aliens and brutes
+        const float sc = e.elite ? 2.0f : (e.kind == E_BRUTE ? 1.5f : 1.0f);
         float lie = 0;
         vec3 pos = e.pos;
         if (!e.alive) { lie = -std::min(1.0f, e.deadT * 3.0f) * kPi * 0.5f; pos.y -= std::max(0.0f, e.deadT - 6.0f) * 0.4f; }
@@ -888,6 +1805,7 @@ private:
         const float reach = alien ? -0.3f : -1.45f;
         part(b, root, {0, -0.22f, 0}, {0.07f, 0.22f, 0.07f}, reach + (walking ? sw * 0.12f : 0), skin, false, {-0.3f, 0.94f, 0});
         part(b, root, {0, -0.22f, 0}, {0.07f, 0.22f, 0.07f}, reach - (walking ? sw * 0.12f : 0), skin, false, {0.3f, 0.94f, 0});
+        if (e.elite && e.alive) b.box(pos + vec3(0, 3.0f, 0), {0.2f, 0.2f, 0.2f}, 0, DC_NEON_RED, true);
         if (alien && e.alive) {
             const float pulse = 0.6f + 0.4f * std::sin(time * 6.0f + e.seed * 9.0f);
             part(b, root, {0, 0.0f, 0.3f}, {0.04f, 0.04f, 0.22f}, 0, DC_METAL_DK, false, {0.3f, 0.78f, 0.1f});
@@ -907,6 +1825,17 @@ private:
     bool colDirty_ = false, truckMoved_ = false;
     std::vector<Enemy> enemies_;
     std::vector<Plasma> plasma_;
+    std::vector<Shot> shots_;
+    std::vector<Boom> booms_;
+    std::vector<Mount> mounts_;
+    Boss boss_;
+    Raid raid_;
+    float nodeCool_[2] = {0, 0};
+    bool labClear_ = false;
+    bool doorsDirty_ = true;
+    int forceBoss_ = -1, bossNext_ = 0, bossKills_ = 0, cells_ = 60, shells_ = 24, rockets_ = 6;
+    float bossSide_ = 1.0f, lungeT_ = 0, arcCells_ = 0, pourT_[2] = {0, 0}, mercyT_ = 0, stepDist_ = 0;
+    vec3 lastHeadL_{0};
     std::vector<Popup> pops_;
     std::vector<Tracer> tracers_;
     std::vector<Crew> crew_;

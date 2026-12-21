@@ -7,7 +7,7 @@
 
 // Things you can pick up with a hand (grip), throw, and carry in the backpack on your back.
 enum ItemKind {
-    I_BOLT, I_SCRAP, I_GOLD, I_DIAMOND, I_ORE, I_FUSE, I_KEY_RED, I_KEY_BLUE, I_PICKAXE, I_FLARE, I_PISTOL, I_SHOTGUN, I_BOTTLE, I_BATTERY, I_COUNT
+    I_BOLT, I_SCRAP, I_GOLD, I_DIAMOND, I_ORE, I_FUSE, I_KEY_RED, I_KEY_BLUE, I_PICKAXE, I_FLARE, I_PISTOL, I_SHOTGUN, I_BOTTLE, I_BATTERY, I_RIFLE, I_FUELCAN, I_REPAIR, I_COUNT
 };
 const char* itemName(int kind);
 int itemValue(int kind);          // scraps when sold (0 = not for sale)

@@ -468,6 +468,104 @@ void buildTown(Geo& g, RoadInfo& info, const vec3& O, Rng& rng) {
     // town obstacles for the truck: building footprints were added by shell()
 }
 
+
+// ---- the complex ----------------------------------------------------------------------------------------------------------
+void buildComplex(Geo& g, RoadInfo& info) {
+    RaidInfo& R = info.raid;
+    const float z0 = info.areaZ, zA = z0 - 30.0f, zB = zA - 40.0f, zC = zB - 35.0f, zD = zC - 60.0f;   // yard end, atrium end, lab end, core end
+    R.yardZ0 = z0; R.yardZ1 = zA; R.atriumZ1 = zB; R.labZ1 = zC; R.coreZ1 = zD;
+    R.doorA = {0, 0, zA}; R.doorB = {0, 0, zB}; R.doorC = {0, 0, zC};
+    R.reader = {5.0f, 0, zB + 0.6f};
+    R.nodes[0] = {-20.0f, 0, z0 - 12.0f}; R.nodes[1] = {20.0f, 0, z0 - 14.0f}; R.nodes[2] = {0.0f, 0, z0 - 24.0f};
+    R.restock.pos = {-29.4f, 0, (zA + zB) * 0.5f}; R.restock.n = {1, 0, 0};
+    R.console.pos = {0.0f, 0, zC + 1.0f}; R.console.n = {0, 0, 1};
+    R.coreCentre = {0, 9.0f, zD + 26.0f};
+    R.wardenAt = {0, 0, zB + 12.0f};
+    const int conc = DC_CONCRETE, dark = DC_CONCRETE_DK;
+    // yard: concrete floor, side walls, guard towers, floodlights, sandbags, barrels
+    g.deco({0, 0.05f, (z0 + zA) * 0.5f}, {30.0f, 0.05f, 15.0f}, dark);
+    g.wall({-30.0f, 0, z0}, {-30.0f, 0, zA}, 8.0f, 1.0f, conc, {}, DC_HAZARD);
+    g.wall({30.0f, 0, z0}, {30.0f, 0, zA}, 8.0f, 1.0f, conc, {}, DC_HAZARD);
+    for (int sd = -1; sd <= 1; sd += 2) {
+        g.solid({sd * 26.0f, 6.0f, z0 - 3.0f}, {1.6f, 6.0f, 1.6f}, DC_METAL_DK);
+        g.solid({sd * 26.0f, 12.4f, z0 - 3.0f}, {3.0f, 0.4f, 3.0f}, DC_METAL);
+        g.deco({sd * 26.0f, 13.4f, z0 - 3.0f}, {3.2f, 0.5f, 3.2f}, DC_CONCRETE, 0);
+        g.lamp({sd * 26.0f, 11.0f, z0 - 6.0f}, 26.0f, {1.0f, 0.95f, 0.8f}, 1.0f);
+        for (int k = 0; k < 6; ++k) g.solid({sd * (9.0f + 4.0f * k), 0.5f, z0 - 7.0f - 0.9f * (k % 2)}, {1.2f, 0.5f, 0.45f}, DC_SAND, 0);
+    }
+    for (int k = 0; k < 8; ++k) g.barrel({-27.0f + 7.5f * k, 0, zA + 2.2f}, 0.4f, 1.0f, k % 2 ? DC_HAZARD : DC_RUST);
+    // the three power nodes: tall pylons with a glowing core
+    for (int i = 0; i < 3; ++i) {
+        const vec3 n = R.nodes[i];
+        g.solid(n + vec3(0, 0.3f, 0), {1.0f, 0.3f, 1.0f}, DC_METAL_DK);
+        g.solid(n + vec3(0, 1.8f, 0), {0.22f, 1.2f, 0.22f}, DC_METAL);
+        g.lamp(n + vec3(0, 2.7f, 0), 10.0f, {1.0f, 0.25f, 0.2f}, 0.9f);
+        info.obstacles.push_back({n.x, n.z, 1.2f});
+    }
+    // the front of the complex: a big concrete building the yard backs onto
+    const int skin = DC_CONCRETE;
+    g.wall({-34.0f, 0, zA}, {34.0f, 0, zA}, 14.0f, 1.4f, skin, {{0.4f, 0.6f, 6.4f}}, DC_HAZARD);                   // door A is dynamic
+    g.wall({-34.0f, 0, zB}, {34.0f, 0, zB}, 12.0f, 1.4f, skin, {{0.41f, 0.59f, 6.4f}}, DC_HAZARD);                  // door B
+    g.wall({-26.0f, 0, zC}, {26.0f, 0, zC}, 12.0f, 1.4f, skin, {{0.42f, 0.58f, 7.2f}}, DC_HAZARD);                   // door C
+    g.wall({-34.0f, 0, zD}, {34.0f, 0, zD}, 26.0f, 1.4f, skin, {}, DC_HAZARD);
+    g.wall({-34.0f, 0, zA}, {-34.0f, 0, zD}, 14.0f, 1.4f, skin, {}, DC_HAZARD);
+    g.wall({34.0f, 0, zA}, {34.0f, 0, zD}, 14.0f, 1.4f, skin, {}, DC_HAZARD);
+    // sealed-off sides of the narrower lab (it is 26 wide, the atrium 34)
+    g.wall({-26.0f, 0, zB}, {-26.0f, 0, zC}, 12.0f, 1.0f, dark, {}, DC_HAZARD);
+    g.wall({26.0f, 0, zB}, {26.0f, 0, zC}, 12.0f, 1.0f, dark, {}, DC_HAZARD);
+    g.floorSlab(-34.0f, zD, 34.0f, zA, 0.03f, DC_CONCRETE_DK, 0.3f);
+    g.ceilingSlab(-34.0f, zB, 34.0f, zA, 12.0f, dark);          // atrium roof (first bay)
+    g.ceilingSlab(-34.0f, zC, 34.0f, zB, 12.0f, dark);          // lab roof
+    g.ceilingSlab(-34.0f, zD, 34.0f, zC, 26.0f, dark);          // core roof
+    // atrium: columns, hazard floor lines, cargo, a gantry, red alarm lamps
+    for (int k = 0; k < 4; ++k) for (int sd = -1; sd <= 1; sd += 2) g.pillar({sd * 16.0f, 0, zA - 6.0f - 9.0f * k}, 12.0f, 0.9f, DC_METAL_DK, DC_HAZARD);
+    for (int k = 0; k < 7; ++k) g.deco({0, 0.07f, zA - 4.0f - 5.0f * k}, {0.2f, 0.01f, 1.4f}, DC_HAZARD);
+    for (int k = 0; k < 5; ++k) { g.crate({-27.0f + 0.2f * k, 0, zA - 8.0f - 6.0f * k}, 1.4f, 0.1f * k, DC_METAL_DK); g.crate({28.0f, 0, zA - 8.0f - 6.0f * k}, 1.6f, -0.2f * k, DC_WOOD_DARK); }
+    for (int k = 0; k < 4; ++k) g.lamp({(k % 2 ? 9.0f : -9.0f), 10.5f, zA - 8.0f - 9.0f * k}, 22.0f, {1.0f, 0.3f, 0.25f}, 0.8f, 7, 0.0f);
+    // the restock bay in the west side of the atrium: shelves of ammo and a counter
+    g.wall({-34.0f, 0, R.restock.pos.z - 9.0f}, {-34.0f, 0, R.restock.pos.z + 9.0f}, 12.0f, 1.4f, DC_METAL_DK, {}, DC_HAZARD);
+    g.solid({-31.6f, 0.55f, R.restock.pos.z}, {0.5f, 0.55f, 5.5f}, DC_METAL);
+    g.sign({-30.9f, 3.6f, R.restock.pos.z}, {0, 0, -1}, "RESTOCK BAY", 0.06f, DC_BLACK, DC_SKY);
+    for (int k = 0; k < 6; ++k) {
+        g.shelf({-33.0f, 0, R.restock.pos.z - 7.5f + 3.0f * k}, 1.5708f, 2.4f, 2.2f, DC_METAL_DK);
+        g.crate({-32.6f, 2.0f, R.restock.pos.z - 7.5f + 3.0f * k}, 0.5f, 0.0f, DC_HAZARD, false);
+    }
+    g.lamp({-30.0f, 4.0f, R.restock.pos.z}, 14.0f, {0.4f, 0.8f, 1.0f}, 1.0f);
+    // the keycard reader beside door B
+    g.solid({R.reader.x, 1.2f, R.reader.z}, {0.25f, 0.5f, 0.2f}, DC_METAL_DK);
+    g.deco({R.reader.x, 1.5f, R.reader.z - 0.21f}, {0.14f, 0.2f, 0.01f}, DC_NEON_RED, 0, true);
+    g.sign({R.reader.x, 2.4f, R.reader.z - 0.3f}, {0, 0, -1}, "RED KEYCARD", 0.03f, DC_BLACK, DC_RED);
+    // lab: tanks with specimens, consoles, cables
+    for (int k = 0; k < 6; ++k) for (int sd = -1; sd <= 1; sd += 2) {
+        const vec3 p(sd * 18.0f, 0, zB - 6.0f - 5.0f * k);
+        g.solid(p + vec3(0, 0.3f, 0), {1.1f, 0.3f, 1.1f}, DC_METAL_DK);
+        g.b.cylinder(glm::translate(glm::mat4(1.0f), p + vec3(0, 2.1f, 0)), 0.95f, 1.8f, 10, DC_GLASS_TEAL, true);
+        g.b.ellipsoid(p + vec3(0, 1.8f, 0), vec3(0.45f, 0.8f, 0.4f), k % 2 ? DC_SLIME : DC_VIOLET, 0, true, 4, 8);
+        g.solid(p + vec3(0, 4.05f, 0), {1.1f, 0.25f, 1.1f}, DC_METAL_DK);
+        g.collider(p + vec3(0, 2.0f, 0), {1.0f, 2.0f, 1.0f});
+        g.lamp(p + vec3(0, 2.0f, 0), 8.0f, k % 2 ? glm::vec3(0.3f, 1.0f, 0.4f) : glm::vec3(0.6f, 0.3f, 1.0f), 0.8f);
+    }
+    for (int k = 0; k < 4; ++k) { g.solid({-6.0f + 4.0f * k, 0.5f, zB - 14.0f}, {1.4f, 0.5f, 0.6f}, DC_METAL); g.deco({-6.0f + 4.0f * k, 1.1f, zB - 14.0f - 0.2f}, {1.2f, 0.01f, 0.4f}, k % 2 ? DC_GREEN : DC_CYAN, 0, true); }
+    g.solid({0, 0.5f, zC + 1.0f}, {1.8f, 0.5f, 0.6f}, DC_METAL_DK);
+    g.sign({0, 3.2f, zC + 0.9f}, {0, 0, 1}, "CORE ACCESS", 0.05f, DC_BLACK, DC_ORANGE);
+    // core chamber: a circular dais, cables, glowing ring, dome and a saucer overhead
+    const vec3 cc(0, 0, zD + 26.0f);
+    g.b.cylinder(glm::translate(glm::mat4(1.0f), cc + vec3(0, 0.2f, 0)), 9.0f, 0.2f, 24, DC_METAL_DK);
+    g.collider(cc + vec3(0, 0.2f, 0), {9.0f, 0.2f, 9.0f});
+    for (int i = 0; i < 24; ++i) { const float a = i * kPi / 12.0f; g.deco(cc + vec3(std::sin(a) * 8.2f, 0.42f, std::cos(a) * 8.2f), {0.5f, 0.03f, 0.1f}, -a + kPi * 0.5f, DC_NEON_RED, true); }
+    for (int i = 0; i < 8; ++i) { const float a = i * kPi / 4.0f; g.pillar(cc + vec3(std::sin(a) * 22.0f, 0, std::cos(a) * 22.0f), 26.0f, 1.1f, DC_METAL_DK, DC_HAZARD); }
+    for (int i = 0; i < 10; ++i) { const float a = i * 0.628f; g.b.capsule(cc + vec3(std::sin(a) * 9.0f, 0.4f, std::cos(a) * 9.0f), cc + vec3(std::sin(a) * 1.5f, 8.0f, std::cos(a) * 1.5f), 0.18f, i % 2 ? DC_VIOLET : DC_FLESH, 5, i % 2 == 0); }
+    g.lamp(cc + vec3(0, 14.0f, 0), 40.0f, {1.0f, 0.2f, 0.3f}, 1.2f);
+    g.lamp(cc + vec3(0, 3.0f, 0), 20.0f, {0.8f, 0.3f, 1.0f}, 1.0f);
+    g.b.sphereM(glm::translate(glm::mat4(1.0f), vec3(0, 36.6f, zD + 26.0f)) * glm::scale(glm::mat4(1.0f), vec3(30.0f, 10.0f, 30.0f)), DC_CONCRETE, false, 6, 20);
+    g.b.sphereM(glm::translate(glm::mat4(1.0f), vec3(0, 52.0f, zB - 10.0f)) * glm::scale(glm::mat4(1.0f), vec3(26.0f, 3.2f, 26.0f)), DC_METAL, false, 6, 18);
+    g.b.sphereM(glm::translate(glm::mat4(1.0f), vec3(0, 55.0f, zB - 10.0f)) * glm::scale(glm::mat4(1.0f), vec3(10.0f, 5.0f, 10.0f)), DC_GLASS_TEAL, true, 6, 14);
+    g.lamp({0, 42.0f, zB - 10.0f}, 60.0f, {0.4f, 1.0f, 0.6f}, 1.2f);
+    // searchlight towers and signage on the front face
+    g.sign({0, 11.0f, zA + 0.8f}, {0, 0, 1}, "SECURITY CHECKPOINT", 0.06f, DC_BLACK, DC_YELLOW);
+    info.obstacles.push_back({0, zD + 26.0f, 9.0f});
+}
+
 void buildArea51(Geo& g, RoadInfo& info) {
     const float z = info.areaZ;
     // the fence across the road with a gate in the middle
@@ -481,20 +579,10 @@ void buildArea51(Geo& g, RoadInfo& info) {
     g.deco({0, 8.4f, z}, {8.0f, 0.5f, 0.5f}, DC_METAL_DK);
     sign(g, {0, 12.0f, z + 0.4f}, {0, 0, 1}, "AREA 51", 0.5f, DC_BLACK, DC_SLIME);
     sign(g, {0, 8.4f, z + 0.6f}, {0, 0, 1}, "AUTHORISED PERSONNEL ONLY", 0.05f, DC_BLACK, DC_YELLOW);
-    // hangars beyond: domes, a saucer, searchlight towers
-    for (int i = -2; i <= 2; ++i) {
-        if (i == 0) continue;
-        g.b.sphereM(glm::translate(glm::mat4(1.0f), vec3(i * 28.0f, 0, z - 38.0f)) * glm::scale(glm::mat4(1.0f), vec3(18.0f, 11.0f, 18.0f)), DC_CONCRETE, false, 6, 16);
-        g.deco({i * 28.0f, 3.0f, z - 20.0f}, {5.0f, 3.0f, 0.2f}, DC_METAL_DK);
-        g.lamp({i * 28.0f, 4.0f, z - 16.0f}, 20.0f, {0.4f, 1.0f, 0.6f}, 0.9f);
-        info.obstacles.push_back({i * 28.0f, z - 38.0f, 16.0f});
-    }
-    g.b.sphereM(glm::translate(glm::mat4(1.0f), vec3(0, 14.0f, z - 60.0f)) * glm::scale(glm::mat4(1.0f), vec3(14.0f, 2.2f, 14.0f)), DC_METAL, false, 6, 16);
-    g.b.sphereM(glm::translate(glm::mat4(1.0f), vec3(0, 16.0f, z - 60.0f)) * glm::scale(glm::mat4(1.0f), vec3(6.0f, 3.5f, 6.0f)), DC_GLASS_TEAL, true, 6, 12);
-    g.lamp({0, 10.0f, z - 55.0f}, 40.0f, {0.4f, 1.0f, 0.6f}, 1.3f);
-    for (int sd = -1; sd <= 1; sd += 2) g.solid({sd * 40.0f, 8.0f, z + 6.0f}, {1.0f, 8.0f, 1.0f}, DC_METAL_DK);
+    buildComplex(g, info);
     // landing strip lights beyond the gate
-    for (float t = 6.0f; t < 90.0f; t += 6.0f) for (int sd = -1; sd <= 1; sd += 2) g.deco({sd * 7.0f, 0.1f, z - t}, {0.12f, 0.1f, 0.12f}, DC_SLIME, 0, true);
+    for (float t = 6.0f; t < 90.0f; t += 6.0f) for (int sd = -1; sd <= 1; sd += 2) g.deco({sd * 7.0f, 0.1f, z + t}, {0.12f, 0.1f, 0.12f}, DC_SLIME, 0, true);
+    for (float x = -80.0f; x <= 80.0f; x += 3.0f) if (std::fabs(x) > 6.0f && std::fabs(std::fabs(x) - 14.0f) > 2.4f) info.obstacles.push_back({x, z, 2.4f});   // the fence stops the truck (people use the turnstiles at x = +-14)
 }
 }  // namespace
 
@@ -516,14 +604,14 @@ void buildRoadMap(MapData& out, RoadInfo& info) {
     g.b.setTransform(base);
     Rng rng(5151);
     // the ground: one big drawn slab, collided in tiles along the road
-    g.deco({0, -0.2f, -1200.0f}, {300.0f, 0.2f, 1360.0f}, DC_SAND);
-    for (float z = 40.0f; z > -2480.0f; z -= 16.0f)
+    g.deco({0, -0.2f, -1240.0f}, {300.0f, 0.2f, 1400.0f}, DC_SAND);
+    for (float z = 40.0f; z > -2592.0f; z -= 16.0f)
         for (float x = -96.0f; x < 96.0f; x += 16.0f) g.b.colliderBox({x + 8.0f, -0.2f, z - 8.0f}, {8.004f, 0.2f, 8.004f}, 0);
     for (int sd = -1; sd <= 1; sd += 2)   // the edges of the world
-        for (float z = 40.0f; z > -2480.0f; z -= 24.0f) g.b.colliderBox({sd * 98.0f, 8.0f, z - 12.0f}, {1.0f, 8.0f, 12.004f}, 0);
-    for (float x = -96.0f; x < 96.0f; x += 24.0f) { g.b.colliderBox({x + 12.0f, 8.0f, 42.0f}, {12.004f, 8.0f, 1.0f}, 0); g.b.colliderBox({x + 12.0f, 8.0f, -2482.0f}, {12.004f, 8.0f, 1.0f}, 0); }
+        for (float z = 40.0f; z > -2592.0f; z -= 24.0f) g.b.colliderBox({sd * 98.0f, 8.0f, z - 12.0f}, {1.0f, 8.0f, 12.004f}, 0);
+    for (float x = -96.0f; x < 96.0f; x += 24.0f) { g.b.colliderBox({x + 12.0f, 8.0f, 42.0f}, {12.004f, 8.0f, 1.0f}, 0); g.b.colliderBox({x + 12.0f, 8.0f, -2594.0f}, {12.004f, 8.0f, 1.0f}, 0); }
     // the road: asphalt segments following the bends, with a broken yellow line and white edges
-    for (float z = 36.0f; z > -2470.0f; z -= 6.0f) {
+    for (float z = 36.0f; z > -2400.0f; z -= 6.0f) {
         const float xa = roadCenterX(z), xb = roadCenterX(z - 6.0f);
         const float yaw = std::atan2(xb - xa, -6.0f) + kPi;
         const vec3 mid((xa + xb) * 0.5f, 0.016f, z - 3.0f);
