@@ -62,6 +62,8 @@ public:
     bool resultShown() const { return state_ == S_RESULT; }
     // tests / tools: jump straight into a mode
     void startMode(int door);
+    float lobbyCountdown() const { return lobbyT_; }
+    int party() const { return party_; }
     void returnToHub();
     const RunReport& lastReport() const { return lastReport_; }
 
@@ -80,6 +82,10 @@ private:
     Mode* mode_ = nullptr;
     int door_ = 0;
     Ui ui_;
+    int party_ = 1;
+    glm::vec3 lobbyPos_{0, 2.3f, -12.0f};
+    float lobbyYaw_ = 0;
+    float lobbyIn_ = 0, lobbyT_ = -1;   // time inside the green box / departure countdown (-1 = no menu)
     Gore gore_;
     ItemSystem items_;
     Rng rng_{99};

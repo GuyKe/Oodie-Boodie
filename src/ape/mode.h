@@ -12,11 +12,11 @@
 #include "render/renderer.h"
 
 // Zones: each map has its own static mesh, collision and lights; only the zone you are in is drawn and collided with.
-enum Zone { Z_HUB, Z_BASE, Z_WAREHOUSE, Z_SPLASH, Z_GAMES, Z_RIVALRY, Z_BACKROOMS, Z_COUNT };
+enum Zone { Z_HUB, Z_BASE, Z_WAREHOUSE, Z_SPLASH, Z_GAMES, Z_RIVALRY, Z_BACKROOMS, Z_ROAD, Z_COUNT };
 inline glm::vec3 zoneOrigin(int z) { return {1000.0f * z, 0.0f, 0.0f}; }
 
 // The doors of the hub, and so the modes.
-enum Door { D_BASE, D_MONSTER, D_HUNT, D_SPLASH, D_GAMES, D_RIVALRY, D_BACKROOMS, D_COUNT };
+enum Door { D_BASE, D_MONSTER, D_HUNT, D_SPLASH, D_GAMES, D_RIVALRY, D_BACKROOMS, D_ROAD, D_COUNT };   // D_ROAD has no gate: you reach it through the green zone
 const char* doorName(int d);
 const char* doorTagline(int d);
 
@@ -41,6 +41,7 @@ struct ModeCtx {
     void haptic(int hand, float strength) const { GameEvent e; e.type = GameEvent::Haptic; e.id = hand; e.amount = strength; ev->push_back(e); }
     void music(int id) const { GameEvent e; e.type = GameEvent::Music; e.id = id; ev->push_back(e); }
     void teleport(const glm::vec3& floor) const { GameEvent e; e.type = GameEvent::Teleport; e.pos = floor; e.amount = 1; ev->push_back(e); }
+    void carry(const glm::vec3& delta) const { GameEvent e; e.type = GameEvent::Carry; e.pos = delta; ev->push_back(e); }
     void launch(const glm::vec3& v) const { GameEvent e; e.type = GameEvent::Launch; e.pos = v; ev->push_back(e); }
 };
 
@@ -67,6 +68,9 @@ public:
     virtual void collisionDirty(bool& flag) { (void)flag; }
     virtual bool takeCollision(std::vector<glm::vec3>&, std::vector<uint32_t>&) { return false; }   // collision that changes during a run (doors)
     virtual void stun(ModeCtx& c, const glm::vec3& origin, const glm::vec3& dir) { (void)c; (void)origin; (void)dir; }   // the stun gun was fired
+    virtual float debugGet(const char*) const { return 0.0f; }
+    virtual void debugSet(const char* what, float value) { (void)what; (void)value; }   // test hooks
+    virtual void setParty(int players) { (void)players; }   // 1..4: how many in the group (the rest are AI crew)
     virtual bool darkFlashlight() const { return true; }
     virtual std::vector<glm::vec3> debugActors() const { return {}; }   // positions of the living things you can interact with (tests)   // the head torch is on in this mode
 

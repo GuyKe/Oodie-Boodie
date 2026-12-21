@@ -101,6 +101,9 @@ add_library(oodie_core STATIC
   src/ape/monsters.cpp
   src/ape/bots.cpp
   src/ape/hub.cpp
+  src/ape/truck.cpp
+  src/ape/road.cpp
+  src/ape/mode_road.cpp
   src/ape/game.cpp
   src/ape/warehouse.cpp
   src/ape/mode_monster.cpp

@@ -8,12 +8,12 @@
 using glm::vec3;
 
 const char* doorName(int d) {
-    static const char* const n[D_COUNT] = {"THE BASE", "BE THE MONSTER", "HUNT", "DON'T SPLASH", "APE GAMES", "ACTION RIVALRY", "THE BACKROOMS"};
+    static const char* const n[D_COUNT] = {"THE BASE", "BE THE MONSTER", "HUNT", "DON'T SPLASH", "APE GAMES", "ACTION RIVALRY", "THE BACKROOMS", "ROAD TO AREA 51"};
     return n[std::clamp(d, 0, (int)D_COUNT - 1)];
 }
 const char* doorTagline(int d) {
     static const char* const n[D_COUNT] = {"LOOT, MINE AND SURVIVE THE DEEP", "HUNT THEM DOWN. TEAR THEM APART.", "CRANK THE GENERATORS. DON'T GET CAUGHT.", "SEVEN ROUNDS. SOMETHING IS IN THE WATER.",
-                                           "FIVE ROUNDS. ONE APE LEFT.", "NO HIDING. JUST GUNS.", "ENDLESS YELLOW. SOMETHING HUMS."};
+                                           "FIVE ROUNDS. ONE APE LEFT.", "NO HIDING. JUST GUNS.", "ENDLESS YELLOW. SOMETHING HUMS.", "FUEL UP. DRIVE. DON'T STOP FOR THE DEAD."};
     return n[std::clamp(d, 0, (int)D_COUNT - 1)];
 }
 

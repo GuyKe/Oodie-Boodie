@@ -39,6 +39,8 @@ public:
     explicit DecorBuilder(DecorMesh* out) : out_(out) {}
     // Everything emitted afterwards (geometry and collision) is moved by this rigid transform.
     void setTransform(const glm::mat4& t) { xf_ = t; }
+    // Adds a finished mesh as it is (already in world space).
+    void append(const DecorMesh& m) { appendDecor(*out_, m); }
 
     // Axis-aligned box rotated by `yaw` (radians, about +Y) around its centre.
     void box(const glm::vec3& center, const glm::vec3& half, float yaw, int color, bool glow = false, bool collide = false);

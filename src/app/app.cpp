@@ -80,6 +80,7 @@ void App::handleEvents(const XrFrame& frame, const glm::vec3 handLocal[2]) {
             if (ev.id != 0) xr_.vibrate(HAND_RIGHT, ev.amount, 0.2f);
             break;
         case GameEvent::Launch: loco_.launch(ev.pos); break;
+        case GameEvent::Carry: loco_.shift(ev.pos); break;
         case GameEvent::Teleport: {
             loco_.params().restHeight = ev.amount < 0 ? defaultRest_ : 0.75f;
             glm::vec3 origin = ev.pos;

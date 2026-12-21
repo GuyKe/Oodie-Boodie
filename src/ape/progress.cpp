@@ -11,7 +11,7 @@ const char* gadgetName(int g) {
 }
 
 const char* questTitle(int t) {
-    static const char* const n[Q_COUNT] = {"SELL LOOT AT THE RECYCLER", "MINE ORE", "KILL SURVIVORS", "SURVIVE A HUNT", "CROSS THE FLOODED HALL", "WIN APE GAMES ROUNDS", "WIN RIVALRY FIGHTS", "FIND BACKROOMS EXITS"};
+    static const char* const n[Q_COUNT] = {"SELL LOOT AT THE RECYCLER", "MINE ORE", "KILL SURVIVORS", "SURVIVE A HUNT", "CROSS THE FLOODED HALL", "WIN APE GAMES ROUNDS", "WIN RIVALRY FIGHTS", "FIND BACKROOMS EXITS", "KILL ZOMBIES AND ALIENS ON THE ROAD", "DRIVE KILOMETRES ON THE ROAD"};
     return n[std::clamp(t, 0, (int)Q_COUNT - 1)];
 }
 
@@ -137,6 +137,8 @@ void Progress::rollDay(int d) {
         case Q_SPLASH_ROUNDS: q.target = 3 + r.i(4); break;
         case Q_GAMES_ROUNDS: q.target = 2 + r.i(3); break;
         case Q_RIVALRY_KILLS: q.target = 5 + r.i(6); break;
+        case Q_ROAD_KILLS: q.target = 12 + 4 * r.i(4); break;
+        case Q_ROAD_KM: q.target = 1 + r.i(2); break;
         default: q.target = 1 + r.i(2); break;
         }
         q.rewardScraps = 80 + 20 * r.i(6);

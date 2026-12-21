@@ -25,6 +25,7 @@ void Game::init(const Progress& p, int day, uint32_t seed) {
     modes_[D_GAMES] = makeGamesMode();
     modes_[D_RIVALRY] = makeRivalryMode();
     modes_[D_BACKROOMS] = makeBackroomsMode();
+    modes_[D_ROAD] = makeRoadMode();
     for (auto& m : modes_) m->buildMap();
     zoneMaps_[Z_HUB] = &hubMap_;
     for (auto& m : modes_) if (!zoneMaps_[m->zone()]) zoneMaps_[m->zone()] = &m->map();
@@ -100,6 +101,8 @@ void Game::startMode(int door) {
     state_ = S_ENTER;
     enterT_ = 0;
     ui_.remove(HubMap::P_RESULT);
+    ui_.remove(HubMap::P_LOBBY);
+    lobbyT_ = -1; lobbyIn_ = 0;
     ev_.push_back([] { GameEvent e; e.type = GameEvent::Sfx; e.id = SND_ELEVATOR; e.gain = 0.7f; return e; }());
 }
 
@@ -170,6 +173,7 @@ void Game::update(const Input& in) {
             items_.clear();
             items_.setPackSlots(prog_.packSlots());
             paused_ = false;
+            mode_->setParty(party_);
             mode_->begin(cx);
             ev_.push_back([&] { GameEvent e; e.type = GameEvent::Music; e.id = mode_->musicId(); return e; }());
             fade_ = 1.0f;
@@ -233,7 +237,8 @@ void Game::finishRun(ModeCtx& cx) {
     // the results float where you land
     UiPanel& p = ui_.panel(HubMap::P_RESULT);
     p.center = HubMap::segmentCenter(door, 5.0f) + vec3(0, 1.7f, 0);
-    p.faceYaw(yawOf(-flatDir(vec3(0), p.center)));
+    if (door >= D_ROAD) { p.center = vec3(0, 1.7f, -8.0f); p.faceYaw(3.14159f); }       // back from the road: in front of the green zone
+    else p.faceYaw(yawOf(-flatDir(vec3(0), p.center)));
     p.hw = 1.0f; p.hh = 0.8f;
     p.title = r.title.empty() ? (r.won ? "SUCCESS" : "RUN OVER") : r.title;
     p.accent = r.won ? DC_GREEN : DC_RED;
@@ -251,6 +256,11 @@ void Game::finishRun(ModeCtx& cx) {
 void Game::handleClick(const UiClick& c, ModeCtx& cx) {
     (void)cx;
     const int b = c.button;
+    if (b >= HubMap::B_PARTY0 && b < HubMap::B_PARTY0 + 4) {
+        party_ = b - HubMap::B_PARTY0 + 1;
+        GameEvent e; e.type = GameEvent::Sfx; e.id = SND_CONFIRM; e.gain = 0.6f; ev_.push_back(e);
+        return;
+    }
     auto ok = [&] { GameEvent e; e.type = GameEvent::Sfx; e.id = SND_CONFIRM; e.gain = 0.7f; ev_.push_back(e); save_ = true; };
     auto bad = [&] { GameEvent e; e.type = GameEvent::Sfx; e.id = SND_BUZZ; e.gain = 0.5f; ev_.push_back(e); };
     if (b >= HubMap::B_BUY0 && b < HubMap::B_BUY0 + 64) {
@@ -296,9 +306,39 @@ void Game::handleClick(const UiClick& c, ModeCtx& cx) {
 void Game::hubUpdate(const Input& in, ModeCtx& cx) {
     ui_.update(in.dt, in.head, cx.hands, ev_);
     for (const UiClick& c : ui_.takeClicks()) handleClick(c, cx);
+    // the green box: stand inside and a menu asks how many are going, then a 15 second countdown
+    {
+        const bool inBox = in.head.x > -17.0f && in.head.x < 17.0f && in.head.z > -38.0f && in.head.z < -10.0f && in.head.y < 8.0f;
+        if (inBox) lobbyIn_ += in.dt; else { lobbyIn_ = 0; if (lobbyT_ >= 0) { lobbyT_ = -1; ui_.remove(HubMap::P_LOBBY); } }
+        if (inBox && lobbyT_ < 0 && lobbyIn_ > 0.6f) {
+            lobbyT_ = 15.0f;
+            { vec3 f = in.headFwd; f.y = 0; f = glm::length(f) > 0.1f ? glm::normalize(f) : vec3(0, 0, -1); lobbyPos_ = vec3(in.head.x, 2.3f, in.head.z) + f * 2.4f; lobbyYaw_ = std::atan2(f.x, f.z); }
+            GameEvent e; e.type = GameEvent::Sfx; e.id = SND_ELEVATOR; e.gain = 0.4f; ev_.push_back(e);
+        }
+        if (lobbyT_ >= 0) {
+            lobbyT_ -= in.dt;
+            UiPanel& p = ui_.panel(HubMap::P_LOBBY);
+            p.center = lobbyPos_;
+            p.faceYaw(lobbyYaw_);
+            p.hw = 1.5f; p.hh = 0.9f;
+            p.title = "ROAD TO AREA 51";
+            p.accent = DC_GREEN;
+            p.clearContent();
+            p.text("HOW MANY PLAYERS?", 0, 0.55f, 0.011f, DC_WHITE);
+            for (int i = 0; i < 4; ++i) {
+                char t[8]; std::snprintf(t, sizeof t, "%d", i + 1);
+                p.add(HubMap::B_PARTY0 + i, t, -0.9f + 0.6f * i, 0.28f, 0.22f, 0.12f, party_ == i + 1 ? DC_GREEN : DC_WHITE);
+            }
+            p.text(party_ == 1 ? "SOLO" : ("YOU + " + std::to_string(party_ - 1) + " CREW").c_str(), 0, 0.02f, 0.009f, DC_STONE);
+            char buf[64]; std::snprintf(buf, sizeof buf, "DEPARTING IN %d", (int)std::ceil(std::max(0.0f, lobbyT_)));
+            p.text(buf, 0, -0.3f, 0.016f, DC_YELLOW);
+            p.text("STEP OUT OF THE GREEN BOX TO CANCEL", 0, -0.6f, 0.0075f, DC_STONE);
+            if (lobbyT_ <= 0) { startMode(D_ROAD); return; }
+        }
+    }
     // walk into a glowing doorway and stay for a moment
     int near = -1;
-    for (int d = 0; d < D_COUNT; ++d)
+    for (int d = 0; d < D_ROAD; ++d)
         if (xzDist(in.head, HubMap::portalSpot(d)) < 1.1f) near = d;
     if (near >= 0 && near == dwellDoor_) dwell_ += in.dt;
     else dwell_ = 0;

@@ -10,3 +10,4 @@ std::unique_ptr<Mode> makeSplashMode();     // Don't Splash
 std::unique_ptr<Mode> makeGamesMode();      // Ape Games
 std::unique_ptr<Mode> makeRivalryMode();    // Action Rivalry
 std::unique_ptr<Mode> makeBackroomsMode();  // The Backrooms
+std::unique_ptr<Mode> makeRoadMode();       // Road to Area 51

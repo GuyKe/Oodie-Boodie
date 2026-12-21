@@ -7,6 +7,7 @@
 
 #include "ape/body.h"
 #include "ape/monsters.h"
+#include "ape/truck.h"
 
 using glm::vec3;
 
@@ -40,108 +41,6 @@ void fbox(Geo& g, const Fr& f, float t, float y, float fw, vec3 half, int color,
 
 void signAt(Geo& g, const vec3& c, const vec3& facing, const std::string& text, float px, int bg, int fg, bool glow = true) {
     g.sign(c, rightOf(facing), text, px, bg, fg, glow);
-}
-
-// ----------------------------------------------------------------------------------------------------------------------------
-// One train truck: a steam locomotive up front, a coupled open wagon behind (wood floor, railings, a roof on posts) and a short stair.
-// The train stands on its rails along z; the engine points at -z, the wagon's open end faces the spawn.
-// ----------------------------------------------------------------------------------------------------------------------------
-void buildTrain(Geo& g, float tx, int body, int accent, const char* number) {
-    auto M = [&](const vec3& p) { return glm::translate(glm::mat4(1.0f), p); };
-    auto wheel = [&](const vec3& c, float r, int col) {
-        const glm::mat4 W = M(c) * glm::rotate(glm::mat4(1.0f), kPi * 0.5f, vec3(0, 0, 1));
-        g.b.cylinder(W, r, 0.07f, 16, DC_IRON);
-        g.b.cylinder(M(c + vec3(c.x > tx ? 0.07f : -0.07f, 0, 0)) * glm::rotate(glm::mat4(1.0f), kPi * 0.5f, vec3(0, 0, 1)), r * 0.38f, 0.04f, 10, col);
-    };
-    // ---- the locomotive ----
-    const float zf = -32.0f;
-    g.collider({tx, 0.6f, -28.2f}, {1.4f, 0.6f, 3.9f});
-    g.deco({tx, 0.62f, -28.2f}, {1.35f, 0.25f, 3.85f}, DC_METAL_DK);
-    g.deco({tx, 0.9f, -28.2f}, {1.45f, 0.07f, 3.95f}, DC_BLACK);
-    // boiler
-    g.b.taper({tx, 2.0f, zf + 0.4f}, {tx, 2.0f, -26.0f}, 1.05f, 1.05f, 16, body, false, true);
-    g.b.taper({tx, 2.0f, zf + 0.15f}, {tx, 2.0f, zf + 0.4f}, 1.1f, 1.1f, 16, DC_BLACK, false, true);
-    for (float z : {-30.6f, -28.8f, -27.0f}) g.b.taper({tx, 2.0f, z - 0.07f}, {tx, 2.0f, z + 0.07f}, 1.1f, 1.1f, 16, DC_IRON, false, true);
-    g.collider({tx, 2.0f, -28.9f}, {1.0f, 1.0f, 2.9f});
-    // stack, dome, whistle
-    g.b.taper({tx, 2.9f, -30.7f}, {tx, 4.3f, -30.7f}, 0.3f, 0.5f, 12, DC_BLACK, false, true);
-    g.b.taper({tx, 4.25f, -30.7f}, {tx, 4.4f, -30.7f}, 0.58f, 0.58f, 12, DC_IRON, false, true);
-    g.b.ellipsoid({tx, 3.05f, -28.3f}, {0.5f, 0.45f, 0.5f}, DC_GOLD, 0, false, 5, 10);
-    g.b.taper({tx, 3.4f, -27.4f}, {tx, 3.85f, -27.4f}, 0.06f, 0.06f, 6, DC_GOLD, false, true);
-    // cab
-    g.solid({tx, 2.35f, -25.2f}, {1.3f, 1.2f, 1.05f}, body, 0);
-    g.deco({tx, 3.65f, -25.2f}, {1.55f, 0.08f, 1.3f}, accent, 0);
-    for (int sd = -1; sd <= 1; sd += 2) {
-        g.deco({tx + sd * 1.31f, 2.65f, -25.2f}, {0.02f, 0.32f, 0.5f}, DC_GLASS_TEAL, 0, true);
-        g.deco({tx + sd * 1.32f, 2.65f, -25.2f}, {0.015f, 0.38f, 0.56f}, DC_BLACK, 0);
-        const vec3 out(sd, 0, 0);
-        g.sign({tx + sd * 1.33f, 1.75f, -25.2f}, rightOf(out), number, 0.03f, DC_BLACK, DC_GOLD, false);
-    }
-    // cowcatcher, headlamp, buffer beam
-    g.collider({tx, 0.55f, zf - 0.75f}, {1.2f, 0.5f, 0.7f});
-    for (int i = -4; i <= 4; ++i) {
-        const glm::mat4 B = M({tx + i * 0.27f, 0.5f, zf - 0.7f}) * glm::rotate(glm::mat4(1.0f), 0.62f, vec3(1, 0, 0));
-        g.b.boxM(B, {0.035f, 0.05f, 0.85f}, DC_IRON);
-    }
-    g.deco({tx, 1.0f, zf - 0.05f}, {1.4f, 0.14f, 0.1f}, DC_RUST);
-    g.deco({tx, 2.1f, zf - 0.28f}, {0.34f, 0.34f, 0.12f}, DC_BLACK);
-    g.deco({tx, 2.1f, zf - 0.4f}, {0.26f, 0.26f, 0.03f}, DC_YELLOW, 0, true);
-    g.lamp({tx, 2.1f, zf - 1.5f}, 10.0f, {1.0f, 0.88f, 0.55f}, 0.8f);
-    // drivers and rods
-    for (int sd = -1; sd <= 1; sd += 2) {
-        for (float z : {-30.4f, -28.6f, -26.8f}) wheel({tx + sd * 1.42f, 0.72f, z}, 0.72f, DC_RUST);
-        g.deco({tx + sd * 1.52f, 0.78f, -28.6f}, {0.035f, 0.07f, 1.95f}, DC_METAL);
-    }
-    // ---- the coupling ----
-    g.deco({tx, 0.85f, -24.15f}, {0.18f, 0.07f, 0.4f}, DC_IRON);
-    // ---- the wagon ----
-    const float zc = -18.85f;        // wagon centre
-    const float zb = -23.7f, ze = -14.0f;
-    g.collider({tx, 0.45f, zc}, {1.45f, 0.45f, 4.95f});                                   // nothing walks under the deck
-    g.deco({tx, 0.6f, zc}, {1.2f, 0.18f, 4.8f}, DC_METAL_DK);
-    g.solid({tx, 0.95f, zc}, {1.5f, 0.1f, 5.0f}, DC_WOOD);                                // the wood floor, top at 1.05
-    for (int i = -6; i <= 6; ++i) g.deco({tx + i * 0.23f, 1.055f, zc}, {0.006f, 0.002f, 4.98f}, DC_WOOD_DARK);   // plank seams
-    for (float z = zb + 0.6f; z < ze; z += 1.9f) g.deco({tx, 1.058f, z}, {1.48f, 0.002f, 0.012f}, DC_WOOD_DARK);
-    g.deco({tx, 0.85f, zc}, {1.53f, 0.06f, 5.03f}, DC_IRON);
-    for (int sd = -1; sd <= 1; sd += 2) {
-        for (float z : {-22.0f, -20.5f, -17.2f, -15.7f}) wheel({tx + sd * 1.25f, 0.5f, z}, 0.5f, DC_RUST);
-        // railings along both sides: posts, top and middle rails, a kick board
-        for (float z = zb; z <= ze + 0.01f; z += 1.9f) g.solid({tx + sd * 1.4f, 1.55f, z}, {0.05f, 0.5f, 0.05f}, accent);
-        g.solid({tx + sd * 1.4f, 2.02f, zc}, {0.035f, 0.035f, 4.9f}, DC_IRON);
-        g.solid({tx + sd * 1.4f, 1.55f, zc}, {0.03f, 0.03f, 4.9f}, DC_IRON);
-        g.deco({tx + sd * 1.4f, 1.17f, zc}, {0.02f, 0.1f, 4.9f}, DC_WOOD_DARK);
-    }
-    g.solid({tx, 2.02f, zb}, {1.4f, 0.035f, 0.035f}, DC_IRON);                            // front end: closed
-    g.solid({tx, 1.55f, zb}, {1.4f, 0.03f, 0.03f}, DC_IRON);
-    for (int sd = -1; sd <= 1; sd += 2) {                                                  // rear end: a gap in the middle to climb in
-        g.solid({tx + sd * 1.1f, 2.02f, ze}, {0.3f, 0.035f, 0.035f}, DC_IRON);
-        g.solid({tx + sd * 1.1f, 1.55f, ze}, {0.3f, 0.03f, 0.03f}, DC_IRON);
-        g.solid({tx + sd * 0.8f, 1.55f, ze}, {0.05f, 0.5f, 0.05f}, accent);
-    }
-    // the roof on four tall posts
-    for (int sd = -1; sd <= 1; sd += 2)
-        for (float z : {zb + 0.2f, ze - 0.2f}) g.solid({tx + sd * 1.4f, 2.5f, z}, {0.07f, 1.45f, 0.07f}, DC_WOOD_DARK);
-    g.deco({tx, 3.98f, zc}, {1.75f, 0.05f, 5.1f}, accent);
-    g.deco({tx - 1.0f, 4.04f, zc}, {0.72f, 0.03f, 5.15f}, DC_METAL, 0.0f);
-    g.deco({tx + 1.0f, 4.04f, zc}, {0.72f, 0.03f, 5.15f}, DC_METAL, 0.0f);
-    // cargo and seats
-    g.crate({tx - 0.85f, 1.05f, -22.6f}, 0.8f, 0.2f, DC_WOOD);
-    g.crate({tx - 0.7f, 1.05f, -21.6f}, 0.6f, -0.3f, DC_WOOD);
-    g.crate({tx - 0.85f, 1.85f, -22.55f}, 0.55f, 0.5f, DC_WOOD);
-    g.barrel({tx + 0.9f, 1.05f, -22.7f}, 0.32f, 0.9f, DC_RUST);
-    g.barrel({tx + 0.55f, 1.05f, -22.9f}, 0.3f, 0.8f, DC_METAL_DK);
-    g.solid({tx + 0.95f, 1.52f, -17.0f}, {0.28f, 0.05f, 1.6f}, DC_WOOD_DARK);             // a bench
-    g.deco({tx + 0.95f, 1.28f, -15.6f}, {0.2f, 0.22f, 0.05f}, DC_IRON);
-    g.deco({tx + 0.95f, 1.28f, -18.4f}, {0.2f, 0.22f, 0.05f}, DC_IRON);
-    g.deco({tx - 0.2f, 1.12f, -15.5f}, {0.5f, 0.06f, 0.3f}, DC_CREAM);                     // sandbags by the door
-    g.deco({tx - 0.15f, 1.2f, -15.55f}, {0.4f, 0.05f, 0.25f}, DC_TAN);
-    g.lamp({tx, 3.5f, zc}, 9.0f, {1.0f, 0.82f, 0.5f}, 0.7f);
-    g.deco({tx, 3.55f, zc}, {0.08f, 0.1f, 0.08f}, DC_AMBER, 0, true);
-    // steps at the rear
-    g.solid({tx, 0.2f, -13.3f}, {0.8f, 0.2f, 0.4f}, DC_WOOD);
-    g.solid({tx, 0.6f, -13.8f}, {0.8f, 0.4f, 0.25f}, DC_WOOD);
-    // the sign on the wagon's front board
-    g.sign({tx, 2.8f, zb + 0.12f}, vec3(-1, 0, 0), "DUSTLINE", 0.03f, DC_BLACK, DC_AMBER, false);
 }
 
 // Rails and sleepers under all three trains, running out toward the gates, ending in a buffer stop.
@@ -178,8 +77,8 @@ void buildGreenBox(Geo& g) {
             g.lamp({x, 3.0f, z}, 14.0f, {0.3f, 1.0f, 0.4f}, 0.8f);
         }
     // the placeholder sign on the near beam, read from the spawn (looking toward -z)
-    g.sign({0, H - 0.1f, z1 + 0.1f}, {1, 0, 0}, "GREEN ZONE", 0.07f, DC_BLACK, DC_GREEN);
-    g.b.textCentered("RESTRICTED - OPENING SOON", {0, H - 0.9f, z1 + 0.1f}, {1, 0, 0}, {0, 1, 0}, 0.022f, DC_GREEN, true);
+    g.sign({0, H - 0.1f, z1 + 0.1f}, {1, 0, 0}, "ROAD TO AREA 51", 0.07f, DC_BLACK, DC_GREEN);
+    g.b.textCentered("STEP INSIDE TO PICK YOUR CREW AND DEPART", {0, H - 0.9f, z1 + 0.1f}, {1, 0, 0}, {0, 1, 0}, 0.022f, DC_GREEN, true);
 }
 
 // A tall wall all the way round: concrete with rust bands, buttresses, watch towers and a lip at the top so that nobody climbs out.
@@ -234,11 +133,11 @@ void buildScenery(Geo& g) {
         g.deco((a + b) * 0.5f + vec3(0, 0.006f, 0), {w, 0.003f, glm::length(d) * 0.5f}, DC_BROWN, std::atan2(d.x, d.z));
     };
     road({0, 0, 0}, {0, 0, -44}, 2.2f);
-    for (int d = 0; d < D_COUNT; ++d) road({0, 0, -44}, gatePos(d) - dirOf(d) * 1.0f, 1.5f);
+    for (int d = 0; d < D_ROAD; ++d) road({0, 0, -44}, gatePos(d) - dirOf(d) * 1.0f, 1.5f);
     // keep clear of: the spawn corridor, the three stations, the green zone and the gate arc
     auto freeSpot = [&](const vec3& p) {
         if (std::fabs(p.x) < 21.0f && p.z > -44.0f && p.z < 14.0f) return false;
-        for (int d = 0; d < D_COUNT; ++d) if (glm::length(vec3(p.x, 0, p.z) - gatePos(d)) < 14.0f) return false;
+        for (int d = 0; d < D_ROAD; ++d) if (glm::length(vec3(p.x, 0, p.z) - gatePos(d)) < 14.0f) return false;
         return true;
     };
     int placed = 0;
@@ -433,8 +332,8 @@ void buildShop(Geo& g) {
 }
 
 int gateColor(int door) {
-    static const int c[D_COUNT] = {DC_ORANGE, DC_NEON_RED, DC_RED, DC_CYAN, DC_YELLOW, DC_GREEN, DC_WALL_YEL};
-    return c[std::clamp(door, 0, (int)D_COUNT - 1)];
+    static const int c[D_ROAD] = {DC_ORANGE, DC_NEON_RED, DC_RED, DC_CYAN, DC_YELLOW, DC_GREEN, DC_WALL_YEL};
+    return c[std::clamp(door, 0, (int)D_ROAD - 1)];
 }
 
 // A mode gate: a sandstone block with the doorway cut into it and a short deep alcove behind (the glowing portal is drawn live).
@@ -469,8 +368,8 @@ void buildGate(Geo& g, int s) {
 }
 }  // namespace
 
-vec3 HubMap::segmentCenter(int door, float inward) { const int d = std::clamp(door, 0, (int)D_COUNT - 1); return gatePos(d) - dirOf(d) * inward; }
-float HubMap::segmentYaw(int door) { return yawOf(-dirOf(std::clamp(door, 0, (int)D_COUNT - 1))); }
+vec3 HubMap::segmentCenter(int door, float inward) { if (door >= D_ROAD) return {0, 0, -4.0f}; const int d = std::clamp(door, 0, (int)D_ROAD - 1); return gatePos(d) - dirOf(d) * inward; }
+float HubMap::segmentYaw(int door) { return yawOf(-dirOf(std::clamp(door, 0, (int)D_ROAD - 1))); }
 vec3 HubMap::portalSpot(int door) { return segmentCenter(door, -kAlcove * 0.55f); }
 vec3 HubMap::returnPoint(int door) { return segmentCenter(door, 2.6f); }
 
@@ -490,14 +389,14 @@ void HubMap::build(MapData& out) {
         static const int body[3] = {DC_RUST, DC_TEAL, DC_GOLD}, accent[3] = {DC_WOOD_DARK, DC_CREAM, DC_BROWN};
         static const char* num[3] = {"No.1", "No.2", "No.3"};
         const float tx = (i - 1) * 9.0f;
-        buildTrain(g, tx, body[i], accent[i], num[i]);
+        buildTrain(g, tx, body[i], accent[i], num[i], true);
         buildTracks(g, tx);
     }
     buildGreenBox(g);
     buildBoard(g);
     buildWorkshop(g);
     buildShop(g);
-    for (int d = 0; d < D_COUNT; ++d) buildGate(g, d);
+    for (int d = 0; d < D_ROAD; ++d) buildGate(g, d);
     out.lights = g.lights;
     out.take(g);
 }
@@ -667,17 +566,16 @@ void HubMap::refreshPanels(Ui& ui, const Progress& p, int techPage) const {
         t.accent = DC_YELLOW;
         t.clearContent();
         static const struct { const char* s; int c; } lines[] = {
-            {"V0.4  THE DUSTLINE", DC_YELLOW},
-            {"- NEW DESERT OUTPOST WITH A WALL AROUND IT", DC_WHITE},
-            {"- THREE TRAIN TRUCKS ON TRACKS, WOOD FLATBEDS", DC_WHITE},
-            {"- THE GREEN ZONE (NOTHING IN IT YET)", DC_GREEN},
-            {"- CLASS SHOP WITH THE SURVIVOR CLASS", DC_WHITE},
-            {"- UPDATE LOG AND QUEST BOARD", DC_WHITE},
+            {"V0.5  ROAD TO AREA 51", DC_GREEN},
+            {"- STEP IN THE GREEN ZONE: PICK 1-4 PLAYERS", DC_WHITE},
+            {"- 15 SECOND TIMER, THEN YOU START IN DUSTY GAP", DC_WHITE},
+            {"- TOWN: SHOP, GARAGE, SELL DEPOT, FUEL PUMP", DC_WHITE},
+            {"- GRAB THE WHEEL: TRIGGER + GRIP, THEN STEER", DC_WHITE},
+            {"- LOOT HOUSES AND FACILITIES. ZOMBIES + ALIENS", DC_WHITE},
             {"", DC_WHITE},
-            {"V0.3  HOLLOW APE", DC_YELLOW},
-            {"- SEVEN GATES: MONSTER, HUNT, BASE, SPLASH,", DC_STONE},
-            {"  APE GAMES, RIVALRY AND THE BACKROOMS", DC_STONE},
-            {"- RESEARCH TREE, DAILY QUESTS, GADGETS", DC_STONE},
+            {"V0.4  THE DUSTLINE", DC_YELLOW},
+            {"- DESERT OUTPOST, TRAIN TRUCKS, CLASS SHOP", DC_STONE},
+            {"V0.3  HOLLOW APE  (7 GATES, RESEARCH, GADGETS)", DC_STONE},
         };
         float y = 0.72f;
         for (const auto& l : lines) { if (l.s[0]) t.text(l.s, -1.45f, y, 0.0085f, l.c, false); y -= 0.145f; }
@@ -688,7 +586,7 @@ float HubMap::R_PANEL() { return kGateRadius; }
 
 void HubMap::draw(DecorBuilder& b, const vec3& eye, float time, uint32_t beaten, int dwellDoor, float dwell) const {
     // the portals
-    for (int s = 0; s < D_COUNT; ++s) {
+    for (int s = 0; s < D_ROAD; ++s) {
         const vec3 d = dirOf(s), r = rightOf(d), mid = gatePos(s) + d * 0.05f;
         if (glm::length(flat(eye) - flat(mid)) > 70.0f) continue;
         const int col = doorColor(s);

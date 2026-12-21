@@ -10,9 +10,9 @@
 
 // What the logic asks the app to do: play a sound, start music, move the player, buzz a controller...
 struct GameEvent {
-    enum Type { Sfx, Music, Teleport, Haptic, Launch } type = Sfx;
+    enum Type { Sfx, Music, Teleport, Haptic, Launch, Carry } type = Sfx;
     int id = 0;               // Sfx: SoundId; Music: MusicId (-1 = silence); Haptic: hand (0, 1) or -1 for both
-    glm::vec3 pos{0};         // Sfx: where it sounds (if positional); Teleport: the floor point; Launch: the velocity to add
+    glm::vec3 pos{0};         // Sfx: where it sounds (if positional); Teleport: the floor point; Launch: the velocity to add; Carry: how far to shift the body (a moving vehicle)
     float amount = 0;         // Sfx: pitch (0 = 1); Haptic: strength; Teleport: > 0 stand upright, < 0 keep the height
     float gain = 1.0f;        // Sfx: volume
     bool positional = false;  // Sfx: pan and fade with distance from the head

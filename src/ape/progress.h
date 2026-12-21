@@ -17,6 +17,8 @@ enum QuestType {
     Q_GAMES_ROUNDS,     // Ape Games rounds won
     Q_RIVALRY_KILLS,    // Action Rivalry kills
     Q_BACKROOMS_LEVELS, // Backrooms exits found
+    Q_ROAD_KILLS,       // zombies and aliens killed on the road
+    Q_ROAD_KM,          // kilometres driven on the road to Area 51
     Q_COUNT
 };
 const char* questTitle(int type);

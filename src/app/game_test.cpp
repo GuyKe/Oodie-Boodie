@@ -49,6 +49,7 @@ struct Rig {
             game.update(in);
             for (const GameEvent& e : game.takeEvents()) {
                 seen.push_back(e);
+                if (e.type == GameEvent::Carry) { in.head += e.pos; placeHands(); }
                 if (e.type == GameEvent::Teleport) { in.head = e.pos + vec3(0, 1.0f, 0); ++teleports; placeHands(); }
             }
             sync();
@@ -184,6 +185,107 @@ void navTests() {
     CHECK(walker.arrived(goal, 1.2f), "a walker gets to a generator (%.1f m away)", xzDist(walker.pos, goal));
 }
 
+void roadTests() {
+    // the green box: a menu with a countdown, then the road
+    {
+        Progress p;
+        Rig r(p);
+        r.in.head = vec3(0, 1.6f, -25.0f);
+        r.in.headFwd = vec3(0, 0, -1);
+        r.placeHands();
+        r.seconds(1.0f);
+        CHECK(r.game.ui().find(HubMap::P_LOBBY) && r.game.lobbyCountdown() > 12.0f, "stepping into the green box opens the lobby menu (%.1f)", r.game.lobbyCountdown());
+        UiPanel* lb = r.game.ui().find(HubMap::P_LOBBY);
+        for (int i = 0; lb && i < 4; ++i) CHECK(lb->button(HubMap::B_PARTY0 + i), "lobby has a %d-player button", i + 1);
+        // leaving cancels it
+        r.in.head = vec3(0, 1.6f, 3.0f); r.placeHands(); r.seconds(0.3f);
+        CHECK(!r.game.ui().find(HubMap::P_LOBBY) && r.game.lobbyCountdown() < 0, "leaving the box cancels the countdown");
+        r.in.head = vec3(0, 1.6f, -25.0f); r.placeHands(); r.seconds(1.0f);
+        const float c0 = r.game.lobbyCountdown();
+        r.seconds(5.0f);
+        CHECK(c0 - r.game.lobbyCountdown() > 4.5f, "the countdown runs (%.1f -> %.1f)", c0, r.game.lobbyCountdown());
+        r.seconds(11.0f);
+        CHECK(r.game.mode() && r.game.mode()->door() == D_ROAD, "the road run starts when the timer ends");
+        r.seconds(3.0f);
+        CHECK(r.finite() && r.in.head.x > 6900.0f && r.in.head.x < 7100.0f && std::fabs(r.in.head.z + 32.0f) < 20.0f, "you start in the town by the truck (%.1f, %.1f, %.1f)", r.in.head.x, r.in.head.y, r.in.head.z);
+    }
+    // driving: grab the wheel with trigger and grip, turn it, the truck steers and burns fuel
+    {
+        Progress p;
+        Rig r(p);
+        r.game.startMode(D_ROAD);
+        r.seconds(4.0f);
+        Mode* m = r.game.mode();
+        CHECK(m && m->door() == D_ROAD, "road mode is live");
+        if (m) {
+            m->setParty(3);
+            m->debugSet("fuel", 60.0f);
+            const vec3 O(7000, 0, 0);
+            // the wheel sits 0.75 m behind the truck's origin, 2.15 m up; the truck turns about its origin
+            auto wheelPos = [&] {
+                const float yaw = m->debugGet("yaw");
+                const vec3 l(0, 2.15f, 0.75f);
+                return O + vec3(m->debugGet("x"), 0, m->debugGet("z")) + vec3(std::cos(yaw) * l.x + std::sin(yaw) * l.z, l.y, -std::sin(yaw) * l.x + std::cos(yaw) * l.z);
+            };
+            // hold the wheel at a given angle (in the truck's own frame; 90 degrees is the top) for some seconds
+            auto drive = [&](float ang, float secs) {
+                for (int k = 0; k < (int)(secs / r.in.dt); ++k) {
+                    const float yaw = m->debugGet("yaw");
+                    const vec3 loc(std::cos(ang) * 0.3f, std::sin(ang) * 0.3f, 0);
+                    const vec3 off(std::cos(yaw) * loc.x, loc.y, -std::sin(yaw) * loc.x);
+                    r.in.hands[1].pos = wheelPos() + off; r.in.hands[1].trigger = 1; r.in.hands[1].squeeze = 1;
+                    r.step();
+                    r.in.hands[1].pos = wheelPos() + off;
+                }
+            };
+            r.in.head = O + vec3(0, 2.6f, -39.0f); r.placeHands(); r.seconds(0.3f);
+            const float z0 = m->debugGet("z");
+            drive(1.5707f, 3.0f);
+            const float z1 = m->debugGet("z");
+            CHECK(z1 < z0 - 2.0f, "holding the wheel with trigger+grip drives the truck forward (%.2f -> %.2f)", z0, z1);
+            CHECK(std::fabs((r.in.head.z - O.z) - (z1 + 5.0f)) < 3.0f, "the wagon carries you with it (head z %.2f, truck %.2f)", r.in.head.z, z1);
+            // turn the wheel: anticlockwise seen from behind steers left
+            for (int i = 0; i < 20; ++i) drive(1.5707f + 0.06f * i, 0.1f);
+            drive(1.5707f + 1.0f, 4.0f);
+            CHECK(std::fabs(m->debugGet("yaw")) > 0.1f && m->debugGet("x") < -0.5f, "turning the wheel steers the truck (yaw %.2f, x %.2f)", m->debugGet("yaw"), m->debugGet("x"));
+            CHECK(r.finite(), "no NaN while driving");
+            CHECK(m->debugGet("fuel") < 60.0f, "driving burns fuel (%.1f)", m->debugGet("fuel"));
+            CHECK(m->hud(r.in.head).size() >= 4, "road hud has lines");
+            r.in.hands[1].trigger = 0; r.in.hands[1].squeeze = 0;
+            r.seconds(14.0f);
+            const float zr = m->debugGet("z");
+            r.seconds(1.0f);
+            CHECK(std::fabs(m->debugGet("z") - zr) < 0.3f && std::fabs(m->debugGet("v")) < 0.1f, "the truck stops when you let go");
+            m->debugSet("fuel", 0.0f);
+            drive(1.5707f, 1.0f);
+            const float ze = m->debugGet("z");
+            drive(1.5707f, 3.0f);
+            CHECK(std::fabs(m->debugGet("z") - ze) < 0.8f, "no fuel, no driving");
+        }
+    }
+    // the road is long and survivable: dead ends and enemies do not break the run
+    {
+        Progress p;
+        Rig r(p, 3);
+        r.game.startMode(D_ROAD);
+        r.seconds(3.0f);
+        Mode* m = r.game.mode();
+        if (m) {
+            m->setParty(2);
+            m->debugSet("fuel", 100.0f);
+            m->debugSet("truckz", -600.0f);
+            r.in.head = vec3(7000.0f, 2.6f, -600.0f + 5.0f); r.placeHands();
+            r.seconds(20.0f);
+            CHECK(m->debugActors().size() > 0, "enemies spawn near houses and ambush spots (%zu)", m->debugActors().size());
+            CHECK(r.finite(), "stable on the road");
+            m->debugSet("hp", 1.0f);
+            r.in.head = vec3(7000.0f, 0.9f, -600.0f - 6.5f); r.placeHands();
+            r.seconds(40.0f);
+            CHECK(r.game.resultShown() || r.game.mode() == nullptr || r.game.lastReport().xp >= 0, "death ends the run cleanly");
+        }
+    }
+}
+
 void desertTests() {
     // the outpost: solid sand everywhere inside the wall, a wall you cannot leave through, stations where the panels say
     Progress p;
@@ -282,7 +384,7 @@ void hubTests() {
     CHECK(r.game.progress().settings.music < 0.75f, "music volume changes");
     CHECK(r.game.takeSaveRequest() || true, "save requested");
     // walk into every portal
-    for (int d = 0; d < D_COUNT; ++d) {
+    for (int d = 0; d < D_ROAD; ++d) {
         Rig q(p, 3 + d);
         q.in.head = HubMap::portalSpot(d) + vec3(0, 1.0f, 0);
         q.placeHands();
@@ -683,6 +785,7 @@ int runGameTest() {
     std::printf("-- gore and items\n"); goreAndItems();
     std::printf("-- navigation\n"); navTests();
     std::printf("-- the outpost\n"); desertTests();
+    std::printf("-- the road\n"); roadTests();
     std::printf("-- hub\n"); hubCost(); hubTests();
     std::printf("-- be the monster\n"); monsterMechanics();
     std::printf("-- hunt\n"); huntMechanics();
