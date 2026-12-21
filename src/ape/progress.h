@@ -38,6 +38,17 @@ struct Unlock {
 };
 const std::vector<Unlock>& unlockTable();
 
+// Classes: bought at the class shop in the outpost, one equipped at a time.
+enum ClassId { CL_NONE, CL_SURVIVOR, CL_COUNT };
+struct ClassDef {
+    const char* name;
+    const char* tagline;
+    const char* perks[3];
+    int cost;       // scraps
+    int level;      // character level required
+};
+const ClassDef& classDef(int id);
+
 struct Settings {
     float music = 0.8f, sfx = 1.0f;
     bool comfort = true;   // gentle screen shake and flashes
@@ -55,6 +66,8 @@ struct Progress {
     Quest quests[3];
     int stats[16] = {};         // lifetime numbers (see Stat)
     Settings settings;
+    uint32_t classes = 0;       // bit per owned class
+    int cls = CL_NONE;          // the equipped one
     uint32_t beaten = 0;        // modes completed at least once (bit per hub door)
 
     enum Stat { S_RUNS, S_KILLS, S_DEATHS, S_SOLD, S_ORE, S_SPLASH, S_GAMES, S_RIVAL, S_BACKROOMS, S_HUNTS };
@@ -67,6 +80,11 @@ struct Progress {
     bool canBuy(int unlockIndex) const;
     bool buy(int unlockIndex);
     bool hasGadget(int g) const;
+    bool ownsClass(int c) const { return c > 0 && c < CL_COUNT && ((classes >> c) & 1u); }
+    bool canBuyClass(int c) const;
+    bool buyClass(int c);                        // pays and equips
+    float scrapMul() const { return cls == CL_SURVIVOR ? 1.10f : 1.0f; }
+    float xpMul() const { return cls == CL_SURVIVOR ? 1.05f : 1.0f; }
     int packSlots() const;                       // 4, +2 with the backpack upgrade
     bool furOwned(int i) const;
     bool wrapOwned(int i) const;

@@ -72,11 +72,32 @@ bool Progress::hasGadget(int g) const {
     return false;
 }
 
+const ClassDef& classDef(int id) {
+    static const ClassDef t[CL_COUNT] = {
+        {"NO CLASS", "", {"", "", ""}, 0, 1},
+        {"SURVIVOR", "MAKES DO WITH WHAT THE DUST LEAVES", {"+1 BACKPACK SLOT", "+10% SCRAPS FROM RUNS", "+5% XP FROM RUNS"}, 0, 1},
+    };
+    return t[std::clamp(id, 0, (int)CL_COUNT - 1)];
+}
+
+bool Progress::canBuyClass(int c) const {
+    if (c <= 0 || c >= CL_COUNT || ownsClass(c)) return false;
+    return scraps >= classDef(c).cost && level >= classDef(c).level;
+}
+
+bool Progress::buyClass(int c) {
+    if (!canBuyClass(c)) return false;
+    scraps -= classDef(c).cost;
+    classes |= 1u << c;
+    cls = c;
+    return true;
+}
+
 int Progress::packSlots() const {
     const auto& t = unlockTable();
     for (size_t i = 0; i < t.size(); ++i)
-        if (t[i].kind == Unlock::K_PACK && owns((int)i)) return 6;
-    return 4;
+        if (t[i].kind == Unlock::K_PACK && owns((int)i)) return 6 + (cls == CL_SURVIVOR ? 1 : 0);
+    return 4 + (cls == CL_SURVIVOR ? 1 : 0);
 }
 
 bool Progress::furOwned(int f) const {
@@ -144,7 +165,7 @@ int Progress::claimQuests() {
 std::string serializeProgress(const Progress& p) {
     std::ostringstream o;
     o << "version=1\nlevel=" << p.level << "\nxp=" << p.xp << "\nscraps=" << p.scraps << "\nresearch=" << p.research << "\nunlocked=" << p.unlocked << "\nfur=" << p.fur
-      << "\nwrap=" << p.wrap << "\ngadget=" << p.gadget << "\nday=" << p.day << "\nbeaten=" << p.beaten << "\nmusic=" << p.settings.music << "\nsfx=" << p.settings.sfx
+      << "\nwrap=" << p.wrap << "\ngadget=" << p.gadget << "\nday=" << p.day << "\nbeaten=" << p.beaten << "\nclasses=" << p.classes << "\ncls=" << p.cls << "\nmusic=" << p.settings.music << "\nsfx=" << p.settings.sfx
       << "\ncomfort=" << (p.settings.comfort ? 1 : 0) << "\n";
     for (int i = 0; i < 16; ++i) o << "stat" << i << "=" << p.stats[i] << "\n";
     for (int i = 0; i < 3; ++i) {
@@ -175,6 +196,8 @@ bool parseProgress(const std::string& text, Progress& p) {
         else if (k == "gadget") q.gadget = std::clamp((int)n, 0, (int)GD_COUNT - 1);
         else if (k == "day") q.day = (int)n;
         else if (k == "beaten") q.beaten = (uint32_t)std::strtoul(v.c_str(), nullptr, 10);
+        else if (k == "classes") q.classes = (uint32_t)std::strtoul(v.c_str(), nullptr, 10) & ((1u << CL_COUNT) - 2u);
+        else if (k == "cls") q.cls = std::clamp((int)n, 0, (int)CL_COUNT - 1);
         else if (k == "music") q.settings.music = std::clamp((float)std::atof(v.c_str()), 0.0f, 1.0f);
         else if (k == "sfx") q.settings.sfx = std::clamp((float)std::atof(v.c_str()), 0.0f, 1.0f);
         else if (k == "comfort") q.settings.comfort = n != 0;
@@ -189,6 +212,7 @@ bool parseProgress(const std::string& text, Progress& p) {
         }
     }
     if (!any) return false;
+    if (!q.ownsClass(q.cls)) q.cls = CL_NONE;
     p = q;
     return true;
 }

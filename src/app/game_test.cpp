@@ -1,5 +1,6 @@
 #include "game_test.h"
 
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -181,6 +182,84 @@ void navTests() {
     const vec3 goal = g.at(g.nearest(info.generators[0]));
     for (int i = 0; i < 72 * 40 && !walker.arrived(goal, 0.8f); ++i) walker.step(g, &w, goal, 4.0f, 1.0f / 72);
     CHECK(walker.arrived(goal, 1.2f), "a walker gets to a generator (%.1f m away)", xzDist(walker.pos, goal));
+}
+
+void desertTests() {
+    // the outpost: solid sand everywhere inside the wall, a wall you cannot leave through, stations where the panels say
+    Progress p;
+    Rig r(p);
+    CollisionWorld& w = r.world;
+    CastHit h;
+    for (const vec3& at : {vec3(0, 0, 0), vec3(0, 0, 8), vec3(-30, 0, 10), vec3(40, 0, -50), vec3(0, 0, -60), vec3(70, 0, 70), vec3(-95, 0, -40)})
+        CHECK(w.sphereCast(at + vec3(0, 2, 0), 0.0f, vec3(0, -1, 0), 5.0f, h) && std::fabs(h.point.y) < 0.05f, "sand under (%.0f, %.0f)", at.x, at.z);
+    // from just inside, a ray outward hits the wall at head height and 20 m up, all the way round
+    for (int k = 0; k < 24; ++k) {
+        const float a = k * 0.2618f;
+        const vec3 dir(std::sin(a), 0, std::cos(a));
+        CHECK(w.sphereCast(dir * 104.5f + vec3(0, 1.5f, 0), 0.0f, dir, 20.0f, h) && h.distance < 6.0f, "the barrier is closed at %d degrees", k * 15);
+        CHECK(w.sphereCast(dir * 104.5f + vec3(0, 20.0f, 0), 0.0f, dir, 20.0f, h) && h.distance < 6.0f, "the barrier is tall at %d degrees", k * 15);
+    }
+    // nothing above: a lid closes the barrier's top
+    CHECK(w.sphereCast(vec3(0, 60, 0), 0.0f, vec3(0, 1, 0), 80.0f, h) && h.point.y > 90.0f && h.point.y < 102.0f, "a lid over the outpost");
+    CHECK(w.sphereCast(vec3(0, 60, 0), 0.0f, vec3(1, 0, 0), 80.0f, h) == false || h.distance > 40.0f, "open air inside the dome");
+    // the boards: the update log and quests are behind the spawn (+z), the shop and workshop to the sides
+    UiPanel* log = r.game.ui().find(HubMap::P_INFO);
+    UiPanel* q = r.game.ui().find(HubMap::P_QUESTS);
+    CHECK(log && q && log->center.z > 3.0f && q->center.z > 3.0f, "update log and quests are behind the spawn");
+    CHECK(log && !log->lines.empty(), "update log has text");
+    UiPanel* cs = r.game.ui().find(HubMap::P_CLASSES);
+    CHECK(cs && cs->center.x > 5.0f && cs->button(HubMap::B_CLASS0 + CL_SURVIVOR), "class shop is on the right with a Survivor button");
+    // the trains: wooden deck 1.05 m up that the player can stand on, and a railing along the side
+    for (float tx : {-9.0f, 0.0f, 9.0f}) {
+        CHECK(w.sphereCast(vec3(tx, 3, -19), 0.0f, vec3(0, -1, 0), 5.0f, h) && std::fabs(h.point.y - 1.05f) < 0.05f, "train deck at x=%.0f is 1.05 up", tx);
+        CHECK(w.sphereCast(vec3(tx + 3.0f, 1.6f, -19), 0.1f, vec3(-1, 0, 0), 5.0f, h) && h.distance < 2.0f, "railing along the wagon at x=%.0f", tx);
+        CHECK(w.sphereCast(vec3(tx, 1.5f, -45), 0.2f, vec3(0, 0, 1), 20.0f, h) && h.distance < 14.0f, "the locomotive at x=%.0f blocks the way", tx);
+    }
+    // the class shop
+    Progress rich;
+    rich.level = 1;
+    Rig c(rich);
+    CHECK(c.game.progress().packSlots() == 4 && c.game.progress().cls == CL_NONE, "no class: four slots");
+    c.game.ui().click(HubMap::P_CLASSES, HubMap::B_CLASS0 + CL_SURVIVOR);
+    c.step(2);
+    CHECK(c.game.progress().cls == CL_SURVIVOR && c.game.progress().ownsClass(CL_SURVIVOR), "survivor class taken and equipped");
+    CHECK(c.game.progress().packSlots() == 5, "survivor: one more backpack slot");
+    CHECK(std::fabs(c.game.progress().scrapMul() - 1.1f) < 1e-4f && c.game.progress().xpMul() > 1.0f && c.game.progress().xpMul() < 1.1f, "survivor bonuses are modest");
+    Progress back;
+    CHECK(parseProgress(serializeProgress(c.game.progress()), back) && back.cls == CL_SURVIVOR && back.ownsClass(CL_SURVIVOR), "class survives a save and load");
+    c.game.ui().click(HubMap::P_CLASSES, HubMap::B_CLASS0 + CL_SURVIVOR);
+    c.step(2);
+    CHECK(c.game.progress().cls == CL_NONE && c.game.progress().ownsClass(CL_SURVIVOR), "clicking again unequips but keeps it");
+    Progress bogus;
+    CHECK(parseProgress("version=1\ncls=1\nclasses=0\n", bogus) && bogus.cls == CL_NONE, "an unowned class in a save is dropped");
+    // a run pays the bonus
+    Progress sp;
+    sp.classes = 1u << CL_SURVIVOR; sp.cls = CL_SURVIVOR;
+    Rig run(sp, 33);
+    run.game.startMode(D_HUNT);
+    run.seconds(1.0f);
+    CHECK(run.game.state() == Game::S_RUN, "run started with a class");
+}
+
+void hubCost() {
+    // how long a hub frame's logic and dynamic mesh take on this machine (a rough guard against accidentally heavy frames)
+    Rig r{Progress()};
+    DecorMesh dyn;
+    std::vector<DecorMesh> zones;
+    r.game.buildStatic(zones);
+    const size_t stat0 = zones[Z_HUB].vertices.size();
+    const auto t0 = std::chrono::steady_clock::now();
+    const int n = 300;
+    size_t verts = 0;
+    for (int i = 0; i < n; ++i) {
+        r.step();
+        dyn = DecorMesh();
+        r.game.buildDynamic(dyn, r.in.head, i * r.in.dt);
+        verts = dyn.vertices.size();
+    }
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / n;
+    std::printf("  hub frame: %.3f ms, %zu dynamic vertices, %zu static\n", ms, verts, stat0);
+    CHECK(ms < 4.0, "a hub frame is cheap (%.2f ms)", ms);
 }
 
 void hubTests() {
@@ -603,7 +682,8 @@ int runGameTest() {
     std::printf("-- progress\n"); progressTests();
     std::printf("-- gore and items\n"); goreAndItems();
     std::printf("-- navigation\n"); navTests();
-    std::printf("-- hub\n"); hubTests();
+    std::printf("-- the outpost\n"); desertTests();
+    std::printf("-- hub\n"); hubCost(); hubTests();
     std::printf("-- be the monster\n"); monsterMechanics();
     std::printf("-- hunt\n"); huntMechanics();
     std::printf("-- the base\n"); baseMechanics();

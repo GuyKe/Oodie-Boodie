@@ -12,7 +12,13 @@ Swing your arms to move like a gorilla. You are a legless ape.
 - **Action Rivalry** — wave shooter with guns.
 - **The Backrooms** — three maze levels.
 
-Hub with progression (levels, scraps, research tech tree, daily quests, gadgets: grapple, stun gun, flares) saved to `hollow_ape.sav`.
+**The Dustline outpost** is the new starting area: a huge desert walled in by a tall barrier. You spawn on a plank pad with the
+update log and quest board behind you, the workshop (research, loadout, wardrobe mirror) to the left and the class shop and settings to the right.
+Ahead stand three train-trucks (steam engine up front, open wood-floored wagon with railings behind) on their tracks, inside a glowing green
+zone that is reserved for later. The seven mode gates stand in an arc beyond them.
+Classes: **Survivor** (+1 backpack slot, +10% scraps, +5% XP) is the first one.
+
+Progression (levels, scraps, research tech tree, daily quests, gadgets: grapple, stun gun, flares) saved to `hollow_ape.sav`.
 Everything (models, sound, music) is procedural; no assets are shipped.
 
 ## Build / test

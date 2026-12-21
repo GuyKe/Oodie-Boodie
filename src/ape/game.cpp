@@ -219,8 +219,10 @@ void Game::finishRun(ModeCtx& cx) {
     lastReport_ = mode_->report();
     const RunReport& r = lastReport_;
     const int lv0 = prog_.level;
-    prog_.addXp(r.xp);
-    prog_.addScraps(r.scraps);
+    lastReport_.xp = (int)std::lround(r.xp * prog_.xpMul());
+    lastReport_.scraps = (int)std::lround(r.scraps * (r.scraps > 0 ? prog_.scrapMul() : 1.0f));
+    prog_.addXp(lastReport_.xp);
+    prog_.addScraps(lastReport_.scraps);
     prog_.research += r.research;
     prog_.stat(Progress::S_RUNS);
     if (r.won) prog_.beaten |= 1u << door_;
@@ -257,6 +259,13 @@ void Game::handleClick(const UiClick& c, ModeCtx& cx) {
             if (u.kind == Unlock::K_PACK) items_.setPackSlots(prog_.packSlots());
             ok();
         } else bad();
+    } else if (b >= HubMap::B_CLASS0 && b < HubMap::B_CLASS0 + CL_COUNT) {
+        const int cl = b - HubMap::B_CLASS0;
+        if (prog_.cls == cl) { prog_.cls = CL_NONE; ok(); }                       // click the equipped class again to take it off
+        else if (prog_.ownsClass(cl)) { prog_.cls = cl; ok(); }
+        else if (prog_.buyClass(cl)) ok();
+        else bad();
+        items_.setPackSlots(prog_.packSlots());
     } else if (b == HubMap::B_CLAIM) {
         const int n = prog_.claimQuests();
         if (n > 0) { ok(); ev_.push_back([] { GameEvent e; e.type = GameEvent::Sfx; e.id = SND_COIN; return e; }()); } else bad();
@@ -364,8 +373,8 @@ void Game::applyLighting(const vec3& eye, float time, SceneFrame& s) const {
             s.lights[0] = fl;
         }
     } else {
-        s.dark = 0.42f;
-        s.clear = glm::vec4(0.01f, 0.01f, 0.012f, 1);
+        s.dark = 0.0f;                                   // bright desert day: no fog, no ambient fade
+        s.clear = glm::vec4(0.66f, 0.76f, 0.86f, 1);     // hazy sky
         applyMapLights(hubMap_.lights, eye, time, s);
     }
     const float b = blackout();
