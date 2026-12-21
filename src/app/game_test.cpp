@@ -95,6 +95,69 @@ void progressTests() {
     CHECK(saveProgress(path, p) && loadProgress(path, q) && q.level == p.level, "file round trip");
 }
 
+void lobbyTests() {
+    // the armory: free guns on the rack, a range that flashes when hit, a bench that sells head-starts
+    {
+        Progress p;
+        p.scraps = 500;
+        Rig r(p);
+        int guns = 0;
+        for (const Item& it : r.game.items().items()) if (!it.gone && (it.kind == I_PISTOL || it.kind == I_RIFLE || it.kind == I_SHOTGUN)) ++guns;
+        CHECK(guns == 3, "three free test guns lie on the rack (%d)", guns);
+        CHECK(r.game.ui().find(HubMap::P_BENCH) && r.game.ui().find(HubMap::P_BENCH)->button(HubMap::B_BENCH0 + 3), "the truck bench panel has its buttons");
+        // pick up the pistol and shoot the middle target
+        r.in.head = vec3(24.0f, 1.6f, -9.0f);
+        r.in.headFwd = vec3(-1, 0, 0);
+        r.placeHands();
+        r.step(2);
+        r.in.hands[1].pos = HubMap::rackSpot(0) + vec3(0, 0.05f, 0);
+        r.in.hands[1].squeeze = 1;
+        r.step(6);
+        CHECK(r.game.items().held(1) != nullptr, "the pistol can be picked up");
+        const vec3 t2 = HubMap::targetPos(2);
+        r.in.head = vec3(24.0f, 1.4f, t2.z);
+        r.in.hands[1].pos = vec3(23.0f, t2.y, t2.z);
+        r.in.hands[1].rot = glm::angleAxis(1.5708f, vec3(0, 1, 0));   // forward() points along -x
+        r.step(3);
+        const int h0 = r.game.rangeHits();
+        for (int k = 0; k < 4; ++k) { r.in.hands[1].trigger = 1; r.step(2); r.in.hands[1].trigger = 0; r.seconds(0.3f); }
+        CHECK(r.game.rangeHits() > h0, "shooting a range target registers (%d hits)", r.game.rangeHits() - h0);
+    }
+    // the bench's head-starts go to the road
+    {
+        Progress p;
+        p.benchAmmo = 2; p.benchTank = 1;
+        Rig r(p);
+        r.game.startMode(D_ROAD);
+        r.seconds(3.0f);
+        Mode* m = r.game.mode();
+        CHECK(m && std::fabs(m->debugGet("cells") - 68.0f) < 0.5f, "an upgraded ammo rack starts the run with more cells (%.0f)", m ? m->debugGet("cells") : -1.0f);
+    }
+    // saving keeps the upgrades and the vignette choice
+    {
+        Progress p; p.benchTank = 2; p.benchEngine = 1; p.benchArmor = 2; p.benchAmmo = 1; p.settings.vignette = false;
+        Progress q;
+        CHECK(parseProgress(serializeProgress(p), q) && q.benchTank == 2 && q.benchEngine == 1 && q.benchArmor == 2 && q.benchAmmo == 1 && !q.settings.vignette, "bench levels and vignette setting survive a save");
+        Progress d;
+        CHECK(parseProgress("version=1\nbench=9,-4,2,1\n", d) && d.benchTank == 2 && d.benchEngine == 0, "bench levels are clamped");
+    }
+    // the comfort tunnel closes while you move fast and opens when you stand still
+    {
+        Progress p;
+        Rig r(p);
+        r.seconds(0.5f);
+        CHECK(r.game.vignette() < 0.05f, "no tunnel when standing still (%.2f)", r.game.vignette());
+        for (int k = 0; k < 90; ++k) { r.in.head.x += 0.18f; r.placeHands(); r.step(); }
+        CHECK(r.game.vignette() > 0.3f, "the tunnel closes while moving fast (%.2f)", r.game.vignette());
+        r.seconds(3.0f);
+        CHECK(r.game.vignette() < 0.1f, "and opens again at rest (%.2f)", r.game.vignette());
+        Progress off; off.settings.vignette = false;
+        Rig r2(off);
+        for (int k = 0; k < 90; ++k) { r2.in.head.x += 0.18f; r2.placeHands(); r2.step(); }
+        CHECK(r2.game.vignette() < 0.01f, "the tunnel stays off when switched off");
+    }
+}
+
 void debugRun() {
     const char* d = std::getenv("OODIE_DBG");
     if (!d) return;
@@ -786,6 +849,7 @@ int runGameTest() {
     std::printf("-- navigation\n"); navTests();
     std::printf("-- the outpost\n"); desertTests();
     std::printf("-- the road\n"); roadTests();
+    std::printf("-- the lobby\n"); lobbyTests();
     std::printf("-- hub\n"); hubCost(); hubTests();
     std::printf("-- be the monster\n"); monsterMechanics();
     std::printf("-- hunt\n"); huntMechanics();

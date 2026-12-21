@@ -56,6 +56,8 @@ public:
     glm::vec4 avatarFur() const;
     glm::vec3 floorPoint() const { return lastHead_; }
     float blackout() const;
+    float vignette() const { return vignette_; }   // 0..1 how far the comfort tunnel has closed in
+    int rangeHits() const { return rangeHits_; }
     float shake() const;
     float hurt() const;
     bool paused() const { return paused_; }
@@ -72,6 +74,9 @@ private:
     void hubUpdate(const Input& in, ModeCtx& c);
     void handleClick(const UiClick& c, ModeCtx& cx);
     void finishRun(ModeCtx& cx);
+    void spawnArmory();
+    void rangeFire(ModeCtx& cx);
+    void trackMotion(const Input& in);
     void gadgets(const Input& in, ModeCtx& cx);
     void pushEvents(std::vector<GameEvent>&& e);
 
@@ -95,11 +100,17 @@ private:
     bool save_ = false, staticDirty_ = true, extraDirty_ = true;
     float time_ = 0, enterT_ = 0, dwell_ = 0, gadgetCd_ = 0, hint_ = 0, fade_ = 0;
     bool prevFire_ = false;
+    float tgtFlash_[HubMap::kTargets] = {}, headSpeed_ = 0;
+    bool prevTrigHub_[2] = {false, false};
+    float gunCd_[2] = {0, 0};
+    glm::vec3 prevHeadPos_{0};
+    int rangeHits_ = 0;
     int dwellDoor_ = -1, techPage_ = 0;
     bool paused_ = false, prevPause_ = false;
     glm::vec3 prevHand_[2] = {{0, 0, 0}, {0, 0, 0}};
     bool havePrev_ = false;
     glm::vec3 lastHead_{0}, lastFwd_{0, 0, -1};
+    float vignette_ = 0;
     HandIn lastHands_[2];
     RunReport lastReport_;
     std::string bannerLine_, bannerSub_;

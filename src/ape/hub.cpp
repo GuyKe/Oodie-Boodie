@@ -31,6 +31,7 @@ struct Fr {
 const Fr kBoard{{0, 0, 7.5f}, {0, 0, -1}};      // behind the spawn: update log and quests
 const Fr kWork{{-15.0f, 0, 0}, {1, 0, 0}};      // to the left: research, loadout, wardrobe
 const Fr kShop{{15.0f, 0, 0}, {-1, 0, 0}};      // to the right: class shop and settings
+const Fr kArmory{{27.0f, 0, -9.0f}, {-1, 0, 0}};  // right, further out: weapon rack, truck bench, shooting range
 vec3 at(const Fr& f, float t, float h, float forward = 0.5f) { return f.o + f.r() * t + vec3(0, h, 0) + f.n * forward; }
 
 // A box placed in a station's own axes: t along the front, h up, f out from the wall. Half sizes in the same order.
@@ -138,6 +139,7 @@ void buildScenery(Geo& g) {
     // keep clear of: the spawn corridor, the three stations, the green zone and the gate arc
     auto freeSpot = [&](const vec3& p) {
         if (std::fabs(p.x) < 21.0f && p.z > -44.0f && p.z < 14.0f) return false;
+        if (p.x > 21.0f && p.x < 46.0f && p.z > -28.0f && p.z < 12.0f) return false;
         for (int d = 0; d < D_ROAD; ++d) if (glm::length(vec3(p.x, 0, p.z) - gatePos(d)) < 14.0f) return false;
         return true;
     };
@@ -314,6 +316,38 @@ void buildWorkshop(Geo& g) {
     g.rubble(at(f, -1.0f, 0, 2.6f), 1.0f, 6, 11, DC_TAN);
 }
 
+
+// The armory: a rack of free guns, a bench for the truck and a short shooting range across the sand.
+void buildArmory(Geo& g) {
+    const Fr& f = kArmory;
+    fbox(g, f, 0, 1.4f, -0.2f, {4.6f, 1.4f, 0.18f}, DC_METAL_DK);                        // back wall
+    for (float t = -4.4f; t <= 4.4f; t += 0.55f) fbox(g, f, t, 1.4f, -0.01f, {0.02f, 1.35f, 0.02f}, DC_BLACK, false);
+    fbox(g, f, 0, 3.3f, 1.3f, {4.8f, 0.07f, 1.7f}, DC_WOOD_DARK, false);                    // roof
+    for (int sd = -1; sd <= 1; sd += 2) fbox(g, f, sd * 4.7f, 1.65f, 2.9f, {0.1f, 1.65f, 0.1f}, DC_WOOD);
+    g.sign(at(f, 0, 2.95f, 2.95f), f.r(), "ARMORY", 0.07f, DC_BLACK, DC_ORANGE, true);
+    g.lamp(at(f, -2.2f, 3.1f, 1.4f), 9.0f, {1.0f, 0.85f, 0.6f}, 1.0f);
+    g.lamp(at(f, 2.2f, 3.1f, 1.4f), 9.0f, {1.0f, 0.85f, 0.6f}, 1.0f);
+    // the weapon rack (left): a table, three cradles, a sign
+    fbox(g, f, -2.7f, 0.9f, 1.0f, {1.25f, 0.04f, 0.45f}, DC_WOOD);
+    for (int sd = -1; sd <= 1; sd += 2) for (int k = -1; k <= 1; k += 2) fbox(g, f, -2.7f + sd * 1.1f, 0.44f, 1.0f + k * 0.35f, {0.05f, 0.44f, 0.05f}, DC_WOOD_DARK);
+    for (int i = 0; i < 3; ++i) fbox(g, f, -3.5f + i * 0.8f, 0.95f, 1.0f, {0.3f, 0.015f, 0.12f}, DC_RUST, false);
+    g.sign(at(f, -2.7f, 2.45f, 0.1f), f.r(), "FREE TEST GUNS", 0.026f, DC_BLACK, DC_CREAM, false);
+    g.sign(at(f, -2.7f, 2.1f, 0.1f), f.r(), "INFINITE AMMO HERE", 0.014f, DC_BLACK, DC_GREEN, false);
+    // the bench (right): vice, anvil, ammo crates
+    fbox(g, f, 2.7f, 0.5f, 1.0f, {1.5f, 0.5f, 0.42f}, DC_METAL);
+    fbox(g, f, 2.7f, 1.02f, 1.0f, {1.6f, 0.03f, 0.5f}, DC_WOOD_DARK, false);
+    fbox(g, f, 3.8f, 1.12f, 1.0f, {0.24f, 0.1f, 0.14f}, DC_IRON, false);
+    g.crate(at(f, 1.5f, 0, 1.2f), 0.5f, 0.2f, DC_MOSS);
+    g.crate(at(f, 1.55f, 0.5f, 1.2f), 0.4f, 0.6f, DC_MOSS);
+    g.barrel(at(f, 4.3f, 0, 1.4f), 0.35f, 0.9f, DC_RUST);
+    // the range: a lane marker and the stands (the targets themselves are drawn live)
+    for (int i = 0; i < HubMap::kTargets; ++i) {
+        const vec3 p = HubMap::targetPos(i);
+        g.deco(vec3(p.x, 0.5f, p.z), {0.06f, 0.5f, 0.06f}, DC_WOOD_DARK);
+    }
+    g.sign(at(f, 0, 2.55f, 7.5f), f.r() * -1.0f, "SHOOTING RANGE", 0.03f, DC_BLACK, DC_YELLOW, true);
+}
+
 // The class shop: a market stall with a striped awning, a mannequin in the Survivor kit and a counter.
 void buildShop(Geo& g) {
     const Fr& f = kShop;
@@ -412,6 +446,7 @@ void HubMap::build(MapData& out) {
     buildBoard(g);
     buildWorkshop(g);
     buildShop(g);
+    buildArmory(g);
     for (int d = 0; d < D_ROAD; ++d) buildGate(g, d);
     out.lights = g.lights;
     out.take(g);
@@ -513,7 +548,7 @@ void HubMap::refreshPanels(Ui& ui, const Progress& p, int techPage) const {
         UiPanel& t = ui.panel(P_SETTINGS);
         t.center = at(kShop, 0.9f, 1.75f);
         t.right = kShop.r(); t.up = vec3(0, 1, 0);
-        t.hw = 0.95f; t.hh = 0.7f;
+        t.hw = 0.95f; t.hh = 0.75f;
         t.title = "SETTINGS";
         t.accent = DC_STONE;
         t.clearContent();
@@ -524,9 +559,10 @@ void HubMap::refreshPanels(Ui& ui, const Progress& p, int techPage) const {
         std::snprintf(buf, sizeof buf, "EFFECTS %d%%", (int)std::lround(p.settings.sfx * 100));
         t.text(buf, 0, 0.06f, 0.010f);
         t.add(B_SFX_DN, "-", -0.5f, -0.11f, 0.2f, 0.07f); t.add(B_SFX_UP, "+", 0.5f, -0.11f, 0.2f, 0.07f);
-        t.add(B_COMFORT, p.settings.comfort ? "COMFORT: ON" : "COMFORT: OFF", 0, -0.35f, 0.6f, 0.07f, p.settings.comfort ? DC_GREEN : DC_RED);
+        t.add(B_COMFORT, p.settings.comfort ? "COMFORT: ON" : "COMFORT: OFF", 0, -0.33f, 0.6f, 0.06f, p.settings.comfort ? DC_GREEN : DC_RED);
+        t.add(B_VIGNETTE, p.settings.vignette ? "MOVE VIGNETTE: ON" : "MOVE VIGNETTE: OFF", 0, -0.51f, 0.6f, 0.06f, p.settings.vignette ? DC_GREEN : DC_RED);
         std::snprintf(buf, sizeof buf, "RUNS %d  KILLS %d  DEATHS %d", p.stats[Progress::S_RUNS], p.stats[Progress::S_KILLS], p.stats[Progress::S_DEATHS]);
-        t.text(buf, 0, -0.55f, 0.007f, DC_STONE);
+        t.text(buf, 0, -0.64f, 0.007f, DC_STONE);
     }
     // --- level readout above the centre ---
     {
@@ -544,7 +580,36 @@ void HubMap::refreshPanels(Ui& ui, const Progress& p, int techPage) const {
         t.text(buf, 0, -0.14f, 0.008f, DC_WHITE);
         t.maxDistance = 9.0f;
     }
-    // --- class shop (right of the spawn) ---
+    // --- the truck bench (armory) ---
+    {
+        UiPanel& t = ui.panel(P_BENCH);
+        t.center = at(kArmory, 2.7f, 2.0f, 0.5f);
+        t.right = kArmory.r(); t.up = vec3(0, 1, 0);
+        t.hw = 1.5f; t.hh = 0.95f;
+        t.title = "TRUCK BENCH";
+        t.accent = DC_ORANGE;
+        t.clearContent();
+        char buf[128];
+        std::snprintf(buf, sizeof buf, "SCRAPS %d   HEAD-START FOR THE ROAD TO AREA 51", p.scraps);
+        t.text(buf, 0, 0.7f, 0.0085f, DC_STONE);
+        static const char* nm[4] = {"FUEL TANK", "ENGINE", "ARMOUR", "AMMO RACK"};
+        static const char* ef[4] = {"+30% TANK PER LEVEL", "+10% TOP SPEED", "-10% HULL DAMAGE", "+4 CELLS +2 SHELLS PER LEVEL"};
+        const int lv[4] = {p.benchTank, p.benchEngine, p.benchArmor, p.benchAmmo};
+        for (int i = 0; i < 4; ++i) {
+            const float y = 0.42f - i * 0.3f;
+            t.text(nm[i], -1.4f, y + 0.05f, 0.0125f, DC_ORANGE, false);
+            t.text(ef[i], -1.4f, y - 0.1f, 0.0065f, DC_STONE, false);
+            std::string bar;
+            for (int k = 0; k < 2; ++k) bar += k < lv[i] ? "#" : "-";
+            t.text(bar, -0.2f, y, 0.014f, DC_GREEN, false);
+            const int cost = benchCost(lv[i]);
+            if (lv[i] >= 2) std::snprintf(buf, sizeof buf, "MAXED");
+            else std::snprintf(buf, sizeof buf, "UPGRADE %d", cost);
+            const bool ok = lv[i] < 2 && p.scraps >= cost;
+            t.add(B_BENCH0 + i, buf, 0.95f, y, 0.46f, 0.085f, ok ? DC_WHITE : DC_STONE, ok);
+        }
+    }
+    // --- the class shop (right of the spawn) ---
     {
         UiPanel& t = ui.panel(P_CLASSES);
         t.center = at(kShop, -2.8f, 1.85f);
@@ -582,19 +647,38 @@ void HubMap::refreshPanels(Ui& ui, const Progress& p, int techPage) const {
         t.accent = DC_YELLOW;
         t.clearContent();
         static const struct { const char* s; int c; } lines[] = {
-            {"V0.5  ROAD TO AREA 51", DC_GREEN},
-            {"- STEP IN THE GREEN ZONE: PICK 1-4 PLAYERS", DC_WHITE},
-            {"- 15 SECOND TIMER, THEN YOU START IN DUSTY GAP", DC_WHITE},
-            {"- TOWN: SHOP, GARAGE, SELL DEPOT, FUEL PUMP", DC_WHITE},
-            {"- GRAB THE WHEEL: TRIGGER + GRIP, THEN STEER", DC_WHITE},
-            {"- LOOT HOUSES AND FACILITIES. ZOMBIES + ALIENS", DC_WHITE},
-            {"", DC_WHITE},
+            {"V0.6  THE LONG ROAD", DC_GREEN},
+            {"- ARMORY: FREE TEST GUNS, RANGE, TRUCK BENCH", DC_WHITE},
+            {"- HEAVY GUNS ON THE TRUCK, 3 ROAD BOSSES", DC_WHITE},
+            {"- AREA 51 RAID WITH A FINAL BOSS", DC_WHITE},
+            {"- STORMS, ALIEN FOG, MOVE VIGNETTE OPTION", DC_WHITE},
+            {"V0.5  ROAD TO AREA 51", DC_YELLOW},
+            {"- GREEN ZONE LOBBY, DUSTY GAP TOWN, WHEEL DRIVING", DC_STONE},
             {"V0.4  THE DUSTLINE", DC_YELLOW},
             {"- DESERT OUTPOST, TRAIN TRUCKS, CLASS SHOP", DC_STONE},
             {"V0.3  HOLLOW APE  (7 GATES, RESEARCH, GADGETS)", DC_STONE},
         };
         float y = 0.72f;
         for (const auto& l : lines) { if (l.s[0]) t.text(l.s, -1.45f, y, 0.0085f, l.c, false); y -= 0.145f; }
+    }
+}
+
+vec3 HubMap::targetPos(int i) { return at(kArmory, (i - 2) * 1.6f, 1.15f + (i & 1) * 0.35f, 8.0f); }
+vec3 HubMap::rackSpot(int i) { return at(kArmory, -3.5f + i * 0.8f, 1.12f, 1.0f); }
+
+// Round paper-and-steel targets facing the bench; a hit flashes one white-hot.
+void HubMap::drawTargets(DecorBuilder& b, const float flash[kTargets], float time) const {
+    (void)time;
+    const Fr& f = kArmory;
+    for (int i = 0; i < kTargets; ++i) {
+        const vec3 p = targetPos(i);
+        const float fl = flash[i];
+        auto disc = [&](float off, float r, int col) {
+            b.cylinder(glm::translate(glm::mat4(1.0f), p + f.n * off) * glm::rotate(glm::mat4(1.0f), f.yaw(), vec3(0, 1, 0)) * glm::rotate(glm::mat4(1.0f), 1.5708f, vec3(1, 0, 0)), r, 0.02f, 16, col, fl > 0);
+        };
+        disc(0.0f, 0.36f, fl > 0 ? DC_YELLOW : DC_CREAM);
+        disc(0.03f, 0.22f, fl > 0 ? DC_WHITE : DC_RED);
+        disc(0.06f, 0.08f, fl > 0 ? DC_WHITE : DC_BLACK);
     }
 }
 

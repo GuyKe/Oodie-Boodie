@@ -70,6 +70,7 @@ public:
     virtual void stun(ModeCtx& c, const glm::vec3& origin, const glm::vec3& dir) { (void)c; (void)origin; (void)dir; }   // the stun gun was fired
     virtual float debugGet(const char*) const { return 0.0f; }
     virtual void debugSet(const char* what, float value) { (void)what; (void)value; }   // test hooks
+    virtual float moveIntensity() const { return 0.0f; }   // 0..1: how hard the ride shakes the view (drives the comfort vignette)
     virtual void setParty(int players) { (void)players; }   // 1..4: how many in the group (the rest are AI crew)
     virtual bool darkFlashlight() const { return true; }
     virtual std::vector<glm::vec3> debugActors() const { return {}; }   // positions of the living things you can interact with (tests)   // the head torch is on in this mode

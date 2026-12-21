@@ -108,6 +108,7 @@ public:
         std::fill(opened_.begin(), opened_.end(), false);
         hp_ = kHpMax; cash_ = 120; loot_ = 0; ammo_ = 36; meds_ = 0;
         tankLv_ = engLv_ = armLv_ = 0;
+        if (c.prog) { tankLv_ = c.prog->benchTank; engLv_ = c.prog->benchEngine; armLv_ = c.prog->benchArmor; const int al = c.prog->benchAmmo; cells_ += 4 * al; shells_ += 2 * al; rockets_ += al; }
         kills_ = 0; meters_ = 0; kmCredited_ = 0; riding_ = false; grab_ = -1; wheelAngle0_ = 0; grabAngle0_ = 0;
         nextAmbush_ = -150.0f; fuelAccum_ = 0; musicState_ = -1; engineT_ = 0; hapT_ = 0; panelT_ = 0; townHealT_ = 0;
         reload_[0] = reload_[1] = 0; cd_[0] = cd_[1] = 0; prevTrig_[0] = prevTrig_[1] = false; prevSq_[0] = prevSq_[1] = false;
@@ -184,6 +185,7 @@ public:
         return true;
     }
 
+    float moveIntensity() const override { return riding_ ? std::clamp(std::fabs(truck_.v) / (maxSpeed() + 0.1f), 0.0f, 1.0f) * 0.55f + std::min(0.35f, shake_) : 0.0f; }
     float debugGet(const char* what) const override {
         const std::string w = what;
         if (w == "fuel") return truck_.fuel;

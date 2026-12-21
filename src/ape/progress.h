@@ -55,6 +55,7 @@ const ClassDef& classDef(int id);
 struct Settings {
     float music = 0.8f, sfx = 1.0f;
     bool comfort = true;   // gentle screen shake and flashes
+    bool vignette = true;  // comfort tunnel: the edges of the view darken while you move fast or ride
 };
 
 struct Progress {
@@ -69,6 +70,7 @@ struct Progress {
     Quest quests[3];
     int stats[16] = {};         // lifetime numbers (see Stat)
     Settings settings;
+    int benchTank = 0, benchEngine = 0, benchArmor = 0, benchAmmo = 0;   // truck bench head-starts for the Road run, 0..2 each
     uint32_t classes = 0;       // bit per owned class
     int cls = CL_NONE;          // the equipped one
     uint32_t beaten = 0;        // modes completed at least once (bit per hub door)

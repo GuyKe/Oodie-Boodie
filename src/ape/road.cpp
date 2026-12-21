@@ -328,6 +328,56 @@ float dressing(Geo& g, const vec3& p, Rng& rng, bool solidOnes) {
 }  // namespace
 float roadDressing(Geo& g, const vec3& p, Rng& rng, bool solidOnes) { return dressing(g, p, rng, solidOnes); }
 namespace {
+
+// ---- strange terrain: the further north, the less this looks like Earth ----
+void alienFlora(Geo& g, RoadInfo& info, const vec3& p, Rng& rng) {
+    const int k = rng.i(9);
+    const int glowA = rng.chance(0.5f) ? DC_NEON_BLUE : DC_MINT, glowB = rng.chance(0.5f) ? DC_VIOLET : DC_SLIME;
+    if (k < 3) {   // giant mushrooms
+        const float h = rng.range(1.5f, 6.0f);
+        g.b.taper(p, p + vec3(0, h, 0), 0.3f, 0.18f, 6, DC_BONE, false, true);
+        g.b.ellipsoid(p + vec3(0, h, 0), vec3(h * 0.45f + 0.6f, h * 0.18f + 0.3f, h * 0.45f + 0.6f), glowB, 0, true, 4, 10);
+        g.b.ellipsoid(p + vec3(0, h - 0.1f, 0), vec3(h * 0.38f + 0.4f, h * 0.1f + 0.1f, h * 0.38f + 0.4f), DC_FLESH, 0, false, 3, 10);
+        for (int i = 0; i < 4; ++i) g.b.ellipsoid(p + vec3(std::sin(i * 1.57f) * h * 0.3f, h + 0.15f * h * 0.2f, std::cos(i * 1.57f) * h * 0.3f), vec3(0.12f), DC_WHITE, 0, true, 3, 5);
+        g.collider(p + vec3(0, 1.0f, 0), {0.3f, 1.0f, 0.3f});
+        info.obstacles.push_back({p.x, p.z, 0.5f});
+    } else if (k < 5) {   // crystal spires
+        const int n = 3 + rng.i(4);
+        for (int i = 0; i < n; ++i) {
+            const vec3 q = p + vec3(rng.range(-1.5f, 1.5f), 0, rng.range(-1.5f, 1.5f));
+            const float h = rng.range(1.5f, 7.0f);
+            g.b.pyramid(glm::translate(glm::mat4(1.0f), q) * glm::rotate(glm::mat4(1.0f), rng.range(0, 3.14f), vec3(0, 1, 0)) * glm::rotate(glm::mat4(1.0f), rng.range(-0.25f, 0.25f), vec3(0, 0, 1)), {0.3f + 0.05f * h, 0.3f + 0.05f * h}, h, i % 2 ? glowA : glowB, true);
+        }
+        g.lamp(p + vec3(0, 2.0f, 0), 12.0f, glowA == DC_NEON_BLUE ? glm::vec3(0.3f, 0.5f, 1.0f) : glm::vec3(0.3f, 1.0f, 0.8f), 0.9f);
+        g.collider(p + vec3(0, 1.5f, 0), {1.4f, 1.5f, 1.4f});
+        info.obstacles.push_back({p.x, p.z, 1.8f});
+    } else if (k < 6) {   // a ribcage arch of some enormous thing
+        const float w = rng.range(3.0f, 5.0f);
+        for (int i = -2; i <= 2; ++i) {
+            const vec3 b0 = p + vec3(-w, 0, i * 1.4f), b1 = p + vec3(w, 0, i * 1.4f), top = p + vec3(0, w * 1.3f, i * 1.4f);
+            g.b.capsule(b0, top, 0.22f, DC_BONE, 5, false);
+            g.b.capsule(top, b1, 0.22f, DC_BONE, 5, false);
+        }
+        info.obstacles.push_back({p.x - w, p.z, 0.7f});
+        info.obstacles.push_back({p.x + w, p.z, 0.7f});
+    } else if (k < 8) {   // egg-like pods, some glowing
+        const int n = 2 + rng.i(4);
+        for (int i = 0; i < n; ++i) {
+            const vec3 q = p + vec3(rng.range(-2.0f, 2.0f), 0, rng.range(-2.0f, 2.0f));
+            const float r = rng.range(0.4f, 1.0f);
+            g.b.ellipsoid(q + vec3(0, r, 0), vec3(r, r * 1.3f, r), i % 2 ? DC_FLESH : DC_DEEP_PURPLE, 0, false, 4, 8);
+            g.b.ellipsoid(q + vec3(0, r * 1.1f, 0), vec3(r * 0.5f), glowB, 0, true, 3, 6);
+        }
+    } else {   // twisted stalks with glowing tips
+        for (int i = 0; i < 5; ++i) {
+            const vec3 q = p + vec3(rng.range(-1.0f, 1.0f), 0, rng.range(-1.0f, 1.0f));
+            const float h = rng.range(2.0f, 5.0f), lean = rng.range(-1.2f, 1.2f);
+            g.b.capsule(q, q + vec3(lean, h, rng.range(-0.8f, 0.8f)), 0.06f, DC_MOSS, 4, false);
+            g.b.ellipsoid(q + vec3(lean, h, 0), vec3(0.18f), glowA, 0, true, 3, 5);
+        }
+    }
+}
+
 void wreck(Geo& g, RoadInfo& info, const vec3& p, float yaw, Rng& rng) {
     static const int cols[4] = {DC_RUST, DC_TEAL, DC_BRICK, DC_GOLD};
     const int c = cols[rng.i(4)];
@@ -682,6 +732,21 @@ void buildRoadMap(MapData& out, RoadInfo& info) {
         if (nearPoi(x, z) || std::fabs(x) > 90.0f || (z > -90.0f && std::fabs(x) < 45.0f)) continue;
         const float r = dressing(g, {x, 0, z}, rng, true);
         if (r > 0) info.obstacles.push_back({x + 0.3f, z, r});
+    }
+    // alien terrain grows thicker toward Area 51: coloured ground stains first, then flora, spires and ribs
+    for (float z = -300.0f; z > -2380.0f; z -= 7.0f) {
+        const float pr = -z / 2400.0f, strange = std::clamp((pr - 0.18f) / 0.35f, 0.0f, 1.0f);
+        if (strange <= 0.0f) continue;
+        if (rng.chance(0.55f * strange)) {   // stains of purple and green moss on the sand
+            const float x = roadCenterX(z) + (rng.chance(0.5f) ? 1 : -1) * rng.range(8.0f, 70.0f);
+            for (int i = 0; i < 3; ++i) g.deco({x + rng.range(-4.0f, 4.0f), 0.013f + 0.001f * i, z + rng.range(-3.0f, 3.0f)}, {rng.range(2.0f, 8.0f), 0.002f, rng.range(2.0f, 6.0f)}, rng.chance(0.5f) ? DC_DEEP_PURPLE : DC_MOSS, rng.range(0, 3.14f));
+        }
+        for (int t = 0; t < 2; ++t) {
+            if (!rng.chance(0.7f * strange)) continue;
+            const float x = roadCenterX(z) + (rng.chance(0.5f) ? 1 : -1) * rng.range(8.5f, 55.0f);
+            if (nearPoi(x, z) || std::fabs(x) > 90.0f) continue;
+            alienFlora(g, info, {x, 0, z}, rng);
+        }
     }
     // billboards with a joke or two
     static const char* boards[][2] = {{"BUY MORE JERKY", "DUSTY GAP GENERAL STORE"}, {"THEY ARE REAL", "TRUST NO ONE IN A SILVER SUIT"}, {"NEXT GAS 2 KM", "OR WALK"},

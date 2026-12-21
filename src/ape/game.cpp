@@ -35,6 +35,7 @@ void Game::init(const Progress& p, int day, uint32_t seed) {
     items_.setPackSlots(prog_.packSlots());
     ui_.clear();
     hub_.refreshPanels(ui_, prog_, techPage_);
+    spawnArmory();
     ev_.push_back([] { GameEvent e; e.type = GameEvent::Music; e.id = MUS_HUB; return e; }());
 }
 
@@ -113,6 +114,7 @@ void Game::returnToHub() {
     staticDirty_ = extraDirty_ = true;
     gore_.clear();
     items_.clear();
+    spawnArmory();
     ui_.remove(HubMap::P_PAUSE);
     GameEvent t; t.type = GameEvent::Teleport; t.pos = HubMap::returnPoint(door_); t.amount = 1; ev_.push_back(t);
     GameEvent m; m.type = GameEvent::Music; m.id = MUS_HUB; ev_.push_back(m);
@@ -161,6 +163,7 @@ void Game::update(const Input& in) {
     fade_ = std::max(0.0f, fade_ - in.dt * 1.6f);
     bannerT_ = std::max(0.0f, bannerT_ - in.dt);
     ModeCtx cx = makeCtx(in);
+    trackMotion(in);
 
     if (state_ == S_ENTER) {
         enterT_ += in.dt;
@@ -290,6 +293,13 @@ void Game::handleClick(const UiClick& c, ModeCtx& cx) {
     else if (b == HubMap::B_SFX_DN) { prog_.settings.sfx = std::max(0.0f, prog_.settings.sfx - 0.1f); ok(); }
     else if (b == HubMap::B_SFX_UP) { prog_.settings.sfx = std::min(1.0f, prog_.settings.sfx + 0.1f); ok(); }
     else if (b == HubMap::B_COMFORT) { prog_.settings.comfort = !prog_.settings.comfort; ok(); }
+    else if (b == HubMap::B_VIGNETTE) { prog_.settings.vignette = !prog_.settings.vignette; ok(); }
+    else if (b >= HubMap::B_BENCH0 && b < HubMap::B_BENCH0 + 4) {
+        int* lv[4] = {&prog_.benchTank, &prog_.benchEngine, &prog_.benchArmor, &prog_.benchAmmo};
+        int& l = *lv[b - HubMap::B_BENCH0];
+        const int cost = HubMap::benchCost(l);
+        if (l < 2 && prog_.scraps >= cost) { prog_.scraps -= cost; ++l; ok(); } else bad();
+    }
     else if (b == HubMap::B_TECH_PREV) { techPage_ = std::max(0, techPage_ - 1); ok(); }
     else if (b == HubMap::B_TECH_NEXT) { techPage_ = std::min(HubMap::techPages() - 1, techPage_ + 1); ok(); }
     else if (b == HubMap::B_CONTINUE) { ui_.remove(HubMap::P_RESULT); ok(); }
@@ -303,7 +313,62 @@ void Game::handleClick(const UiClick& c, ModeCtx& cx) {
     if (state_ == S_HUB) hub_.refreshPanels(ui_, prog_, techPage_);
 }
 
+void Game::spawnArmory() {
+    static const int kinds[3] = {I_PISTOL, I_RIFLE, I_SHOTGUN};
+    for (int i = 0; i < 3; ++i) items_.spawn(kinds[i], HubMap::rackSpot(i));
+}
+
+// Free guns in the armory: unlimited ammo, and the range targets flash when hit.
+void Game::rangeFire(ModeCtx& cx) {
+    for (float& f : tgtFlash_) f = std::max(0.0f, f - cx.dt);
+    for (int h = 0; h < 2; ++h) {
+        Item* it = items_.held(h);
+        const bool trig = cx.hands[h].shooting();
+        const bool edge = trig && !prevTrigHub_[h];
+        prevTrigHub_[h] = trig;
+        if (!it || (it->kind != I_PISTOL && it->kind != I_SHOTGUN && it->kind != I_RIFLE)) continue;
+        it->ammo = it->kind == I_PISTOL ? 12 : it->kind == I_RIFLE ? 24 : 6;
+        if (!(edge || (it->kind == I_RIFLE && trig)) || gunCd_[h] > 0) continue;
+        gunCd_[h] = it->kind == I_RIFLE ? 0.1f : it->kind == I_SHOTGUN ? 0.7f : 0.2f;
+        const vec3 d = glm::normalize(cx.hands[h].forward()), o = cx.hands[h].pos + d * 0.25f;
+        GameEvent e; e.type = GameEvent::Sfx; e.id = it->kind == I_SHOTGUN ? SND_SHOTGUN : SND_SHOT; e.pos = o; e.positional = true; e.gain = 0.9f; ev_.push_back(e);
+        GameEvent hp; hp.type = GameEvent::Haptic; hp.id = h; hp.amount = 0.7f; ev_.push_back(hp);
+        const vec3 n = vec3(-1, 0, 0);   // the lane faces -x
+        const int pellets = it->kind == I_SHOTGUN ? 7 : 1;
+        for (int p = 0; p < pellets; ++p) {
+            vec3 dd = d;
+            if (pellets > 1) dd = glm::normalize(d + vec3(rng_.range(-1, 1), rng_.range(-1, 1), rng_.range(-1, 1)) * 0.05f);
+            const float den = glm::dot(dd, n);
+            if (std::fabs(den) < 1e-3f) continue;
+            for (int i = 0; i < HubMap::kTargets; ++i) {
+                const vec3 tp = HubMap::targetPos(i);
+                const float t = glm::dot(tp - o, n) / den;
+                if (t < 0 || t > 40) continue;
+                if (glm::length(o + dd * t - tp) < 0.36f) {
+                    if (tgtFlash_[i] <= 0) ++rangeHits_;
+                    tgtFlash_[i] = 0.35f;
+                    GameEvent hm; hm.type = GameEvent::Sfx; hm.id = SND_HITMARK; hm.gain = 0.5f; ev_.push_back(hm);
+                }
+            }
+        }
+    }
+    for (float& c : gunCd_) c = std::max(0.0f, c - cx.dt);
+}
+
+// Smoothed head speed for the comfort vignette (jumps from teleports are ignored).
+void Game::trackMotion(const Input& in) {
+    const float d = glm::length(in.head - prevHeadPos_);
+    const float v = in.dt > 0 ? d / in.dt : 0;
+    if (d < 1.5f) headSpeed_ += (v - headSpeed_) * std::min(1.0f, in.dt * 3.0f);
+    prevHeadPos_ = in.head;
+    float want = std::clamp((headSpeed_ - 2.5f) / 7.0f, 0.0f, 1.0f);
+    if (state_ == S_RUN && mode_) want = std::max(want, mode_->moveIntensity());
+    if (!prog_.settings.vignette) want = 0;
+    vignette_ += (want - vignette_) * std::min(1.0f, in.dt * (want > vignette_ ? 4.0f : 1.5f));
+}
+
 void Game::hubUpdate(const Input& in, ModeCtx& cx) {
+    rangeFire(cx);
     ui_.update(in.dt, in.head, cx.hands, ev_);
     for (const UiClick& c : ui_.takeClicks()) handleClick(c, cx);
     // the green box: stand inside and a menu asks how many are going, then a 15 second countdown
@@ -379,6 +444,7 @@ bool Game::buildDynamic(DecorMesh& out, const vec3& eye, float time) {
     ui_.draw(b, eye, time);
     if (state_ == S_HUB) {
         hub_.draw(b, eye, time, prog_.beaten, dwellDoor_, std::min(1.0f, dwell_ / 0.9f));
+        hub_.drawTargets(b, tgtFlash_, time);
         items_.draw(b, time);
     } else if (state_ == S_RUN && mode_) {
         mode_->draw(b, eye, time);
@@ -388,6 +454,20 @@ bool Game::buildDynamic(DecorMesh& out, const vec3& eye, float time) {
         if (blackout() > 0.97f) b.box(eye, {0.6f, 0.6f, 0.6f}, 0, DC_BLACK, false);
     }
     if (blackout() > 0.97f && state_ != S_RUN) b.box(eye, {0.6f, 0.6f, 0.6f}, 0, DC_BLACK, false);
+    // comfort tunnel: four dark slabs locked to the head close in on the view while moving fast
+    if (vignette_ > 0.03f) {
+        const vec3 f = glm::normalize(lastFwd_);
+        vec3 r = glm::cross(f, vec3(0, 1, 0));
+        r = glm::length(r) > 0.05f ? glm::normalize(r) : vec3(1, 0, 0);
+        const vec3 u = glm::cross(r, f);
+        const float open = 0.5f - 0.26f * vignette_, d = 0.33f, w = 1.2f;
+        const glm::mat4 base(glm::vec4(r, 0), glm::vec4(u, 0), glm::vec4(-f, 0), glm::vec4(eye + f * d, 1));
+        for (int k = 0; k < 4; ++k) {
+            const float sx = k < 2 ? 0.0f : (k == 2 ? -1.0f : 1.0f), sy = k < 2 ? (k == 0 ? 1.0f : -1.0f) : 0.0f;
+            const vec3 off = vec3(sx * (open + w * 0.5f), sy * (open + w * 0.5f), 0);
+            b.boxM(base * glm::translate(glm::mat4(1.0f), off), {k < 2 ? w * 1.5f : w * 0.5f, k < 2 ? w * 0.5f : w * 1.5f, 0.004f}, DC_BLACK, false);
+        }
+    }
     // gadget in the left hand
     if (prog_.gadget != GD_NONE && lastHands_[0].active && (state_ == S_RUN)) {
         const vec3 p = lastHands_[0].pos, f = glm::normalize(lastHands_[0].forward());

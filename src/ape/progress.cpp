@@ -169,7 +169,8 @@ std::string serializeProgress(const Progress& p) {
     std::ostringstream o;
     o << "version=1\nlevel=" << p.level << "\nxp=" << p.xp << "\nscraps=" << p.scraps << "\nresearch=" << p.research << "\nunlocked=" << p.unlocked << "\nfur=" << p.fur
       << "\nwrap=" << p.wrap << "\ngadget=" << p.gadget << "\nday=" << p.day << "\nbeaten=" << p.beaten << "\nclasses=" << p.classes << "\ncls=" << p.cls << "\nmusic=" << p.settings.music << "\nsfx=" << p.settings.sfx
-      << "\ncomfort=" << (p.settings.comfort ? 1 : 0) << "\n";
+      << "\ncomfort=" << (p.settings.comfort ? 1 : 0) << "\nvignette=" << (p.settings.vignette ? 1 : 0)
+      << "\nbench=" << p.benchTank << "," << p.benchEngine << "," << p.benchArmor << "," << p.benchAmmo << "\n";
     for (int i = 0; i < 16; ++i) o << "stat" << i << "=" << p.stats[i] << "\n";
     for (int i = 0; i < 3; ++i) {
         const Quest& q = p.quests[i];
@@ -204,6 +205,8 @@ bool parseProgress(const std::string& text, Progress& p) {
         else if (k == "music") q.settings.music = std::clamp((float)std::atof(v.c_str()), 0.0f, 1.0f);
         else if (k == "sfx") q.settings.sfx = std::clamp((float)std::atof(v.c_str()), 0.0f, 1.0f);
         else if (k == "comfort") q.settings.comfort = n != 0;
+        else if (k == "vignette") q.settings.vignette = n != 0;
+        else if (k == "bench") { int a[4] = {0, 0, 0, 0}; std::sscanf(v.c_str(), "%d,%d,%d,%d", &a[0], &a[1], &a[2], &a[3]); q.benchTank = std::clamp(a[0], 0, 2); q.benchEngine = std::clamp(a[1], 0, 2); q.benchArmor = std::clamp(a[2], 0, 2); q.benchAmmo = std::clamp(a[3], 0, 2); }
         else if (k.rfind("stat", 0) == 0) { const int i = std::atoi(k.c_str() + 4); if (i >= 0 && i < 16) q.stats[i] = (int)n; }
         else if (k.rfind("quest", 0) == 0) {
             const int i = std::atoi(k.c_str() + 5);
