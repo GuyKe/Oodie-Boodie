@@ -3,6 +3,7 @@
 #include "game/fright.h"
 #include "game/husk.h"
 #include "game/map.h"
+#include "game/pet.h"
 #include "game/match.h"
 #include "game/save.h"
 #include "game/things.h"
@@ -50,6 +51,8 @@ public:
     Gore& gore() { return gore_; }
     Ambient& ambient() { return ambient_; }
     Fright& fright() { return fright_; }
+    Pet& pet() { return pet_; }
+    bool petOut() const { return save_.buddyOn && zone_ == Z_FACILITY; }   // the regular game only
     const glm::vec3& noteAt(int i) const { return noteAt_[i]; }
     int reading() const { return noteT_ > 0 ? note_ : -1; }
     std::vector<int>& pack() { return pack_; }
@@ -93,6 +96,7 @@ private:
     Gore gore_;
     Ambient ambient_;
     Fright fright_;
+    Pet pet_;
     glm::vec3 noteAt_[kNoteCount]{};
     int note_ = 0;
     float noteT_ = 0;

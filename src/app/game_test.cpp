@@ -637,6 +637,41 @@ static void testMisc() {
         const int held = s.g.handItem(1);
         check(held >= 0 && s.g.items().list[(size_t)held].type == L_GLOW && s.g.items().list[(size_t)held].spent, "the trigger cracks it alight");
     }
+    {   // the monster plushie: bought, follows, picked up and thrown, not in Be the Monster
+        Sim s(21);
+        s.g.setHusk(false);
+        s.g.save().buddy = s.g.save().buddyOn = 1;
+        s.go({50, 0.5f, 72});
+        s.g.pet().place(s.in.head);
+        float high = 0, moved = 0;
+        vec3 was = s.g.pet().pos;
+        for (int i = 0; i < 90 * 8; ++i) { s.step(); high = std::max(high, s.g.pet().pos.y); moved += xzDist(was, s.g.pet().pos); was = s.g.pet().pos; }
+        check(high > kPetRadius + 0.12f && moved > 2 && xzDist(was, s.in.head) < 2.5f, "it bounces around you");
+        s.go({50, 0.5f, 67});
+        s.step(90 * 8);
+        check(xzDist(s.g.pet().pos, s.in.head) < 2.5f, "and follows where you go");
+        s.in.hands[1].squeeze = 0;
+        s.step(2);
+        s.in.hands[1].pos = s.g.pet().pos;
+        s.in.hands[1].squeeze = 1;
+        s.step(3);
+        s.in.hands[1].pos = s.in.head + vec3(0.2f, 0.2f, 0);
+        s.step(10);
+        check(s.g.pet().held == 1 && glm::length(s.g.pet().pos - s.in.hands[1].pos) < 0.15f, "it can be picked up");
+        for (int i = 0; i < 8; ++i) { s.in.hands[1].pos.z += 0.05f; s.step(); }
+        s.in.hands[1].squeeze = 0;
+        s.in.hands[1].pos.z += 0.05f;   // the hand is still moving as it opens
+        s.step();
+        check(s.g.pet().held < 0 && s.g.pet().vel.z > 2, "and thrown");
+        s.step(90 * 6);
+        check(s.g.pet().pos.y > 0 && s.g.pet().pos.y < 1.5f && xzDist(s.g.pet().pos, s.in.head) < 3, "it lands and comes back");
+        Save b;
+        check(storeSave("pet_test.txt", s.g.save()) && loadSave("pet_test.txt", b) && b.buddy == 1 && b.buddyOn == 1, "it stays bought");
+        std::remove("pet_test.txt");
+        check(s.g.petOut(), "out in the facility");
+        toRound(s, 0);
+        check(!s.g.petOut(), "but not in Be the Monster");
+    }
     {   // contracts
         Sim s(17);
         const vec3 bowl = s.g.map(0).marker("sell")->pos;
@@ -668,7 +703,7 @@ static void testMisc() {
         }
     }
     {   // rigs
-        for (int k = 0; k < MODEL_COUNT; ++k) {
+        for (int k = 0; k < kRigged; ++k) {
             const Rig& r = Rig::get(k);
             RigInput in;
             in.eye = {3, 1.0f, 2};

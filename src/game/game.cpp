@@ -28,7 +28,7 @@ void Game::init(const Save& s, uint32_t seed) {
     placeNotes();
     placeHeart();
     ev_.push_back({GameEvent::Teleport, 0, maps_[0].marker("spawn")->pos, 1});
-    say("Welcome to Sector 9. The danger zone is behind the airlock.", 6);
+    pet_.place(maps_[0].marker("spawn")->pos + Y * 0.3f);
 }
 
 bool Game::takeStatic(std::vector<vec3>& p, std::vector<uint32_t>& i) {
@@ -171,6 +171,7 @@ void Game::arrive() {   // the fade is black: swap maps
     first_ = true;
     meInit_ = false;
     room_ = std::max(0, maps_[zone_].roomAt(tp.pos + Y * 0.5f));
+    pet_.place(tp.pos + Y * 0.3f);
     ev_.push_back(tp);
 }
 void Game::ownBody(const vec3& at, const vec3& n) {
@@ -280,9 +281,12 @@ void Game::hands(float dt) {
         }
         wasTouch_[h] = in_.touch[h];
         lastVel_[h] = in.vel;
-        if (grip && !wasGrip_[h] && hand_[h] < 0 && free) {
+        if (grip && !wasGrip_[h] && hand_[h] < 0 && free && !(petOut() && pet_.held == h)) {
             const int k = items_.nearest(in.pos, 0.17f);
-            if (k < 0 && readNote(in.pos)) {
+            if (k < 0 && petOut() && pet_.grab(h, in)) {
+                sfx(ev_, SND_SQUEAK, in.pos, 0.35f, 1.4f);
+                ev_.push_back({GameEvent::Haptic, h, {}, 0.3f});
+            } else if (k < 0 && readNote(in.pos)) {
             } else if (k >= 0) {
                 hand_[h] = k;
                 Item& it = items_.list[k];
@@ -456,6 +460,7 @@ void Game::update(const Input& in) {
     doors(dt);
     bloodyHands(dt);
     hands(dt);
+    if (petOut()) pet_.update(dt, maps_[zone_].bakeWorld, in_.head, in_.hands, caught(), ev_);
     std::vector<Bang> bangs;
     CollisionWorld& w = maps_[zone_].bakeWorld;
     items_.update(dt, w, maps_[zone_], bangs, &ev_);
@@ -566,8 +571,8 @@ void Game::panels() {
     auto price = [&](uint32_t owned, int worn, int k, const ShopItem& it) { return worn == k ? std::string("WORN") : owned >> k & 1u ? std::string("WEAR") : std::to_string(it.cost) + " COINS"; };
     auto coins = [&](float x, float y) { ui_.text(x, y, 0.05f, std::to_string(save_.coins) + " COINS", amber, 0, 1.2f); };
     if (const Marker* k = near("wardrobe", 9)) {
-        ui_.begin(b, k->pos, k->yaw, 2.7f, 1.55f, "WARDROBE", amber);
-        coins(1.0f, 0.70f);
+        ui_.begin(b, k->pos, k->yaw, 2.7f, 1.95f, "WARDROBE", amber);
+        coins(1.0f, 0.90f);
         for (int i = 0; i < kHats; ++i) {
             const float x = -1.06f + (i % 5) * 0.53f, y = 0.42f - (i / 5) * 0.34f;
             if (ui_.button(x, y, 0.48f, 0.15f, kHatShop[i].name, save_.hat == i ? green : save_.hats >> i & 1u ? blue : amber, true, save_.hat == i)) buy(save_.hats, save_.hat, i, kHatShop[i], k->pos);
@@ -579,7 +584,21 @@ void Game::panels() {
             if (ui_.button(x, -0.43f, 0.7f, 0.17f, kFurShop[i].name, save_.fur == i ? green : save_.furs >> i & 1u ? blue : amber, true, save_.fur == i)) buy(save_.furs, save_.fur, i, kFurShop[i], k->pos);
             ui_.text(x, -0.57f, 0.035f, price(save_.furs, save_.fur, i, kFurShop[i]), grey);
         }
-        ui_.text(0, -0.70f, 0.035f, "the mirror is behind you", grey);
+        const std::string label = !save_.buddy ? "MONSTER PLUSHIE   " + std::to_string(kPlushieCost) + " COINS" : save_.buddyOn ? std::string("PLUSHIE: FOLLOWING YOU") : std::string("PLUSHIE: CALL IT");
+        if (ui_.button(save_.buddy ? -0.45f : 0.0f, -0.73f, 1.5f, 0.17f, label, save_.buddyOn ? green : save_.buddy ? blue : amber, true, save_.buddyOn != 0)) {
+            if (!save_.buddy) {
+                if (save_.coins < kPlushieCost) { sfx(ev_, SND_BUZZ, k->pos, 0.8f); say("You need " + std::to_string(kPlushieCost - save_.coins) + " more coins", 2); }
+                else { save_.coins -= kPlushieCost; save_.buddy = save_.buddyOn = 1; saveWanted_ = true; pet_.place(in_.head); sfx(ev_, SND_LEVELUP, k->pos, 0.8f); say("The monster plushie is yours", 2.5f); }
+            } else {
+                save_.buddyOn = !save_.buddyOn;
+                if (save_.buddyOn) pet_.place(in_.head);
+                pet_.held = -1;
+                saveWanted_ = true;
+                sfx(ev_, SND_CONFIRM, k->pos, 0.7f);
+            }
+        }
+        if (save_.buddy && ui_.button(0.85f, -0.73f, 0.8f, 0.17f, std::string("COLOUR: ") + kPlushieNames[save_.buddySkin], blue)) { save_.buddySkin = (save_.buddySkin + 1) % kPlushieSkins; saveWanted_ = true; sfx(ev_, SND_CONFIRM, k->pos, 0.6f, 1.2f); }
+        ui_.text(0, -0.89f, 0.035f, "the mirror is behind you", grey);
         ui_.end();
     }
     if (const Marker* k = near("monsters", 9)) {
@@ -846,6 +865,19 @@ void Game::picture(SceneFrame& s, MeshData& dyn) {
         for (int k = 0; k < 2 && !a.monster; ++k) { const int part = k ? PART_ARM_R : PART_ARM_L; if (!(a.parts & part)) { const vec3 w = Rig::get(MODEL_PLAYER).wound(a.pose, part), d = w - Rig::get(MODEL_PLAYER).point(a.pose, 2); Gore::stump(b, w, glm::length(d) > 0.02f ? d : Y, 0.95f, part, t); } }
     }
     for (int k = 0; alive && k < 2; ++k) if (handMissing(k)) { const vec3 w = Rig::get(model).wound(me_, k ? PART_ARM_R : PART_ARM_L); Gore::stump(b, w, w - Rig::get(model).point(me_, 2) + Y * 0.02f, 0.95f, PART_ARM_L, t); }
+    if (petOut()) {
+        CharDraw p = pet_.draw(save_.buddySkin);
+        p.room = m.roomAt({pet_.pos.x, 0.5f, pet_.pos.z});
+        s.chars.push_back(p);
+    }
+    if (zone_ == Z_FACILITY) if (const Marker* k = m.marker("wardrobe")) if (xzDist(k->pos, in_.head) < 12) {   // the one on show, beside the hats' panel
+        const vec3 q = k->pos + vec3(-1.75f, -0.62f, -0.12f);
+        CharDraw p = plushieAt(q + Y * 0.02f, k->yaw + std::sin(t * 0.8f) * 0.7f, save_.buddySkin, 0.5f);
+        p.room = m.roomAt({q.x, 0.5f, q.z - 0.4f});
+        s.chars.push_back(p);
+        b.box(q - Y * 0.015f, {0.5f, 0.03f, 0.34f}, Mat(M_PANEL, vec3(0.85f), 0.1f, 1), 0.01f);
+        b.text("MONSTER PLUSHIE", q + Y * 0.62f + vec3(0, 0, -0.02f), -X, Y, 0.055f, vec3(1.0f, 0.7f, 0.25f), 1.8f);
+    }
     gore_.addChars(s.chars, m, in_.head);
     ambient_.addChars(s.chars, s.roomVisible, in_.head);
     gore_.draw(b, in_.head);

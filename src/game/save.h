@@ -4,6 +4,8 @@
 #include "game/types.h"
 
 // Everything that is kept between runs, and the shop's price list.
+constexpr int kPlushieCost = 500, kPlushieSkins = 4;
+extern const char* const kPlushieNames[kPlushieSkins];
 constexpr int kHats = 10, kFurs = 3, kMonsters = 6;
 struct ShopItem { const char* name; int cost; };
 extern const ShopItem kHatShop[kHats];        // 0 = no hat
@@ -24,6 +26,7 @@ struct Save {
     bool comfort = false;                        // no camera shake, shorter grabs
     std::string name = "APE";
     int deaths = 0, soldValue = 0, kills = 0, wins = 0, rounds = 0, bestHaul = 0;
+    int buddy = 0, buddyOn = 0, buddySkin = 0;   // the monster plushie: owned, out with you, colour
     int notes = 0;                               // torn pages read (bits)
     int contract = 0, progress = 0, contracts = 0;   // the order on the depot's board, how much of it is done, orders finished
     void clean();                                // repairs anything out of range

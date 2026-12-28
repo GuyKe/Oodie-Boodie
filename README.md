@@ -18,6 +18,7 @@ Behind the airlock lies the **danger zone**: 18 more rooms, from the cafeteria a
 - **It gets worse**: the lamps fail altogether, something stands at the end of the hall until you look at it, and you hear things behind you.
 - **Torn pages**: ten of them lie around the danger zone. Grip one to read it; each pays once.
 - **Glow sticks** by the airlock: trigger to crack one, then carry or throw it.
+- **Monster plushie**: 500 coins in the wardrobe, four colours. It hops after you in the facility and you can grab and throw it. It stays home in Be the Monster.
 - **Contracts** in the trade depot pay a bonus for selling a certain number of one thing.
 - Bodies, blood trails, rats, roaches, flies, dripping pipes, steam and sparking lamps fill the danger zone and the arenas.
 

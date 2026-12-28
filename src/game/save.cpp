@@ -7,6 +7,7 @@
 #include "game/things.h"
 #include "render/renderer.h"
 
+const char* const kPlushieNames[kPlushieSkins] = {"CRIMSON", "BLACK", "TEAL", "MOULD"};
 const ShopItem kHatShop[kHats] = {{"NO HAT", 0}, {"HARD HAT", 40}, {"PARTY CONE", 60}, {"HEADPHONES", 90}, {"CHEF HAT", 120}, {"TOP HAT", 180}, {"MINER LAMP", 220}, {"HALO", 350}, {"CROWN", 600}, {"PLUSH EARS", 260}};
 const ShopItem kFurShop[kFurs] = {{"BROWN", 0}, {"CHARCOAL", 80}, {"BLUE", 150}};
 const ShopItem kMonsterShop[kMonsters] = {{"PLUSH", 0}, {"BLACK PLUSH", 250}, {"MOULD PLUSH", 400}, {"THE HUSK", 600}, {"MOSS HUSK", 750}, {"ASH HUSK", 900}};
@@ -32,7 +33,10 @@ void Save::clean() {
     std::string n;
     for (char c : name) if (((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) && n.size() < 10) n += c;
     name = n.empty() ? "APE" : n;
-    for (int* v : {&deaths, &soldValue, &kills, &wins, &rounds, &bestHaul, &contract, &progress, &contracts, &notes}) *v = std::max(0, *v);
+    for (int* v : {&deaths, &soldValue, &kills, &wins, &rounds, &bestHaul, &contract, &progress, &contracts, &notes, &buddy, &buddyOn, &buddySkin}) *v = std::max(0, *v);
+    buddy = std::min(buddy, 1);
+    buddyOn = buddy ? std::min(buddyOn, 1) : 0;
+    buddySkin = std::min(buddySkin, kPlushieSkins - 1);
 }
 bool loadSave(const std::string& file, Save& s) {
     std::ifstream f(file);
@@ -45,7 +49,7 @@ bool loadSave(const std::string& file, Save& s) {
         if (k == "coins") i >> s.coins; else if (k == "hats") i >> s.hats; else if (k == "furs") i >> s.furs; else if (k == "monsters") i >> s.monsters;
         else if (k == "hat") i >> s.hat; else if (k == "fur") i >> s.fur; else if (k == "monster") i >> s.monster; else if (k == "music") i >> s.music;
         else if (k == "sfx") i >> s.sfx; else if (k == "comfort") i >> s.comfort; else if (k == "name") i >> s.name; else if (k == "deaths") i >> s.deaths;
-        else if (k == "sold") i >> s.soldValue; else if (k == "kills") i >> s.kills; else if (k == "wins") i >> s.wins; else if (k == "rounds") i >> s.rounds; else if (k == "haul") i >> s.bestHaul; else if (k == "notes") i >> s.notes;
+        else if (k == "sold") i >> s.soldValue; else if (k == "kills") i >> s.kills; else if (k == "wins") i >> s.wins; else if (k == "rounds") i >> s.rounds; else if (k == "haul") i >> s.bestHaul; else if (k == "notes") i >> s.notes; else if (k == "buddy") i >> s.buddy; else if (k == "buddyon") i >> s.buddyOn; else if (k == "buddyskin") i >> s.buddySkin;
         else if (k == "contract") i >> s.contract; else if (k == "progress") i >> s.progress; else if (k == "contracts") i >> s.contracts;
     }
     s.clean();
@@ -57,7 +61,7 @@ bool storeSave(const std::string& file, const Save& s) {
         std::ofstream f(tmp, std::ios::trunc);
         f << "FACILITY1\ncoins " << s.coins << "\nhats " << s.hats << "\nfurs " << s.furs << "\nmonsters " << s.monsters << "\nhat " << s.hat << "\nfur " << s.fur << "\nmonster " << s.monster
           << "\nmusic " << s.music << "\nsfx " << s.sfx << "\ncomfort " << s.comfort << "\nname " << s.name << "\ndeaths " << s.deaths << "\nsold " << s.soldValue << "\nkills " << s.kills
-          << "\nwins " << s.wins << "\nrounds " << s.rounds << "\nhaul " << s.bestHaul << "\ncontract " << s.contract << "\nprogress " << s.progress << "\ncontracts " << s.contracts << "\nnotes " << s.notes << "\n";
+          << "\nwins " << s.wins << "\nrounds " << s.rounds << "\nhaul " << s.bestHaul << "\ncontract " << s.contract << "\nprogress " << s.progress << "\ncontracts " << s.contracts << "\nnotes " << s.notes << "\nbuddy " << s.buddy << "\nbuddyon " << s.buddyOn << "\nbuddyskin " << s.buddySkin << "\n";
         f.flush();
         if (!f) return false;
     }

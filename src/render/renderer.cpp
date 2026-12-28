@@ -17,8 +17,8 @@
 using glm::vec3;
 using glm::vec4;
 
-const char* const kModelNames[MODEL_COUNT] = {"husk", "plush", "player"};
-const char* const kSkinNames[MODEL_COUNT][kSkinsPerModel] = {{"rust", "moss", "ash"}, {"crimson", "black", "mould"}, {"brown", "charcoal", "blue"}};
+const char* const kModelNames[MODEL_COUNT] = {"husk", "plush", "player", "plushie"};
+const char* const kSkinNames[MODEL_COUNT][kSkinsPerModel] = {{"rust", "moss", "ash", "-"}, {"crimson", "black", "mould", "-"}, {"brown", "charcoal", "blue", "-"}, {"crimson", "black", "teal", "mould"}};
 
 namespace {
 constexpr uint32_t kDynVerts = 140000, kDynIndices = 360000;
@@ -425,7 +425,7 @@ bool Renderer::loadAssets() {
         for (int s = 0; s < kSkinsPerModel + 2; ++s) {
             Image& i = im[src + s];
             const bool nrm = s == kSkinsPerModel;
-            if (!i.w) { if (s < kSkinsPerModel) return false; i = nrm ? flat : black; }
+            if (!i.w) { if (s < 3) return false; i = nrm ? flat : black; }   // only the plushie has a fourth colour
             Tex t;
             if (!texture({std::move(i)}, nrm ? U : S, true, false, t)) return false;
             charTex_.push_back(t);

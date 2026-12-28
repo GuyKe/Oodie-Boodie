@@ -9,14 +9,16 @@ src, out = sys.argv[1], sys.argv[2]
 prev = sys.argv[3] if len(sys.argv) > 3 else None
 MODELS = [("husk", "husk/HuskApe/HuskApe", ["rust", "moss", "ash"], []),
           ("plush", "plush/PlushMonster/PlushMonster", ["crimson", "black", "mould"], ["normal", "glow"]),
-          ("player", "player/GorillaPlayer/GorillaPlayer", ["brown", "charcoal", "blue"], ["normal"])]
+          ("player", "player/GorillaPlayer/GorillaPlayer", ["brown", "charcoal", "blue"], ["normal"]),
+          ("plushie", "plushie/MonsterPlushie/MonsterPlushie", ["crimson", "black", "teal", "mould"], ["normal"])]   # no skeleton
 def yup(v): return (v[0], v[2], -v[1])
 for name, path, skins, extra in MODELS:
+    if not os.path.exists(os.path.join(src, path + ".fbx")): continue   # only what was handed in is converted again
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.fbx(filepath=os.path.join(src, path + ".fbx"))
-    arm = next(o for o in bpy.data.objects if o.type == "ARMATURE")
+    arm = next((o for o in bpy.data.objects if o.type == "ARMATURE"), None)
     ob = next(o for o in bpy.data.objects if o.type == "MESH")
-    bones = list(arm.data.bones)
+    bones = list(arm.data.bones) if arm else []
     order = []
     def visit(b):
         order.append(b)
@@ -38,19 +40,22 @@ for name, path, skins, extra in MODELS:
             ws = sorted(((g.weight, idx[gname[g.group]]) for g in me.vertices[vi].groups if gname.get(g.group) in idx and g.weight > 0), reverse=True)[:4]
             s = sum(w for w, _ in ws) or 1
             ws = [(w / s, j) for w, j in ws] + [(0.0, 0)] * (4 - len(ws))
+            if not order: ws = [(1.0, 0)] + [(0.0, 0)] * 3
             key = (vi, round(n[0], 3), round(n[1], 3), round(n[2], 3), round(u[0], 5), round(u[1], 5))
             if key not in vmap:
                 vmap[key] = len(verts)
                 verts.append(struct.pack("<8f4B4f", *p, *n, u[0], 1 - u[1], *[j for _, j in ws], *[w for w, _ in ws]))
             ind.append(vmap[key])
     with open(os.path.join(out, "models", name + ".omdl"), "wb") as f:
-        f.write(b"OMD1" + struct.pack("<3I", len(order), len(verts), len(ind)))
+        f.write(b"OMD1" + struct.pack("<3I", max(1, len(order)), len(verts), len(ind)))
+        if not order: f.write(struct.pack("<24si6f", b"root", -1, 0, 0, 0, 0, 1, 0))
         for b in order:
             f.write(struct.pack("<24si6f", b.name.encode(), idx[b.parent.name] if b.parent else -1, *yup(arm.matrix_world @ b.head_local), *yup(arm.matrix_world @ b.tail_local)))
         f.write(b"".join(verts)); f.write(struct.pack("<%dI" % len(ind), *ind))
     print(name, len(order), "bones", len(verts), "verts", len(ind) // 3, "tris")
     for s in skins + extra:
         im = Image.open(os.path.join(src, path + "_" + s + ".png")).convert("RGB")
+        if max(im.size) > 1024: im = im.resize((1024, 1024), Image.LANCZOS)
         im.save(os.path.join(out, "tex", "%s_%s.jpg" % (name, s)), quality=93, subsampling=0)
     if prev:
         sc = bpy.context.scene
