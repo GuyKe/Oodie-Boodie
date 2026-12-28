@@ -386,13 +386,15 @@ int runRenderScene(int argc, char** argv) {
             else if (n == "pcboard") { s.in.head = home + vec3(0, 0.85f, -4.2f); s.restHands(); lookAt(s.g.map().marker("missions")->pos); s.step(10); }
             else if (n == "pcheroes") { s.look = glm::normalize(vec3(0, 0.05f, 1)); s.step(10); }
             else {
-                const int k = n == "pcfly" ? 1 : n == "pcsky" ? 4 : n == "pcthumb" ? 1 : 3;
+                const int k = n == "pcfly" || n == "pcthumb" || n == "pcearth" ? 1 : n == "pcsky" ? 4 : n == "pcmoon" ? 0 : n == "pcice" ? 2 : n == "pcdark" ? 5 : 3;
                 s.g.planetsStart(k);
                 Game::Pc& p = s.g.pc();
                 const vec3 mid = (p.pair.b[0].pos + p.pair.b[1].pos) * 0.5f, dir = glm::normalize(mid - home);
                 const float R = p.pair.b[0].r;
                 if (n == "pcfly") { put(mid - dir * 150.0f); p.vel = dir * 40.0f; }
                 else if (n == "pcsky") put(mid - dir * 260.0f);
+                else if (n == "pcearth" || n == "pcmoon" || n == "pcice" || n == "pclava" || n == "pcdark") put(p.pair.b[0].pos - dir * (R * 2.3f));
+                else if (n == "pcwalk") { const vec3 q = p.pair.b[0].pos; put(q - dir * (R + 2.2f)); }
                 else if (n == "pcthumb") {   // nearly touching, seen close
                     for (int i = 0; i < 2; ++i) p.pair.b[i].pos = mid + (p.pair.b[i].pos - mid) * (1.12f * R / glm::length(p.pair.b[i].pos - mid));
                     put(mid - dir * 62.0f);
@@ -407,7 +409,10 @@ int runRenderScene(int argc, char** argv) {
                         for (int h = 0; h < 2; ++h) { s.in.hands[h].squeeze = i > 90 * 5.5f ? 1.0f : 0.0f; s.in.hands[h].pos = s.in.head + in * 0.62f + up * 0.12f + side * (h ? 0.22f : -0.22f); s.in.hands[h].rot = glm::quat_cast(glm::mat3(lookRot(-in))); }
                         s.step(1);
                     }
-                } else for (int i = 0; i < 4; ++i) { lookAt(mid); s.step(2); }
+                } else if (n == "pcwalk") {
+                    const vec3 c = p.pair.b[0].pos, in = glm::normalize(c - s.in.head), side = glm::normalize(glm::cross(in, vec3(0, 1, 0))), up = glm::cross(side, in);
+                    s.look = glm::normalize(in * 0.45f + up * 0.89f); s.in.hands[0].pos = s.in.hands[1].pos = s.in.head - vec3(0, 3, 0); s.step(90 * 6);
+                } else for (int i = 0; i < 4; ++i) { lookAt(n == "pcearth" || n == "pcmoon" || n == "pcice" || n == "pclava" || n == "pcdark" ? p.pair.b[0].pos : mid); s.step(n.size() > 4 && i == 3 ? 90 * 6 : 2); }
                 if (n == "pcthumb") { p.state = Game::Pc::WON; p.broken = -1; p.vel = vec3(0); for (auto& q : p.pair.b) q.vel = vec3(0); s.step(90 * 10); p.bare = true; put(s.in.head); lookAt(mid); s.in.hands[0].pos = s.in.hands[1].pos = s.in.head - vec3(0, 3, 0); s.step(2); }
             }
         }

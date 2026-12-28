@@ -24,6 +24,7 @@ public:
         HandIn hands[2];
         bool touch[2] = {false, false};  // the hand rests on a surface
         bool lamp = false;               // button held: head lamp
+        bool a = false;                  // A on the right controller: fly
     };
     static constexpr int kPack = 8, kFuses = 3;
     static constexpr float kTitleTime = 14;
@@ -79,6 +80,8 @@ public:
         struct Rock { glm::vec3 pos, vel; float size, spin, life; };
         int state = NONE, mission = 0, sel = 0, broken = -1, beam = -1, pushed = 0;
         bool flying = false, bare = false;                   // bare: no signs in the sky (the menu picture)
+        bool cruise = false, wasA = false;                   // going where the right hand points, until A is clicked again
+        float flyT = 0;
         planets::Pair pair;
         glm::vec3 vel{0}, delta{0}, rel[2]{}, hitAt{0}, beamEnd{0};
         float wait = 0, left = 0, miss = 0, when = 0, safeT = 0, endT = 0, frozen = 0, cool = 0, punchT = 0, hitT = 0, flash = 0, pushing = 0, predictT = 0, rumbleT = 0, windT = 0;

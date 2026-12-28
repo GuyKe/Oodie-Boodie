@@ -12,7 +12,7 @@ rooftop, where the games page has LEAVE TO LOBBY.
 
 ## Planets Collide
 You are a flying ape hero, and two worlds are falling into each other. You start on the roof of a tower on your own earth.
-- **Fly**: hold both triggers to take off, then point your fists where you want to go. Let go to hover. Both fists out in open space is a warp. Land on the roof to walk again.
+- **Fly**: click **A** and you go where your right hand points; click A again to stop and hover (you also stop by yourself on reaching a world). Hold the right trigger in open space to warp. Point down at the roof to land and walk again.
 - **Missions** board: the tutorial (twin moons), then twin earths, ice, lava, ringed giants and the last two, each farther out and bigger. They start falling once you are on your way.
 - **Push**: with a hand on a world, hold both grips; stretching your arms out pushes harder. When the two are going to miss, let go. The dotted lines show where they are heading.
 - **Or break one**: punch it until its core gives out.

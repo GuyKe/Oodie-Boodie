@@ -122,6 +122,7 @@ target_include_directories(oodie_core SYSTEM PRIVATE third_party)
 target_compile_definitions(oodie_core PUBLIC XR_USE_GRAPHICS_API_VULKAN GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_ENABLE_EXPERIMENTAL)
 target_link_libraries(oodie_core PUBLIC openxr_loader glm::glm)
 if(ANDROID)
+  target_compile_options(oodie_core PRIVATE -O2)   # the debug APK would otherwise run the game unoptimised
   target_compile_definitions(oodie_core PUBLIC XR_USE_PLATFORM_ANDROID VK_USE_PLATFORM_ANDROID_KHR)
   target_link_libraries(oodie_core PUBLIC vulkan android log aaudio)
 else()

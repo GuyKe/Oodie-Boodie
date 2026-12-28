@@ -148,6 +148,7 @@ void App::tick() {
             gi.lamp |= frame.hands[h].active && frame.hands[h].secondary > 0.8f;
         }
         loco_.setFlying(game_.flying());
+        gi.a = frame.hands[1].active && frame.hands[1].primary > 0.8f;
         game_.update(gi);
         loco_.setFlying(game_.flying());
         loco_.shift(game_.flight());

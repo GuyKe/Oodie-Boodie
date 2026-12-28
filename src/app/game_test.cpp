@@ -96,15 +96,21 @@ static void testPlanets() {
         check(s.g.zone() == Z_PLANETS && !s.g.flying() && !s.g.danger() && s.g.ambient().bodies().empty(), "you arrive on the rooftop, on your feet");
         s.in.head = vec3(kSize / 2, 0.8f, kSize / 2);
         s.restHands();
-        const glm::quat up = glm::angleAxis(1.5708f + 0.3367f, vec3(1, 0, 0));   // fists to the sky
-        for (HandIn& h : s.in.hands) { h.rot = up; h.trigger = 1; }
+        const glm::quat up = glm::angleAxis(1.5708f + 0.3367f, vec3(1, 0, 0));   // the right hand to the sky
+        s.in.hands[1].rot = up;
         const float y = s.in.head.y;
+        auto clickA = [&] { s.in.a = true; s.step(3); s.in.a = false; };
+        clickA();
         s.step(90 * 3);
-        check(s.g.flying() && s.in.head.y > y + 40, "both triggers and you are away: " + std::to_string((int)s.in.head.y) + " m up");
+        check(s.g.flying() && s.in.head.y > y + 40, "one click of A and you are away: " + std::to_string((int)s.in.head.y) + " m up");
+        clickA();
         const vec3 at = s.in.head;
-        for (HandIn& h : s.in.hands) h.trigger = 0;
         s.step(90 * 3);
-        check(s.g.flying() && glm::length(s.g.pc().vel) < 1 && glm::length(s.in.head - at) < 25, "let go and you hang there");
+        check(s.g.flying() && glm::length(s.g.pc().vel) < 1 && glm::length(s.in.head - at) < 25, "click again and you hang there");
+        s.in.hands[1].rot = glm::angleAxis(-1.5708f + 0.3367f, vec3(1, 0, 0));   // down at the roof
+        clickA();
+        s.step(90 * 8);
+        check(!s.g.flying(), "point at the roof and you land");
         s.g.planetsStart(0);
         Game::Pc& p = s.g.pc();
         check(p.state == Game::Pc::RUN && p.miss <= 0 && p.wait > 3, "the tutorial's moons are on a collision course, and wait for you");
