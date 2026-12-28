@@ -10,7 +10,7 @@
 #include "game/things.h"
 #include "game/ui.h"
 
-enum Zone { Z_FACILITY, Z_LOBBY, Z_ARENA0, Z_ARENA1, Z_ARENA2, Z_SANDBOX, Z_COUNT };
+enum Zone { Z_FACILITY, Z_LOBBY, Z_ARENA0, Z_ARENA1, Z_ARENA2, Z_SANDBOX, Z_HUB, Z_COUNT };
 
 // The whole game above the engine. It never touches Vulkan calls, OpenXR or the sound device: it gets hands and a head, and
 // hands back events, a picture description and collision meshes.
@@ -28,7 +28,7 @@ public:
     static constexpr float kTitleTime = 14;
     enum Phase { N_REST, N_FIND, N_ESCAPE };   // of the night
 
-    void init(const Save& s, uint32_t seed);
+    void init(const Save& s, uint32_t seed, bool startInHub = false);   // the app starts in the H.O.B.S. room
     void update(const Input& in);
     // the picture: s.viewProj, s.eye and s.time must be set
     void picture(SceneFrame& s, MeshData& dynamic);
@@ -62,6 +62,14 @@ public:
     float charge() const { return charge_; }
     void setCharge(float c) { charge_ = c; }
     void setNight(int n);                                    // starts that night from the beginning
+    // the watch and its screen (hobs.cpp)
+    enum HobsPage { HOBS_GAMES, HOBS_GAME, HOBS_AVATAR, HOBS_SETTINGS, HOBS_STATS };
+    bool hobsOpen() const { return hobs_.open; }
+    bool hobsBooting() const { return hobs_.open && hobs_.t < hobs_.boot; }
+    int hobsPage() const { return hobs_.page; }
+    bool watchUsable() const { return zone_ == Z_HUB || (zone_ == Z_FACILITY && !danger() && !caught()); }
+    glm::vec3 watchPos() const;                              // on the back of the left wrist
+    glm::vec3 hobsPoint(float u, float v, float lift = 0) const;   // on the curved screen: u along it, v up; lift towards the player
     std::string objective() const;
     float titleLeft() const { return titleT_; }
     float echo() const { return zone_ == Z_FACILITY ? 0.25f + 0.65f * gloom_ : zone_ >= Z_ARENA0 && zone_ <= Z_ARENA2 ? 0.7f : 0.25f; }
@@ -85,6 +93,12 @@ public:
 
 private:
     void hands(float dt);
+    void hobsUpdate(float dt, HandIn ui[2]);                 // watch tap, pointing; takes the trigger away from panels behind the screen
+    void hobsPanels(Builder& b);
+    void hobsPicture(SceneFrame& s, Builder& b);
+    void hobsOpenNow();
+    void hobsClose();
+    void watch(Builder& b);
     void doors(float dt);
     void panels();
     void arrive();
@@ -146,6 +160,19 @@ private:
     bool panicSaid_ = false;
     std::string card_, cardSub_;
     glm::vec3 cardCol_{1}, blip_[4]{};
+    struct Hobs {
+        bool open = false, booted = false, everOpened = false, armed = true;
+        int page = HOBS_GAMES;
+        float t = 0, boot = 3.0f, yaw = 0, hintT = 2.0f;
+        glm::vec3 axis{0};                    // the screen is part of a cylinder round this upright line
+        bool was[2] = {}, click[2] = {}, hit[2] = {};
+        float u[2] = {}, v[2] = {}, depth[2] = {};   // where each hand points; depth: of the fingertip from the axis
+        glm::vec3 tip[2]{};
+        int hover[2] = {-1, -1}, last[2] = {-1, -1}, id = 0;
+    } hobs_;
+    bool hobsButton(Builder& b, float u, float v, float w, float h, const std::string& label, const glm::vec3& col, bool enabled = true, bool lit = false);
+    void hobsRect(Builder& b, float u, float v, float w, float h, int layer, const glm::vec3& col, float alpha, float lift, float glow = 0, glm::vec4 uv = glm::vec4(0, 0, 1, 1), int flags = 2) const;
+    void hobsText(Builder& b, float u, float v, float h, const std::string& s, const glm::vec3& col, int align = 0, float glow = 0.7f, float lift = 0.012f) const;
     Match match_;
     Ui ui_;
     MeshData uiMesh_;

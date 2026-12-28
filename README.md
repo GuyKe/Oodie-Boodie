@@ -3,8 +3,14 @@
 A native (no engine) VR arm-locomotion horror game for Meta Quest 3: C++20, OpenXR, Vulkan multiview.
 Swing your arms to move like a gorilla. You are a legless ape.
 
+## H.O.B.S.
+The game opens in the **H.O.B.S. room** (Helpful Oodie Boodie Services). Tap the watch on your left wrist with your right hand and a curved screen
+of light unfolds: **GAMES** (Sector 9: the facility, with its description and PLAY), **AVATAR** (hats, fur, monster, plushie, badge), **SETTINGS** and **STATS**.
+Point and pull the trigger, or push a fingertip through a button. The watch also works in the facility's safe zone, where the game's page has
+LEAVE TO LOBBY. The facility is the only game so far.
+
 ## The facility
-You start in the **safe zone**: the atrium, the **wardrobe** (hats on stands, fur, monsters, a mirror), the **computer room**
+You arrive in the **safe zone**: the atrium, the **wardrobe** (hats on stands, fur, monsters, a mirror), the **computer room**
 (camera map, name, settings, records), the **trade depot** and the **game room**.
 Behind the airlock lies the **danger zone**: 18 more rooms, from the cafeteria and the laboratory to the reactor, the vault, the old tunnel and the Nest.
 
@@ -47,8 +53,8 @@ Hands move you. Grip: hold. Trigger: press a panel you point at. B/Y: head lamp.
 
 ## Build / test
 Desktop: `mkdir build && cd build && cmake .. -G Ninja && ninja`
-Headless tests: `./oodie_boodie --game-test [maps|husk|match|misc|nights]`, `./oodie_boodie --loco-test`
-Pictures: `--render-map <zone> <out.ppm> ex ey ez ax ay az`, `--render-scene <name> <out.ppm>` (hunt, scare2.9, title, stalk3, bite1.0, closing3, behind, words, escape, wardrobe, statue, lobby, rip0, corpse4, own, at:x,y,z,tx,ty,tz, ...)
+Headless tests: `./oodie_boodie --game-test [maps|husk|match|misc|nights|hobs]`, `./oodie_boodie --loco-test`
+Pictures: `--render-map <zone> <out.ppm> ex ey ez ax ay az`, `--render-scene <name> <out.ppm>` (hunt, hub, hobsgames, hobsgame, hobsavatar, hobswatch, scare2.9, title, stalk3, bite1.0, closing3, behind, words, escape, wardrobe, statue, lobby, rip0, corpse4, own, at:x,y,z,tx,ty,tz, ...)
 After changing a map's shape or lamps, bake its light: `./oodie_boodie --bake-light ../assets/light [zone]`, then build again.
 Android (Quest): `cd android && ./gradlew assembleDebug`
 

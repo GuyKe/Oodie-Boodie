@@ -113,7 +113,7 @@ ShotStage::~ShotStage() {
     vk.destroy();
 }
 
-void buildMap(Map& m, int zone) { if (zone == 0) facility::build(m); else if (zone == Z_LOBBY) btm::buildLobby(m); else if (zone == Z_SANDBOX) btm::buildSandbox(m); else btm::buildArena(m, zone - Z_ARENA0); }
+void buildMap(Map& m, int zone) { if (zone == 0) facility::build(m); else if (zone == Z_LOBBY) btm::buildLobby(m); else if (zone == Z_SANDBOX) btm::buildSandbox(m); else if (zone == Z_HUB) hub::build(m); else btm::buildArena(m, zone - Z_ARENA0); }
 
 int runBake(int argc, char** argv) {   // --bake-light <folder> [zone]
     if (argc < 1) return 1;
@@ -199,7 +199,7 @@ int runRenderScene(int argc, char** argv) {
         sv.furs = 7;
         sv.monsters = 511;
         sv.name = "APE";
-        Sim s(31, sv);
+        Sim s(31, sv, n.rfind("hub", 0) == 0 || n.rfind("hobs", 0) == 0);
         const auto num = [&](size_t at) { return n.size() > at ? (float)std::atof(n.c_str() + at) : 0.0f; };
         vec3 cam(0), at(0);
         bool third = false;
@@ -358,6 +358,23 @@ int runRenderScene(int argc, char** argv) {
             for (int i = 0; i < 12; ++i) for (int j = 0; j < 12; ++j) for (int k = 0; k < 12; ++k) { const glm::quat r = glm::angleAxis(i * 0.5236f, vec3(0, 1, 0)) * glm::angleAxis(j * 0.5236f, vec3(1, 0, 0)) * glm::angleAxis(k * 0.5236f, vec3(0, 0, 1)); const glm::mat3 h = basisFromGrip(r, 0); const float v = glm::dot(h[1], -s.look) + 0.6f * glm::dot(h[2], side) + 0.4f * h[2].y; if (v > best) { best = v; q = r; } }
             s.in.hands[0].rot = q; s.step(150); }
         else if (n == "mask") { s.g.setHusk(false); s.g.save().best = 6; s.g.save().hats |= 1u << kMaskHat; s.g.save().hat = kMaskHat; const vec3 mc = s.g.map().mirror.center; s.go({mc.x + 1.0f, 0.95f, mc.z}); s.look = glm::normalize(vec3(-1, -0.05f, 0)); s.step(1400); }
+        else if (n.rfind("hub", 0) == 0) { s.look = glm::normalize(vec3(n == "hub2" ? 0.8f : 0.0f, 0.12f, n == "hub2" ? 0.5f : -1.0f)); s.step(120); }
+        else if (n.rfind("hobs", 0) == 0) {   // hobsboot, hobsgames, hobsgame, hobsavatar, hobswatch
+            s.look = glm::normalize(vec3(0, 0, -1)); s.step(60);
+            const vec3 side(1, 0, 0);
+            const vec3 want = glm::normalize(vec3(0, -0.45f, -1));
+            s.in.hands[0].pos = s.in.head + want * 0.34f;
+            float best = -9; glm::quat q(1, 0, 0, 0);   // the back of the hand towards the eyes
+            for (int i = 0; i < 12; ++i) for (int j = 0; j < 12; ++j) for (int k = 0; k < 12; ++k) { const glm::quat r = glm::angleAxis(i * 0.5236f, vec3(0, 1, 0)) * glm::angleAxis(j * 0.5236f, vec3(1, 0, 0)) * glm::angleAxis(k * 0.5236f, vec3(0, 0, 1)); const glm::mat3 h = basisFromGrip(r, 0); const float v = glm::dot(h[1], -want) + 0.6f * glm::dot(h[2], side) + 0.4f * h[2].y; if (v > best) { best = v; q = r; } }
+            s.in.hands[0].rot = q; s.look = want; s.step(5); s.in.hands[0].pos += s.in.head + want * 0.34f - s.g.watchPos(); s.step(5);
+            if (n != "hobswatch") s.look = glm::normalize(vec3(0, 0, -1));
+            if (n != "hobswatch") {
+                s.tapWatch(); s.step(n == "hobsboot" ? 130 : 90 * 4);
+                if (n == "hobsgame") s.press(-0.42f, -0.10f);
+                if (n == "hobsavatar") s.press(-0.20f, 0.34f);
+                s.in.hands[0].pos = s.in.head + vec3(-0.3f, -0.3f, -0.3f); s.in.hands[1].pos = s.in.head + vec3(0.3f, -0.3f, -0.3f); s.in.hands[1].rot = glm::quat(1, 0, 0, 0); s.step(3);
+            }
+        }
         else if (n.rfind("at:", 0) == 0) { float v[6] = {}; std::sscanf(n.c_str() + 3, "%f,%f,%f,%f,%f,%f", v, v + 1, v + 2, v + 3, v + 4, v + 5); s.g.setHusk(false); s.go({v[0], v[1], v[2]}); s.look = glm::normalize(vec3(v[3], v[4], v[5]) - s.in.head); s.step(200); }
         else { LOGE("no scene called %s", n.c_str()); return 1; }
         SceneFrame f;

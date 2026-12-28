@@ -15,23 +15,33 @@ bool App::init(const PlatformInfo& platform) {
         LOGE("Renderer init failed");
         return false;
     }
-    if (!renderer_.loadAssets()) { LOGE("The built-in textures or characters could not be loaded"); return false; }
     savePath_ = std::string(platform.dataPath ? platform.dataPath : ".") + "/facility.sav";
-    Save save;
-    if (!loadSave(savePath_, save)) LOGI("No save file yet (%s)", savePath_.c_str());
+    loader_ = std::thread([this] {
+        const auto t0 = std::chrono::steady_clock::now();
+        Save save;
+        if (!loadSave(savePath_, save)) LOGI("No save file yet (%s)", savePath_.c_str());
+        game_.init(save, (uint32_t)std::time(nullptr), true);
+        for (int z = 0; z < Z_COUNT; ++z) zones_.push_back(game_.map(z).zone());
+        LOGI("Maps built in %.1f s", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+        built_ = true;
+    });
+    return true;
+}
+
+bool App::finishLoading() {   // the graphics queue belongs to this thread
+    loader_.join();
     const auto t0 = std::chrono::steady_clock::now();
-    game_.init(save, (uint32_t)std::time(nullptr));
-    {
-        std::vector<ZoneMesh> zones;
-        size_t tris = 0;
-        for (int z = 0; z < Z_COUNT; ++z) { zones.push_back(game_.map(z).zone()); tris += game_.map(z).triangles(); }
-        if (!renderer_.setZones(zones)) { LOGE("The maps could not be uploaded"); return false; }
-        LOGI("Maps ready: %zu triangles in %d zones, %.1f s", tris, (int)Z_COUNT, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
-    }
+    if (!renderer_.loadAssets()) { LOGE("The built-in textures or characters could not be loaded"); return false; }
+    xr_.pollEvents();
+    size_t tris = 0;
+    for (int z = 0; z < Z_COUNT; ++z) tris += game_.map(z).triangles();
+    if (!renderer_.setZones(zones_)) { LOGE("The maps could not be uploaded"); return false; }
+    zones_ = {};
+    LOGI("Maps ready: %zu triangles in %d zones, uploaded in %.1f s", tris, (int)Z_COUNT, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
     takeCollision();
     audioOn_ = audio_.init();
     statsStart_ = std::chrono::steady_clock::now();
-    LOGI("Initialised. Waiting for the session to become ready...");
+    ready_ = true;
     return true;
 }
 
@@ -79,9 +89,19 @@ void App::handleEvents(const XrFrame& frame, const glm::vec3 handLocal[2]) {
 }
 
 void App::tick() {
+    if (failed_) return;
     xr_.pollEvents();
+    if (!ready_) {
+        if (built_ && !finishLoading()) { failed_ = true; return; }
+        if (!ready_) {
+            XrFrame idle;   // empty frames keep the headset's compositor content while we build
+            if (xr_.sessionRunning() && xr_.beginFrame(idle)) xr_.endFrame(idle, false);
+            else std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            return;
+        }
+    }
     audio_.setPaused(!xr_.sessionRunning());
-    if (!xr_.sessionRunning()) return;
+    if (!xr_.sessionRunning()) { std::this_thread::sleep_for(std::chrono::milliseconds(10)); return; }
 
     XrFrame frame;
     if (!xr_.beginFrame(frame)) return;  // blocks in xrWaitFrame: this is the vsync
@@ -186,6 +206,7 @@ void App::logStats(const XrFrame&) {
 }
 
 void App::shutdown() {
+    if (loader_.joinable()) loader_.join();
     audio_.shutdown();
     if (vk_.device) vkDeviceWaitIdle(vk_.device);
     renderer_.shutdown();

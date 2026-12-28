@@ -44,6 +44,105 @@ void Sim::click(const char* name, float x, float y) {
     step(1);
 }
 
+void Sim::tapWatch() {
+    in.hands[1].pos = g.watchPos() + Y * 0.3f;
+    step(2);
+    in.hands[1].pos = g.watchPos();
+    step(2);
+    in.hands[1].pos = g.watchPos() + Y * 0.3f;
+    step(2);
+}
+void Sim::press(float u, float v) {
+    const vec3 target = g.hobsPoint(u, v), from = in.head + (target - in.head) * 0.35f - vec3(0, 0.05f, 0);
+    const vec3 a = glm::normalize(vec3(0, -0.35f, -1)), d = glm::normalize(target - from);   // a hand points along rot * a
+    in.hands[1].pos = from;
+    const vec3 axis = glm::cross(a, d);
+    in.hands[1].rot = glm::angleAxis(std::acos(glm::clamp(glm::dot(a, d), -1.0f, 1.0f)), glm::length(axis) > 1e-4f ? glm::normalize(axis) : Y);
+    in.hands[1].trigger = 0;
+    step(2);
+    in.hands[1].trigger = 1;
+    step(2);
+    in.hands[1].trigger = 0;
+    step(2);
+}
+
+// ------------------------------------------------------------------------------------------------ the H.O.B.S. room
+static void testHobs() {
+    std::printf("H.O.B.S.\n");
+    {
+        Sim s(60, {}, true);
+        check(s.g.zone() == Z_HUB && !s.g.danger() && s.g.items().list.empty(), "a new player arrives in the H.O.B.S. room");
+        s.step(90 * 3);
+        check(s.g.titleLeft() >= Game::kTitleTime && !s.g.hobsOpen(), "the title waits, and the screen is off");
+        s.tapWatch();
+        check(s.g.hobsOpen() && s.g.hobsBooting(), "a tap on the watch starts H.O.B.S.");
+        s.step(90 * 4);
+        check(!s.g.hobsBooting() && s.g.hobsPage() == Game::HOBS_GAMES, "it boots into the games");
+        s.press(-0.42f, -0.10f);
+        check(s.g.hobsPage() == Game::HOBS_GAME, "the facility's picture opens its page");
+        s.press(-0.70f, -0.405f);
+        check(s.g.hobsPage() == Game::HOBS_GAMES, "and back");
+        s.tapWatch();
+        check(!s.g.hobsOpen(), "a second tap puts it away");
+        s.tapWatch();
+        s.step(90);
+        check(s.g.hobsOpen() && !s.g.hobsBooting(), "it is quicker the second time");
+        s.press(-0.42f, -0.10f);
+        s.press(0.54f, -0.405f);
+        s.step(90 * 2);
+        check(s.g.zone() == Z_FACILITY && !s.g.hobsOpen() && !s.g.items().list.empty(), "PLAY goes to the facility");
+        check(s.g.titleLeft() > 8 && s.g.titleLeft() < Game::kTitleTime, "where the title plays");
+        const Map& m = s.g.map(0);
+        check(xzDist(s.in.head, m.marker("spawn")->pos) < 0.5f, "at the usual starting place");
+        s.tapWatch();
+        s.step(90 * 2);
+        check(s.g.hobsOpen(), "the watch works in the safe zone");
+        s.press(-0.42f, -0.10f);
+        s.press(-0.19f, -0.405f);
+        s.step(90 * 2);
+        check(s.g.zone() == Z_HUB, "and leads back to the lobby");
+    }
+    {
+        Sim s(61, {}, true);
+        s.g.travel(Z_FACILITY);
+        s.step(90 * 2);
+        s.g.setHusk(false);
+        s.go({30, 0.6f, 54});
+        s.step(5);
+        s.tapWatch();
+        check(!s.g.hobsOpen(), "not in the danger zone");
+    }
+    {   // your ape, without going in
+        Save v;
+        v.coins = 3000;
+        Sim s(62, v, true);
+        s.tapWatch();
+        s.step(90 * 4);
+        s.press(-0.20f, 0.34f);
+        check(s.g.hobsPage() == Game::HOBS_AVATAR, "the avatar page");
+        s.press(0.035f, 0.215f);
+        check(s.g.save().hat == 1 && s.g.save().coins == 3000 - kHatShop[1].cost, "a hat is bought and worn");
+        s.press(0.19f, -0.085f);
+        check(s.g.save().fur == 1, "and fur");
+        s.press(0.84f, -0.19f);
+        s.press(0.23f, -0.19f);
+        check(s.g.save().monster == 1, "and a monster");
+        s.press(-0.22f, -0.295f);
+        check(s.g.save().buddy && s.g.save().buddyOn, "and the plushie");
+        SceneFrame f;
+        MeshData d;
+        f.eye[0] = f.eye[1] = s.in.head;
+        f.viewProj[0] = f.viewProj[1] = glm::mat4(1);
+        s.g.picture(f, d);
+        check(f.chars.size() >= 2 && d.v.size() > 1000 && d.v.size() < 140000, "you can see yourself while you choose");
+        s.press(0.20f, 0.34f);
+        s.press(-0.30f, 0.17f);
+        check(s.g.save().music < Save().music - 0.05f, "settings change");
+        s.press(0.91f, 0.48f);
+        check(!s.g.hobsOpen(), "X closes it");
+    }
+}
+
 // ------------------------------------------------------------------------------------------------ maps
 static void testMaps() {
     std::printf("Maps\n");
@@ -873,7 +972,7 @@ static void testMisc() {
             std::vector<GameEvent> ev;
             const vec3 eye = m.rooms[m.rooms.size() / 2].r.mid() + Y;
             for (int i = 0; i < 90 * 20; ++i) a.update(1 / 90.0f, m, eye, false, ev);
-            if (z == Z_LOBBY || z == Z_SANDBOX) { check(a.bodies().empty() && a.rats() == 0, m.name + " is clean"); continue; }
+            if (z == Z_LOBBY || z == Z_SANDBOX || z == Z_HUB) { check(a.bodies().empty() && a.rats() == 0, m.name + " is clean"); continue; }
             int out = 0;
             for (const auto& q : a.bodies()) { if (q.room < 0) ++out; for (const glm::mat4& w : q.pose.world) (void)w; }
             check(a.bodies().size() >= 4 && out == 0 && ev.size() < 400, m.name + ": " + std::to_string(a.bodies().size()) + " bodies, " + std::to_string(a.rats()) + " rats");
@@ -1191,6 +1290,7 @@ int runGameTest(const char* group) {
     if (g.empty() || g == "match") testMatch();
     if (g.empty() || g == "misc") testMisc();
     if (g.empty() || g == "nights") testNights();
+    if (g.empty() || g == "hobs") testHobs();
     std::printf("%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

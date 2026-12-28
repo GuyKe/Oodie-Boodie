@@ -8,7 +8,7 @@
 using glm::vec3;
 static const vec3 X(1, 0, 0), Y(0, 1, 0), Z(0, 0, 1);
 
-void Game::init(const Save& s, uint32_t seed) {
+void Game::init(const Save& s, uint32_t seed, bool startInHub) {
     save_ = s;
     save_.clean();
     rng_ = Rng(seed);
@@ -18,6 +18,7 @@ void Game::init(const Save& s, uint32_t seed) {
         facility::build(shared[Z_FACILITY]);
         btm::buildLobby(shared[Z_LOBBY]);
         btm::buildSandbox(shared[Z_SANDBOX]);
+        hub::build(shared[Z_HUB]);
         for (int k = 0; k < btm::kMaps; ++k) btm::buildArena(shared[Z_ARENA0 + k], k);
     }
     maps_ = shared;
@@ -30,8 +31,12 @@ void Game::init(const Save& s, uint32_t seed) {
     placeHeart();
     setNight(save_.night);
     fade_ = 1;
-    ev_.push_back({GameEvent::Teleport, 0, maps_[0].marker("spawn")->pos, 1});
-    pet_.place(maps_[0].marker("spawn")->pos + Y * 0.3f);
+    hobs_ = Hobs();
+    zone_ = startInHub ? Z_HUB : Z_FACILITY;
+    if (startInHub) items_.clear();   // they are filled again on the way in
+    const vec3 at = maps_[zone_].marker("spawn")->pos;
+    ev_.push_back({GameEvent::Teleport, 0, at, 1});
+    pet_.place(at + Y * 0.3f);
 }
 
 bool Game::takeStatic(std::vector<vec3>& p, std::vector<uint32_t>& i) {
@@ -65,7 +70,7 @@ bool Game::held(vec3& h) const {
 }
 float Game::restHeight() const {
     if (zone_ == Z_FACILITY) return room_ >= 0 && maps_[0].rooms[room_].safe ? 0.5f : 0.35f;
-    return zone_ == Z_LOBBY || zone_ == Z_SANDBOX ? 0.5f : 0.35f;
+    return zone_ == Z_LOBBY || zone_ == Z_SANDBOX || zone_ == Z_HUB ? 0.5f : 0.35f;
 }
 void Game::travel(int z) { if (travel_ < 0) { travel_ = z; ev_.push_back({GameEvent::Sfx, SND_ELEVATOR}); } }
 void Game::placeNotes() {   // one to a room, each in its own corner
@@ -144,6 +149,7 @@ void Game::arrive() {   // the fade is black: swap maps
     const int from = zone_;
     zone_ = travel_;
     travel_ = -1;
+    hobsClose();
     staticDirty_ = true;
     doorsDirty_ = true;
     lastDoorKey_ = -1;
@@ -157,7 +163,7 @@ void Game::arrive() {   // the fade is black: swap maps
     if (zone_ == Z_FACILITY) {
         match_.leave();
         tp.pos = maps_[0].marker("spawn")->pos;
-        if (from != Z_FACILITY) if (const Marker* k = maps_[0].marker("btm")) tp.pos = flat(k->pos) + vec3(-2.2f, 0, 2.6f);
+        if (from != Z_FACILITY && from != Z_HUB) if (const Marker* k = maps_[0].marker("btm")) tp.pos = flat(k->pos) + vec3(-2.2f, 0, 2.6f);
         husk_.reset(maps_[0], rng_, tp.pos);
         items_.fill(maps_[0], rng_);
         placeHeart();
@@ -169,6 +175,11 @@ void Game::arrive() {   // the fade is black: swap maps
         fear_ = 0;
         charge_ = 1;
         cardT_ = 0;
+        saveWanted_ = true;
+    } else if (zone_ == Z_HUB) {
+        match_.leave();
+        items_.clear();
+        tp.pos = maps_[Z_HUB].marker("spawn")->pos;
         saveWanted_ = true;
     } else {
         vec3 p{0};
@@ -488,7 +499,9 @@ void Game::update(const Input& in) {
     if (travel_ >= 0 && fade_ >= 1) arrive();
 
     uiMesh_ = MeshData();
-    ui_.frame(in_.hands, &ev_);
+    HandIn uiHands[2] = {in_.hands[0], in_.hands[1]};
+    hobsUpdate(dt, uiHands);
+    ui_.frame(uiHands, &ev_);
     body();
     doors(dt);
     bloodyHands(dt);
@@ -592,6 +605,8 @@ void Game::update(const Input& in) {
             if (!used && items_.list.size() < maps_[0].loot.size()) { Item it; it.type = rollLoot(sp.tier, rng_); it.pos = sp.pos + vec3(0, kLoot[it.type].radius + 0.02f, 0); it.spot = k; it.seed = rng_.next() | 1u; it.room = maps_[0].roomAt(it.pos); it.rest = false; items_.list.push_back(it); }
         }
         if (music != music_) { music_ = music; ev_.push_back({GameEvent::Music, music}); }
+    } else if (zone_ == Z_HUB) {
+        if (music_ != MUS_HUB) { music_ = MUS_HUB; ev_.push_back({GameEvent::Music, MUS_HUB}); }
     } else {
         PlayerView pv{in_.head, in_.look, in_.hands, &me_, &meIn_};
         const float red0 = match_.red;
@@ -627,6 +642,7 @@ void Game::panels() {
     auto price = [&](uint32_t owned, int worn, int k, const ShopItem& it) { return worn == k ? std::string("WORN") : owned >> k & 1u ? std::string("WEAR") : std::to_string(it.cost) + " COINS"; };
     auto coins = [&](float x, float y) { ui_.text(x, y, 0.05f, std::to_string(save_.coins) + " COINS", amber, 0, 1.2f); };
     shiftPanels(b);
+    hobsPanels(b);
     if (const Marker* k = near("wardrobe", 9)) {
         ui_.begin(b, k->pos, k->yaw, 2.7f, 2.2f, "WARDROBE", amber);
         coins(1.0f, 1.02f);
@@ -881,9 +897,10 @@ void Game::hud(Builder& b, float t) {
     if (sayT_ > 0 && !caught()) b.text(say_, in_.head + f * 1.5f - Y * 0.24f, r, Y, std::min(0.046f, 1.5f / std::max(1.0f, Builder::textWidth(say_, 1.0f))), vec3(1, 0.93f, 0.8f) * std::min(1.0f, sayT_ * 2), 0.8f);
     if (coinFx_ > 0) { const vec3 d = flatDir(in_.head, coinPos_); b.text(coinText_, coinPos_ + Y * (0.35f * (1.6f - coinFx_)), vec3(-d.z, 0, d.x), Y, 0.13f, amber, 2.5f); }
     // a small display on the back of the left wrist
-    if (!handMissing(0) && in_.hands[0].active && match_.playerAlive()) {
+    if (zone_ == Z_HUB) watch(b);
+    else if (!handMissing(0) && in_.hands[0].active && match_.playerAlive()) {
         const glm::mat3 h = basisFromGrip(in_.hands[0].rot, 0);
-        const vec3 up = h[2], n = h[1], rt = glm::cross(up, n), p = in_.hands[0].pos - up * 0.10f + n * 0.052f;
+        const vec3 up = h[2], n = h[1], rt = glm::cross(up, n), p = watchPos();
         const vec3 toEye = glm::normalize(in_.head - p);
         if (glm::dot(n, toEye) > 0.25f) {
             const glm::mat4 fr(glm::vec4(rt, 0), glm::vec4(up, 0), glm::vec4(n, 0), glm::vec4(p, 1));
@@ -1016,6 +1033,7 @@ void Game::picture(SceneFrame& s, MeshData& dyn) {
     drawNotes(b, s.roomVisible, t);
     for (const Door& d : m.doors) { const bool va = d.a < 0 || d.a >= (int)s.roomVisible.size() || s.roomVisible[d.a], vb = d.b < 0 || d.b >= (int)s.roomVisible.size() || s.roomVisible[d.b]; if (va || vb) drawDoor(b, d, false); }
     shiftPicture(s, b);
+    hobsPicture(s, b);
     hud(b, t);
     shiftHud(b);
     if ((int)s.chars.size() > kMaxChars) s.chars.resize(kMaxChars);

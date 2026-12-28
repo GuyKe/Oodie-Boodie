@@ -71,10 +71,10 @@ std::string Game::objective() const {
 
 void Game::shift(float dt) {
     cardT_ = std::max(0.0f, cardT_ - dt);
-    if (titleT_ > 0) {
+    if (titleT_ > 0 && zone_ == Z_FACILITY) {   // it waits for the first time in the building
         const float was = titleT_;
         titleT_ -= dt;
-        if (titleT_ > 1.5f && titleT_ < kTitleTime - 2 && zone_ == Z_FACILITY && xzDist(in_.head, maps_[0].marker("spawn")->pos) > 4.5f) titleT_ = 1.51f;   // nobody has to wait for it
+        if (titleT_ > 1.5f && titleT_ < kTitleTime - 2 && xzDist(in_.head, maps_[0].marker("spawn")->pos) > 4.5f) titleT_ = 1.51f;   // nobody has to wait for it
         if (was >= kTitleTime) { ev_.push_back({GameEvent::Sfx, SND_RUMBLE, {}, 0.9f, 0.9f}); ev_.push_back({GameEvent::Sfx, SND_SWELL, {}, 1.6f, 0.5f}); }
         if (was > 1.5f && titleT_ <= 1.5f) ev_.push_back({GameEvent::Sfx, SND_BREAKER, {}, 0.9f, 0.9f});
     }
@@ -366,7 +366,7 @@ void Game::shiftHud(Builder& b) {
     b.box({-0.05f + 0.05f * charge_, -0.0365f, 0.0024f}, {0.05f * charge_ + 0.0004f, 0.0018f, 0.0008f}, Glow(charge_ < 0.2f ? red : vec3(1.0f, 0.9f, 0.6f), charge_ < 0.2f && std::sin(time_ * 9) > 0 ? 0.4f : 2), 0);
     if (save_.charms) b.text("CHARM x" + std::to_string(save_.charms), {-0.032f, 0.0285f, 0.0025f}, X, Y, 0.0075f, red, 1.5f);
     if (!(save_.gear & GEAR_SCANNER)) return;
-    const vec3 c(0, 0.132f, 0.014f);   // the tracker: a little screen on the back of the hand, ahead is up
+    const vec3 c(0, 0.112f, -0.006f);   // the tracker: a little screen on the back of the hand, ahead is up
     b.cyl(c - Z * 0.012f, c - Z * 0.001f, 0.045f, 0.045f, 22, Mat(M_PLAIN, vec3(0.05f), 0.3f));
     b.cyl(c - Z * 0.001f, c + Z * 0.0004f, 0.040f, 0.040f, 22, Mat(M_PLAIN, {0.01f, 0.09f, 0.04f}, 0, 1, 0.8f));
     const float sweep = std::fmod(time_, 1.6f) / 1.6f;

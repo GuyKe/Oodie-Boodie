@@ -10,6 +10,8 @@ enum MatLayer : uint8_t {
 enum DecalLayer : uint8_t {
     D_SOFT, D_CONE, D_GRIME, D_STAIN, D_RUST, D_BLOOD, D_SMEAR, D_HAND, D_CLAW, D_CRACK, D_SCORCH, D_PUDDLE, D_EDGE, D_SHADOW, D_WEB, D_PAPER, D_GLASS, D_MOSS, D_SPARK,
     D_POSTER_HEAR, D_POSTER_QUIET, D_POSTER_PLUSH, D_POSTER_FRUIT, D_POSTER_VOLT, D_POSTER_BIO, D_POSTER_EXIT, D_POSTER_GEMS,
-    D_POOL, D_SPRAY, D_DRIP, D_SPECK, D_TRAIL, D_COUNT,
+    D_POOL, D_SPRAY, D_DRIP, D_SPECK, D_TRAIL,
+    D_THUMB, D_PANE,   // a picture of the facility, and the pane of a hologram
+    D_COUNT,
     D_FONT = 255   // glyphs come from the distance-field font instead
 };

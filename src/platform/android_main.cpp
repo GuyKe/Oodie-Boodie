@@ -32,8 +32,12 @@ void android_main(android_app* app) {
     if (!game.init(platform)) {
         LOGE("Startup failed");
         ANativeActivity_finish(app->activity);
+        while (!app->destroyRequested) { int events; android_poll_source* source; if (ALooper_pollOnce(-1, nullptr, &events, (void**)&source) >= 0 && source) source->process(app, source); }
+        game.shutdown();
+        return;
     }
 
+    bool finishing = false;
     while (!app->destroyRequested) {
         // Block for events while idle; poll without waiting once the XR session is running.
         for (;;) {
@@ -43,7 +47,7 @@ void android_main(android_app* app) {
             if (ALooper_pollOnce(timeout, nullptr, &events, (void**)&source) < 0) break;
             if (source) source->process(app, source);
         }
-        if (game.exitRequested()) ANativeActivity_finish(app->activity);
+        if (game.exitRequested() && !finishing) { finishing = true; ANativeActivity_finish(app->activity); }
         game.tick();
     }
     game.shutdown();
