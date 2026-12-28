@@ -294,6 +294,43 @@ static void toRound(Sim& s, int monster) {
     for (int i = 0; i < 300 && s.g.zone() == Z_LOBBY; ++i) s.step();
     for (int i = 0; i < 90 && s.g.travelling(); ++i) s.step();
 }
+static void testDens() {
+    Sim s(15);
+    lobby(s);
+    const Map& m = s.g.map();
+    check(m.markerCount("beast") == btm::kDens && m.markerCount("beastpanel") == btm::kDens, "each monster has a statue and a panel");
+    s.g.save().coins = 1000;
+    const vec3 spawn = m.marker("spawn")->pos;
+    bool rooms = true, walk = true;
+    for (int i = 0; i < btm::kDens; ++i) {
+        const vec3 at = m.marker("beast", i)->pos;
+        const int room = m.roomAt({at.x, 0.5f, at.z});
+        rooms &= room >= 0 && m.rooms[room].name == btm::kDenNames[i];
+        walk &= m.nav.connected(spawn, m.nav.nearest({at.x, 0, at.z - 1.8f}));
+    }
+    check(rooms, "each in its own room");
+    check(walk, "that you can walk into");
+    auto grab = [&](int i) {
+        const vec3 at = s.g.map().marker("beast", i)->pos;
+        s.go({at.x, 0.6f, at.z - 1.5f});
+        s.step(2);
+        s.in.hands[1].pos = at + vec3(0, 0.7f, -0.5f);
+        s.in.hands[1].squeeze = 1;
+        s.step(3);
+        s.in.hands[1].squeeze = 0;
+        s.step(2);
+    };
+    grab(1);
+    check(s.g.save().monster == 0 && s.g.save().coins == 1000, "grabbing one you do not own buys nothing");
+    grab(2);
+    check(s.g.save().monster == kNeedle && s.g.wearingMonster(), "grab a statue to equip it, and try it on in its room");
+    s.go({spawn.x, 0.6f, spawn.z});
+    s.step(2);
+    check(!s.g.wearingMonster(), "back in the hall you are an ape again");
+    s.go({3.5f, 0.6f, 19.2f});
+    s.click("beastpanel", 0, 0.30f);
+    check(s.g.save().monster == 0, "and the panels equip too");
+}
 static void testNeedle() {
     const Rig& rig = Rig::get(MODEL_PLAYER);
     check(Rig::get(MODEL_NEEDLE).needle() > 0.2f && Rig::get(MODEL_NEEDLE).needle() < 0.9f, "the needle arm has its point (" + std::to_string(Rig::get(MODEL_NEEDLE).needle()) + " m)");
@@ -366,6 +403,7 @@ static void testNeedle() {
 static void testMatch() {
     std::printf("Be the Monster\n");
     testNeedle();
+    testDens();
     {   // your chance grows until you are picked
         Sim s(9);
         lobby(s);

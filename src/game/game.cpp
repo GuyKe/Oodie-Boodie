@@ -400,6 +400,12 @@ void Game::doors(float dt) {
     if (key != lastDoorKey_) { lastDoorKey_ = key; doorsDirty_ = true; }
 }
 
+bool Game::wearingMonster() const {
+    if (match_.playerMonster()) return true;
+    if (zone_ != Z_LOBBY) return false;
+    const int room = maps_[Z_LOBBY].roomAt({in_.head.x, 0.5f, in_.head.z});
+    return room >= 0 && maps_[Z_LOBBY].rooms[room].name == btm::kDenNames[save_.monster / 3];
+}
 // ---------------------------------------------------------------------------------------------- the player's own body
 void Game::body() {
     const vec3 look = in_.look * Z;
@@ -408,7 +414,7 @@ void Game::body() {
     const float d = std::remainder(want - meYaw_, 6.2831853f), slack = 0.6f;
     if (std::fabs(d) > slack) meYaw_ += d - std::copysign(slack, d);
     meYaw_ += std::remainder(want - meYaw_, 6.2831853f) * std::min(1.0f, in_.dt * 1.5f);
-    const bool mon = match_.playerMonster();
+    const bool mon = wearingMonster();
     const int model = mon ? monsterModel(save_.monster) : MODEL_PLAYER;
     const float S = mon ? Match::kPlushScale : 1.0f;
     RigInput r;
@@ -714,6 +720,34 @@ void Game::panels() {
         b.box({0, 0.4f, -0.08f}, {0.05f, 0.4f, 0.04f}, prop::Dark, 0.01f);
         b.box({0, 0.02f, -0.06f}, {0.3f, 0.02f, 0.2f}, prop::Dark, 0.01f);
     }
+    for (int i = 0; zone_ == Z_LOBBY && i < btm::kDens; ++i) {   // each monster's room: pick a colour, or grab the statue
+        const int base = i * 3;
+        if (const Marker* k = m.marker("beast", i))
+            if (glm::length(k->pos - in_.head) < 3) for (int h = 0; h < 2; ++h) {
+                const bool g = in_.hands[h].gripping() && glm::length(in_.hands[h].pos - k->pos - Y * 0.7f) < 0.9f;
+                if (g && !denGrip_[h] && save_.monster / 3 != i) {
+                    int own = -1;
+                    for (int j = 2; j >= 0; --j) if (save_.monsters >> (base + j) & 1u) own = base + j;
+                    if (own >= 0) buy(save_.monsters, save_.monster, own, kMonsterShop[own], k->pos);
+                    else { sfx(ev_, SND_BUZZ, k->pos, 0.8f); say(std::string(kMonsterShop[base].name) + " costs " + std::to_string(kMonsterShop[base].cost) + " coins: buy it at the panel", 3); }
+                }
+                denGrip_[h] = g;
+            }
+        const Marker* k = m.marker("beastpanel", i);
+        if (!k || glm::length(k->pos - in_.head) > 5) continue;
+        ui_.begin(b, k->pos, k->yaw, 1.7f, 1.45f, btm::kDenNames[i], red);
+        coins(0, 0.52f);
+        for (int j = 0; j < 3; ++j) {
+            const int n = base + j;
+            const float y = 0.30f - j * 0.27f;
+            if (ui_.button(0, y, 1.1f, 0.16f, kMonsterShop[n].name, save_.monster == n ? green : save_.monsters >> n & 1u ? blue : red, true, save_.monster == n)) buy(save_.monsters, save_.monster, n, kMonsterShop[n], k->pos);
+            ui_.text(0, y - 0.12f, 0.035f, price(save_.monsters, save_.monster, n, kMonsterShop[n]), grey);
+        }
+        static const char* how[btm::kDens] = {"grip a victim and pull", "heavy hands: grip and pull", "stab with the right hand"};
+        ui_.text(0, -0.55f, 0.04f, how[i], vec3(0.95f));
+        ui_.text(0, -0.64f, 0.033f, "wear it in here to try it on", grey);
+        ui_.end();
+    }
     // the hats on their stands can simply be touched
     for (int i = 0; zone_ == Z_FACILITY && i < 6; ++i) {
         const Marker* k = m.marker("hat", i);
@@ -765,7 +799,15 @@ void Game::statues(std::vector<CharDraw>& out, Builder& b, float t) {
         if (room_ == m.find("WARDROBE") || xzDist(m.marker("fur")->pos, in_.head) < 16) for (int i = 0; i < m.markerCount("fur"); ++i) stand(*m.marker("fur", i), MODEL_PLAYER, i, 0, 1.0f, false);
         static const int show[6] = {1, 5, 6, 7, 8, 9};
         for (int i = 0; i < 6; ++i) if (const Marker* k = m.marker("hat", i)) if (xzDist(k->pos, in_.head) < 15) { auto s = b.at(k->pos + Y * (0.10f + 0.01f * std::sin(t * 1.4f + i)), t * 0.5f + i); drawHat(b, show[i], t); }
-    } else if (zone_ == Z_LOBBY) if (const Marker* k = m.marker("home")) stand(*k, MODEL_PLAYER, save_.fur, save_.hat, 1.25f, false);
+    } else if (zone_ == Z_LOBBY) {
+        if (const Marker* k = m.marker("home")) stand(*k, MODEL_PLAYER, save_.fur, save_.hat, 1.25f, false);
+        static const int kind[btm::kDens] = {MODEL_PLUSH, MODEL_HUSK, MODEL_NEEDLE};
+        for (int i = 0; i < btm::kDens; ++i) if (const Marker* k = m.marker("beast", i)) if (xzDist(k->pos, in_.head) < 16) {
+            const bool mine = save_.monster / 3 == i;
+            stand(*k, kind[i], mine ? save_.monster % 3 : 0, 0, 1.3f, true);
+            if (mine) b.torus(k->pos + Y * 0.02f, Y, 0.86f, 0.03f, 34, 5, Glow({0.35f, 1.0f, 0.5f}, 4));
+        }
+    }
 }
 void Game::hud(Builder& b, float t) {
     const vec3 look = in_.look * Z;
@@ -846,7 +888,7 @@ void Game::picture(SceneFrame& s, MeshData& dyn) {
     s.mirror.enabled = m.mirror.enabled && zone_ == Z_FACILITY && xzDist(in_.head, m.mirror.center) < 13 && in_.head.x > m.mirror.center.x;
     m.visible(s.eye[0], s.viewProj, s.roomVisible);
     // the player: a head only in the mirror
-    const bool mon = match_.playerMonster(), alive = match_.playerAlive();
+    const bool mon = wearingMonster(), alive = match_.playerAlive();
     const int model = mon ? monsterModel(save_.monster) : MODEL_PLAYER, skin = mon ? monsterSkin(save_.monster) : save_.fur;
     if (alive) {
         CharDraw me = character(model, skin, me_, match_.playerParts() & ~PART_HEAD, 0, -1);

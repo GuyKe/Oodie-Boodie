@@ -245,6 +245,8 @@ int runRenderScene(int argc, char** argv) {
             s.go({84, 1.35f, 17.0f});
             for (int i = 0; i < L_COUNT; ++i) { Item it; it.type = i; it.pos = {83.0f + (i % 6) * 0.4f, 0.75f + (i / 6) * 0.45f, 15.8f}; it.seed = 5 + i; s.g.items().list.push_back(it); }
             s.step(5);
+        } else if (n.rfind("den", 0) == 0) { s.g.travel(Z_LOBBY); s.step(120); const int i = (int)num(3); s.g.save().monster = i * 3; const vec3 at = s.g.map().marker("beast", i)->pos; s.go({at.x + 0.3f, 1.1f, at.z - 3.6f}); s.look = glm::normalize(vec3(-0.25f, -0.02f, 1)); s.step(5);
+        } else if (n == "halldoors") { s.g.travel(Z_LOBBY); s.step(120); s.go({11, 1.7f, 6}); s.look = glm::normalize(vec3(0, 0.02f, 1)); s.step(5);
         } else if (n == "lobby") { s.g.travel(Z_LOBBY); s.step(120 + 90 * 14); s.look = glm::normalize(vec3(0.05f, 0.08f, -1)); s.go({10.5f, 1.6f, 12}); s.step(3); }
         else if (n == "home") { s.g.travel(Z_LOBBY); s.step(200); s.look = glm::normalize(vec3(0, 0.02f, 1)); s.go({10.5f, 1.4f, 9.6f}); s.step(3); }
         else if (n.rfind("arena", 0) == 0) { toMatch(2, (int)num(5)); s.step(40); const Ape& b = s.g.match().apes[2]; third = true; at = b.eye - vec3(0, 0.2f, 0); const vec3 f = b.walk.look; cam = b.eye + f * 2.4f + vec3(f.z, 0.15f, -f.x) * 0.7f; }

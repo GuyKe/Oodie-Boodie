@@ -118,4 +118,4 @@ private:
 void drawDoor(Builder& b, const Door& d, bool collide);
 
 namespace facility { void build(Map& m); }
-namespace btm { constexpr int kMaps = 3; extern const char* const kMapNames[kMaps]; extern const char* const kMapBlurbs[kMaps]; void buildLobby(Map& m); void buildArena(Map& m, int which); }
+namespace btm { constexpr int kMaps = 3, kDens = 3; extern const char* const kDenNames[kDens]; extern const char* const kMapNames[kMaps]; extern const char* const kMapBlurbs[kMaps]; void buildLobby(Map& m); void buildArena(Map& m, int which); }

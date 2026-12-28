@@ -52,6 +52,7 @@ public:
     Ambient& ambient() { return ambient_; }
     Fright& fright() { return fright_; }
     Pet& pet() { return pet_; }
+    bool wearingMonster() const;   // picked as it, or trying it on in its room in the lobby
     bool petOut() const { return save_.buddyOn && zone_ == Z_FACILITY; }   // the regular game only
     const glm::vec3& noteAt(int i) const { return noteAt_[i]; }
     int reading() const { return noteT_ > 0 ? note_ : -1; }
@@ -97,6 +98,7 @@ private:
     Ambient ambient_;
     Fright fright_;
     Pet pet_;
+    bool denGrip_[2] = {};
     glm::vec3 noteAt_[kNoteCount]{};
     int note_ = 0;
     float noteT_ = 0;

@@ -7,6 +7,8 @@ static const vec3 X(1, 0, 0), Y(0, 1, 0), Z(0, 0, 1);
 const char* const btm::kMapNames[btm::kMaps] = {"TOY FACTORY", "COLD WARD", "DEEP STORAGE"};
 const char* const btm::kMapBlurbs[btm::kMaps] = {"Conveyors, claw machines, warm light", "A flooded hospital with the power half out", "Racks to climb and long sight lines"};
 
+const char* const btm::kDenNames[btm::kDens] = {"THE PLUSH", "THE HUSK", "THE NEEDLE"};
+
 void btm::buildLobby(Map& m) {
     m.name = "Lobby";
     m.lightFile = "lobby.olv";
@@ -26,6 +28,20 @@ void btm::buildLobby(Map& m) {
     s.dirt = 0.4f;
     const int main = m.room("STAGING HALL", 0, 0, 22, 16, 6, s, true), side = m.room("PREP ROOM", 22, 3, 30, 13, 3.6f, s, true);
     m.door(22, 8, false, 3, 2.8f);
+    // a room for each monster, along the back of the hall
+    const float denX[kDens + 1] = {0, 7, 15, 22}, denDoor[kDens] = {3.5f, 8.6f, 18.5f};
+    const vec3 denCol[kDens] = {{1.0f, 0.35f, 0.3f}, {1.0f, 0.62f, 0.25f}, {0.3f, 0.95f, 0.8f}};
+    int den[kDens];
+    for (int i = 0; i < kDens; ++i) {
+        Style t = s;
+        t.wallUp = Mat(M_PANEL, glm::mix(vec3(0.3f), denCol[i], 0.22f), 0.1f, 3);
+        t.ribs = 0;   // nothing across the names
+        t.lamp = LAMP_CAGE;
+        t.lampCol = glm::mix(vec3(1), denCol[i], 0.5f);
+        t.lampPower = 2.2f;
+        den[i] = m.room(kDenNames[i], denX[i], 16, denX[i + 1], 23, 4.2f, t, true);
+        m.door(denDoor[i], 16, true, 2.0f, 2.8f);
+    }
     m.shell();
     Builder& b = m.b;
     Rng& g = m.rng;
@@ -68,9 +84,8 @@ void btm::buildLobby(Map& m) {
         }
         d.at(3.4f, 11.2f, 1.6f, 0.4f, [&] { prop::rug(b, 3.0f, 2.6f, {0.35f, 0.08f, 0.1f}, {0.6f, 0.5f, 0.4f}); auto q = b.at({0, 0, 0.7f}, 3.14159f); prop::sofa(b, 2.2f, {0.4f, 0.12f, 0.14f}); });
         d.wall(E_, 13.4f, 0.5f, 0.42f, [&] { prop::vending(b, {0.75f, 0.12f, 0.12f}, "FEAR FUEL"); });
-        d.wall(S_, 4.0f, 1.4f, 0.26f, [&] { prop::lockers(b, 7, {0.5f, 0.18f, 0.18f}, g); });
-        d.wall(S_, 14.8f, 1.2f, 0, [&] { prop::board(b, 2.6f, 1.6f, "SURVIVORS", {"It can hear you, and it can SEE you.", "Break its line of sight, then hide.", "Squeeze GRIP near a ripped arm? Too late.", "Last three minutes and you win."}); }, 1.9f);
-        d.wall(S_, 18.4f, 1.2f, 0, [&] { prop::board(b, 2.6f, 1.6f, "THE MONSTER", {"GRIP a victim to lift them.", "Both hands, pull apart: rip in half.", "One hand on, pull hard: arm or head.", "Trigger opens the jaw. They will scream."}); }, 1.9f);
+        d.wall(S_, 12.8f, 1.2f, 0, [&] { prop::board(b, 2.6f, 1.6f, "SURVIVORS", {"It can hear you, and it can SEE you.", "Break its line of sight, then hide.", "Squeeze GRIP near a ripped arm? Too late.", "Last three minutes and you win."}); }, 1.9f);
+        d.wall(S_, 15.9f, 1.2f, 0, [&] { prop::board(b, 2.6f, 1.6f, "THE MONSTER", {"GRIP a victim to lift them.", "Both hands, pull apart: rip in half.", "One hand on, pull hard: arm or head.", "Trigger opens the jaw. They will scream."}); }, 1.9f);
         d.at(17.6f, 11.4f, 1.2f, 0.2f, [&] { prop::sandbags(b, g); });
         d.many(3, 0.7f, [&] { prop::crate(b, g.range(0.8f, 1.1f), g); }, true);
         d.many(2, 0.9f, [&] { prop::barrier(b); }, true);
@@ -85,8 +100,34 @@ void btm::buildLobby(Map& m) {
         b.torus({0, 0.2f, 0}, Y, 1.05f, 0.025f, 30, 5, Glow({0.4f, 1.0f, 0.55f}, 4));
         { auto h = b.at({0, 0.3f, 0.99f}, 0, -0.3f); b.box({0, 0, 0}, {0.5f, 0.1f, 0.02f}, Mat(M_GOLD, vec3(0.8f), 0.8f, 0.8f), 0.01f); b.text("REGULAR", {0, 0, 0.024f}, X, Y, 0.09f, vec3(0.06f, 0.05f, 0.02f), 0, 0, true); }
         m.mark("home", p + Y * 0.5f, 3.14159f);
-        m.mark("homepanel", {p.x - 2.3f, 1.35f, p.z - 0.5f}, 2.9f);
+        m.mark("homepanel", {p.x + 2.3f, 1.35f, p.z - 0.5f}, -2.9f);
         m.spotAt({p.x, d.R.h - 0.6f, p.z - 2.6f}, glm::normalize(vec3(0, -3.6f, 2.4f)), 0.86f, {0.8f, 1.0f, 0.85f}, 12, 9);
+        for (int i = 0; i < kDens; ++i) {   // the names over their doors
+            auto q = b.at({denDoor[i], 0, 16 - kWall - 0.04f}, 3.14159f);
+            b.box({0, 3.25f, 0}, {1.15f, 0.22f, 0.02f}, Mat(M_PLAIN, vec3(0.03f)), 0.01f);
+            b.text(kDenNames[i], {0, 3.25f, 0.03f}, X, Y, 0.24f, denCol[i], 2.5f);
+        }
+    }
+    for (int i = 0; i < kDens; ++i) {
+        Dresser d(m, den[i]);
+        const float cx = (denX[i] + denX[i + 1]) / 2;
+        const vec3 p(cx, 0, 20.8f);
+        d.taken.push_back({p.x, p.z, 1.3f, 0});
+        {
+            auto q = b.at(p, 3.14159f);
+            b.lathe({0, 0, 0}, {{1.2f, 0}, {1.2f, 0.12f}, {1.0f, 0.18f}, {0.9f, 0.4f}, {0.85f, 0.45f}, {0, 0.45f}}, 28, Mat(M_PANEL, vec3(0.35f, 0.33f, 0.36f), 0.3f, 1.2f));
+            b.cbox({0, 0.22f, 0}, {0.75f, 0.23f, 0.75f});
+            b.torus({0, 0.18f, 0}, Y, 1.05f, 0.025f, 30, 5, Glow(denCol[i], 3));
+        }
+        {
+            auto q = b.at({cx, 0, 23 - kWall - 0.03f}, 3.14159f);
+            b.text(kDenNames[i], {0, 2.55f, 0}, X, Y, 0.34f, denCol[i], 2.0f);
+            for (int k = -1; k <= 1; k += 2) b.decal({k * 2.2f, 2.0f, 0.01f}, Z, Y, 1.6f, 1.6f, i == 1 ? D_HAND : D_CLAW, vec3(5), 1);
+        }
+        m.mark("beast", {p.x, 0.45f, p.z}, 3.14159f);
+        m.mark("beastpanel", {denX[i] + kWall + 0.08f, 1.45f, 19.2f}, 1.5707963f);
+        m.spotAt({p.x, d.R.h - 0.6f, p.z - 2.4f}, glm::normalize(vec3(0, -3.0f, 2.2f)), 0.84f, glm::mix(vec3(1), denCol[i], 0.3f), 11, 8);
+        d.many(2, 0.4f, [&] { prop::barrel(b, {0.2f, 0.18f, 0.2f}, true); }, true);
     }
     {
         Dresser d(m, side);
