@@ -120,6 +120,8 @@ else()
 endif()
 if(NOT MSVC)
   target_compile_options(oodie_core PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers>)
+  # no fused multiply-add, so the headset builds the same maps as the machine that bakes their light
+  target_compile_options(oodie_core PUBLIC -ffp-contract=off)
 endif()
 
 # ---- entry points ----

@@ -39,7 +39,7 @@ void boxes(Builder& b, Rng& r) {
     float x = -0.35f;
     for (int i = 0; i < 3; ++i) {
         const float w = r.range(0.2f, 0.32f), h = r.range(0.15f, 0.27f), d = r.range(0.2f, 0.28f);
-        const vec3 p(i == 2 ? r.range(-0.12f, 0.12f) : x + w * 0.5f, i == 2 ? 0.0f : h, r.range(-0.08f, 0.08f));
+        const vec3 p{i == 2 ? r.range(-0.12f, 0.12f) : x + w * 0.5f, i == 2 ? 0.0f : h, r.range(-0.08f, 0.08f)};
         static float top;
         if (i == 0) top = 0;
         auto s = b.at(i == 2 ? vec3(p.x, top + h, p.z) : p, r.range(-0.25f, 0.25f));
@@ -73,7 +73,8 @@ void rack(Builder& b, float w, float h, Rng& r) {
         b.solid({0, y - 0.015f, 0}, {w / 2 - 0.03f, 0.018f, 0.5f}, Mat(M_WOOD, vec3(0.75f)), 0.004f);
         for (float x = -w / 2 + 0.55f; x < w / 2 - 0.4f; x += 1.0f) {
             if (r.chance(0.25f)) continue;
-            auto s = b.at({x + r.range(-0.06f, 0.06f), y, 0}, r.range(-0.12f, 0.12f));
+            const float px = x + r.range(-0.06f, 0.06f), turn = r.range(-0.12f, 0.12f);
+            auto s = b.at({px, y, 0}, turn);
             const float hh = r.range(0.2f, 0.42f);
             if (r.chance(0.6f)) b.solid({0, hh, 0}, {0.4f, hh, 0.36f}, Card, 0.01f);
             else if (r.chance(0.5f)) crate(b, 0.75f, r);
@@ -128,7 +129,7 @@ void desk(Builder& b, Rng& r) {
     for (int i = 0; i < 3; ++i) { b.box({-0.55f, 0.14f + i * 0.22f, 0.345f}, {0.2f, 0.1f, 0.01f}, Mat(M_METAL, vec3(0.6f), 0.4f), 0.006f); b.box({-0.55f, 0.18f + i * 0.22f, 0.36f}, {0.05f, 0.01f, 0.012f}, Dark, 0.004f); }
     for (int j = -1; j <= 1; j += 2) b.box({0.74f, 0.35f, j * 0.33f}, {0.025f, 0.35f, 0.025f}, Dark, 0.006f);
     b.box({0.1f, 0.45f, -0.35f}, {0.62f, 0.24f, 0.01f}, Mat(M_METAL, vec3(0.5f), 0.4f), 0.004f);
-    { auto s = b.at({0.12f, 0.745f, -0.12f}, r.range(-0.2f, 0.2f)); monitor(b, r.chance(0.5f) ? vec3(0.3f, 0.9f, 0.5f) : vec3(0.35f, 0.65f, 1.0f), 0.48f, r.chance(0.4f)); }
+    { auto s = b.at({0.12f, 0.745f, -0.12f}, r.range(-0.2f, 0.2f)); const vec3 screen = r.chance(0.5f) ? vec3(0.3f, 0.9f, 0.5f) : vec3(0.35f, 0.65f, 1.0f); const bool broken = r.chance(0.4f); monitor(b, screen, 0.48f, broken); }
     b.box({0.12f, 0.755f, 0.17f}, {0.19f, 0.012f, 0.065f}, Mat(M_RUBBER, vec3(0.25f), 0, 0.3f), 0.005f);
     b.cyl({0.55f, 0.745f, 0.1f}, {0.55f, 0.84f, 0.1f}, 0.038f, 0.042f, 10, Mat(M_PLAIN, hue(r)));
     b.decal({-0.4f, 0.747f, 0.05f}, Y, vec3(0.3f, 0, -1), 0.42f, 0.42f, D_PAPER);
@@ -225,7 +226,7 @@ void arcade(Builder& b, const vec3& col, const std::string& name) {
     b.box({0, 1.76f, 0.02f}, {0.33f, 0.09f, 0.3f}, side, 0.02f);
     b.box({0, 1.76f, 0.32f}, {0.31f, 0.075f, 0.006f}, Mat(M_PLAIN, col, 0, 1, 1.6f), 0.002f);
     b.text(name, {0, 1.76f, 0.33f}, X, Y, 0.065f, vec3(1), 2);
-    { auto s = b.at({0, 1.3f, 0.085f}, 0, -0.18f); b.box({0, 0, 0}, {0.28f, 0.24f, 0.01f}, Mat(M_PLAIN, vec3(0.05f, 0.05f, 0.14f), 0, 1, 1.2f), 0.004f); Rng r((uint32_t)name.size() * 77u); for (int i = 0; i < 12; ++i) b.decal({r.range(-0.22f, 0.22f), r.range(-0.18f, 0.18f), 0.012f}, Z, Y, 0.05f, 0.05f, D_SPARK, hue(r), 1, 1); b.decal({0, 0, 0.013f}, Z, Y, 0.9f, 0.8f, D_SOFT, col, 0.35f, 1); }
+    { auto s = b.at({0, 1.3f, 0.085f}, 0, -0.18f); b.box({0, 0, 0}, {0.28f, 0.24f, 0.01f}, Mat(M_PLAIN, vec3(0.05f, 0.05f, 0.14f), 0, 1, 1.2f), 0.004f); Rng r((uint32_t)name.size() * 77u); for (int i = 0; i < 12; ++i) { const float sx = r.range(-0.22f, 0.22f), sy = r.range(-0.18f, 0.18f); b.decal({sx, sy, 0.012f}, Z, Y, 0.05f, 0.05f, D_SPARK, hue(r), 1, 1); } b.decal({0, 0, 0.013f}, Z, Y, 0.9f, 0.8f, D_SOFT, col, 0.35f, 1); }
     { auto s = b.at({0, 1.02f, 0.2f}, 0, 0.25f); b.box({0, 0, 0}, {0.32f, 0.02f, 0.17f}, Dark, 0.008f); b.cyl({-0.16f, 0.02f, 0}, {-0.16f, 0.1f, 0}, 0.008f, 0.008f, 6, Steel); b.sphere({-0.16f, 0.11f, 0}, vec3(0.025f), Red, 6, 8); for (int i = 0; i < 4; ++i) b.cyl({0.02f + (i % 2) * 0.09f, 0.02f, -0.04f + (i / 2) * 0.08f}, {0.02f + (i % 2) * 0.09f, 0.032f, -0.04f + (i / 2) * 0.08f}, 0.024f, 0.022f, 10, i % 2 ? Glow({1, 0.8f, 0.2f}, 0.8f) : Glow({0.3f, 0.7f, 1}, 0.8f)); }
     b.box({0, 0.5f, 0.325f}, {0.1f, 0.12f, 0.008f}, Dark, 0.004f);
     for (int i = -1; i <= 1; i += 2) b.box({i * 0.035f, 0.55f, 0.335f}, {0.012f, 0.03f, 0.004f}, Glow({1, 0.3f, 0.2f}, 2), 0.001f);
@@ -278,7 +279,7 @@ void server(Builder& b, Rng& r) {
     shadow(b, 1.1f, 1.5f);
     b.solid({0, 1.05f, 0}, {0.32f, 1.05f, 0.45f}, Mat(M_METAL, vec3(0.2f, 0.21f, 0.23f), 0.4f), 0.015f);
     for (int s = -1; s <= 1; s += 2) { auto f = b.at({0, 1.05f, s * 0.452f}, s > 0 ? 0.0f : 3.14159f); b.quad({-0.28f, -0.98f, 0}, {0.28f, -0.98f, 0}, {0.28f, 0.98f, 0}, {-0.28f, 0.98f, 0}, Mat(M_SERVER, vec3(1), 0.2f, 0, 0.55f)); }
-    for (int i = 0; i < 3; ++i) { const float x = r.range(-0.2f, 0.2f), y = r.range(0.5f, 1.7f); b.tube({{x, y, 0.46f}, {x + 0.03f, y - 0.12f, 0.54f}, {x + r.range(-0.15f, 0.15f), y - r.range(0.3f, 0.45f), 0.46f}}, 0.009f, 4, Mat(M_PLAIN, hue(r))); }
+    for (int i = 0; i < 3; ++i) { const float x = r.range(-0.2f, 0.2f), y = r.range(0.5f, 1.7f); const float ex = x + r.range(-0.15f, 0.15f), ey = y - r.range(0.3f, 0.45f); const Mat wire(M_PLAIN, hue(r)); b.tube({{x, y, 0.46f}, {x + 0.03f, y - 0.12f, 0.54f}, {ex, ey, 0.46f}}, 0.009f, 4, wire); }
 }
 void console(Builder& b, float w, Rng& r) {
     shadow(b, w * 1.15f, 1.7f);
@@ -291,7 +292,7 @@ void console(Builder& b, float w, Rng& r) {
         const vec3 c = r.chance(0.6f) ? vec3(0.25f, 0.9f, 0.55f) : r.chance(0.5f) ? vec3(1, 0.6f, 0.15f) : vec3(0.35f, 0.65f, 1);
         const vec3 p((i - (n - 1) / 2.0f) * (w / n), 1.13f, -0.185f);
         b.box(p, {w / n / 2 - 0.05f, 0.2f, 0.008f}, Mat(M_PLAIN, c * 0.25f, 0, 1, 1.6f), 0.003f);
-        for (int k = 0; k < 5; ++k) b.decal(p + vec3(r.range(-0.08f, 0.02f), 0.13f - k * 0.065f, 0.011f), Z, Y, r.range(0.12f, w / n * 0.7f), 0.025f, D_SOFT, c, 1, 1);
+        for (int k = 0; k < 5; ++k) { const float dx = r.range(-0.08f, 0.02f), len = r.range(0.12f, w / n * 0.7f); b.decal(p + vec3(dx, 0.13f - k * 0.065f, 0.011f), Z, Y, len, 0.025f, D_SOFT, c, 1, 1); }
     }
 }
 void generator(Builder& b) {
@@ -474,7 +475,7 @@ void barrier(Builder& b) {
 }
 void sandbags(Builder& b, Rng& r) {
     shadow(b, 2.4f, 1.1f);
-    for (int y = 0; y < 4; ++y) for (int i = 0; i < 4 - (y & 1); ++i) { auto s = b.at({-0.75f + i * 0.5f + (y & 1) * 0.25f, 0.09f + y * 0.16f, r.range(-0.04f, 0.04f)}, r.range(-0.12f, 0.12f)); b.box({0, 0, 0}, {0.26f, 0.09f, 0.17f}, Mat(M_FABRIC, vec3(0.62f, 0.54f, 0.38f), 0, 0.35f), 0.075f); }
+    for (int y = 0; y < 4; ++y) for (int i = 0; i < 4 - (y & 1); ++i) { const float dz = r.range(-0.04f, 0.04f), turn = r.range(-0.12f, 0.12f); auto s = b.at({-0.75f + i * 0.5f + (y & 1) * 0.25f, 0.09f + y * 0.16f, dz}, turn); b.box({0, 0, 0}, {0.26f, 0.09f, 0.17f}, Mat(M_FABRIC, vec3(0.62f, 0.54f, 0.38f), 0, 0.35f), 0.075f); }
     b.cbox({0, 0.33f, 0}, {1.0f, 0.33f, 0.16f});
 }
 void extinguisher(Builder& b) {   // hangs on a wall: origin is the wall point at its middle
@@ -509,7 +510,7 @@ void rubble(Builder& b, float s, Rng& r) {
 }
 void bones(Builder& b, Rng& r) {
     const Mat w(M_ROCK, vec3(1.0f, 0.96f, 0.86f), 0, 1.2f);
-    for (int i = 0; i < 6; ++i) { const float a = r.range(0, 6.28f), l = r.range(0.12f, 0.24f); const vec3 c(r.range(-0.35f, 0.35f), 0.025f, r.range(-0.35f, 0.35f)), d(std::cos(a) * l, 0, std::sin(a) * l); b.cyl(c - d, c + d, 0.018f, 0.018f, 6, w); for (int k = -1; k <= 1; k += 2) b.sphere(c + d * (float)k, vec3(0.032f, 0.026f, 0.032f), w, 4, 6); }
+    for (int i = 0; i < 6; ++i) { const float a = r.range(0, 6.28f), l = r.range(0.12f, 0.24f); const vec3 c{r.range(-0.35f, 0.35f), 0.025f, r.range(-0.35f, 0.35f)}, d(std::cos(a) * l, 0, std::sin(a) * l); b.cyl(c - d, c + d, 0.018f, 0.018f, 6, w); for (int k = -1; k <= 1; k += 2) b.sphere(c + d * (float)k, vec3(0.032f, 0.026f, 0.032f), w, 4, 6); }
     b.sphere({0.05f, 0.1f, 0}, {0.1f, 0.1f, 0.12f}, w, 7, 9);
     b.box({0.05f, 0.04f, 0.09f}, {0.055f, 0.035f, 0.045f}, w, 0.02f);
     for (int k = -1; k <= 1; k += 2) b.sphere({0.05f + k * 0.04f, 0.115f, 0.1f}, vec3(0.026f), Mat(M_PLAIN, vec3(0.04f)), 5, 6);
@@ -565,8 +566,9 @@ void conveyor(Builder& b, float len, Rng& r) {
     for (float z = -len / 2 + 0.3f; z < len / 2; z += 1.2f) for (int i = -1; i <= 1; i += 2) b.box({i * 0.45f, 0.27f, z}, {0.035f, 0.27f, 0.035f}, Dark, 0.008f);
     for (int e = -1; e <= 1; e += 2) b.cyl({-0.42f, 0.62f, e * len / 2}, {0.42f, 0.62f, e * len / 2}, 0.06f, 0.06f, 10, Steel);
     for (float z = -len / 2 + 0.4f; z < len / 2 - 0.2f; z += r.range(0.5f, 0.9f)) {
-        auto s = b.at({r.range(-0.15f, 0.15f), 0.67f, z}, r.range(0, 6.28f));
-        if (r.chance(0.6f)) plushie(b, r.chance(0.6f) ? vec3(0.6f, 0.12f, 0.14f) : hue(r), r.range(0.3f, 0.42f), r);
+        const float px = r.range(-0.15f, 0.15f), turn = r.range(0, 6.28f);
+        auto s = b.at({px, 0.67f, z}, turn);
+        if (r.chance(0.6f)) { const vec3 col = r.chance(0.6f) ? vec3(0.6f, 0.12f, 0.14f) : hue(r); const float size = r.range(0.3f, 0.42f); plushie(b, col, size, r); }
         else b.solid({0, 0.12f, 0}, {0.18f, 0.12f, 0.16f}, Card, 0.008f);
     }
 }
@@ -586,7 +588,8 @@ void clawMachine(Builder& b, Rng& r) {
     b.sphere({-0.12f, 0.93f, 0.56f}, vec3(0.03f), Red, 6, 8);
 }
 void valvePipe(Builder& b, float h, Rng& r) {
-    const Mat m(r.chance(0.5f) ? M_RUST : M_METAL, r.chance(0.5f) ? vec3(0.8f) : vec3(0.7f, 0.3f, 0.2f), 0.4f);
+    const bool rusty = r.chance(0.5f), plain = r.chance(0.5f);
+    const Mat m(rusty ? M_RUST : M_METAL, plain ? vec3(0.8f) : vec3(0.7f, 0.3f, 0.2f), 0.4f);
     for (int i = 0; i < 3; ++i) {
         const float x = -0.28f + i * 0.28f, rad = 0.05f + 0.025f * (i == 1);
         b.tube({{x, 0, 0.12f}, {x, h, 0.12f}}, rad, 9, m);
@@ -678,7 +681,7 @@ void minecart(Builder& b, Rng& r) {
     b.solid({0, 0.55f, 0}, {0.45f, 0.3f, 0.65f}, Rust, 0.05f);
     b.box({0, 0.86f, 0}, {0.48f, 0.03f, 0.68f}, Dark, 0.012f);
     b.box({0, 0.875f, 0}, {0.4f, 0.02f, 0.6f}, Mat(M_ROCK, vec3(0.7f)), 0.01f);
-    for (int i = 0; i < 8; ++i) b.rock({r.range(-0.28f, 0.28f), 0.93f, r.range(-0.45f, 0.45f)}, vec3(r.range(0.1f, 0.17f)), r.next(), Mat(M_ROCK, vec3(0.9f)), 0);
+    for (int i = 0; i < 8; ++i) { const float px = r.range(-0.28f, 0.28f), pz = r.range(-0.45f, 0.45f), size = r.range(0.1f, 0.17f); const uint32_t seed = r.next(); b.rock({px, 0.93f, pz}, vec3(size), seed, Mat(M_ROCK, vec3(0.9f)), 0); }
     for (int i = -1; i <= 1; i += 2) for (int j = -1; j <= 1; j += 2) b.cyl({i * 0.36f, 0.17f, j * 0.4f}, {i * 0.42f, 0.17f, j * 0.4f}, 0.14f, 0.14f, 14, Dark);
 }
 void rails(Builder& b, float len) {
@@ -725,8 +728,8 @@ void litter(Builder& b, Rng& r) {
     switch (r.i(9)) {
     case 0: { b.cyl({-0.055f, 0.032f, 0}, {0.055f, 0.032f, 0}, 0.032f, 0.032f, 10, Mat(M_PLAIN, c, 0.5f)); b.cyl({0.055f, 0.032f, 0}, {0.060f, 0.032f, 0}, 0.030f, 0.026f, 10, Steel); break; }   // a can
     case 1: { auto s = b.at({0, 0.034f, 0}, 0, 1.5708f); b.lathe({0, -0.1f, 0}, {{0.034f, 0}, {0.034f, 0.13f}, {0.013f, 0.18f}, {0.013f, 0.23f}, {0, 0.23f}}, 9, Mat(M_PLAIN, r.chance(0.5f) ? vec3(0.08f, 0.22f, 0.08f) : vec3(0.25f, 0.12f, 0.03f), 0.25f)); break; }   // a bottle
-    case 2: for (int i = 0; i < 3; ++i) b.rock({r.range(-0.12f, 0.12f), 0.02f, r.range(-0.12f, 0.12f)}, vec3(0.028f), r.next(), Mat(M_PLAIN, vec3(0.78f, 0.76f, 0.68f)), 0); break;   // crumpled paper
-    case 3: for (int i = 0; i < 8; ++i) { const vec3 p(r.range(-0.16f, 0.16f), 0.004f, r.range(-0.16f, 0.16f)); const float a = r.range(0, 6.28f), l = r.range(0.015f, 0.05f); b.quad(p, p + vec3(std::cos(a + 1.1f), 0.1f, std::sin(a + 1.1f)) * l, p + vec3(std::cos(a + 0.5f), 0.15f, std::sin(a + 0.5f)) * l * 1.3f, p + vec3(std::cos(a), 0, std::sin(a)) * l, Mat(M_PLAIN, vec3(0.55f, 0.68f, 0.68f), 0.4f)); } break;   // glass
+    case 2: for (int i = 0; i < 3; ++i) { const float px = r.range(-0.12f, 0.12f), pz = r.range(-0.12f, 0.12f); const uint32_t seed = r.next(); b.rock({px, 0.02f, pz}, vec3(0.028f), seed, Mat(M_PLAIN, vec3(0.78f, 0.76f, 0.68f)), 0); } break;   // crumpled paper
+    case 3: for (int i = 0; i < 8; ++i) { const vec3 p{r.range(-0.16f, 0.16f), 0.004f, r.range(-0.16f, 0.16f)}; const float a = r.range(0, 6.28f), l = r.range(0.015f, 0.05f); b.quad(p, p + vec3(std::cos(a + 1.1f), 0.1f, std::sin(a + 1.1f)) * l, p + vec3(std::cos(a + 0.5f), 0.15f, std::sin(a + 0.5f)) * l * 1.3f, p + vec3(std::cos(a), 0, std::sin(a)) * l, Mat(M_PLAIN, vec3(0.55f, 0.68f, 0.68f), 0.4f)); } break;   // glass
     case 4: { std::vector<vec3> p; float a = r.range(0, 6.28f); vec3 q(0, 0.01f, 0); for (int i = 0; i < 9; ++i) { p.push_back(q); a += r.range(-0.8f, 0.8f); q += vec3(std::cos(a), 0, std::sin(a)) * 0.11f; } b.tube(p, 0.009f, 4, Mat(M_RUBBER, r.chance(0.6f) ? vec3(0.1f) : c * 0.6f), false); break; }   // cable
     case 5: b.decal({0, 0.005f, 0}, Y, Z, 0.6f, 0.6f, D_PAPER); break;
     case 6: { b.lathe({0, 0, 0}, {{0.028f, 0}, {0.038f, 0.085f}, {0.036f, 0.085f}, {0.026f, 0.004f}, {0, 0.004f}}, 10, Mat(M_PLAIN, vec3(0.85f, 0.83f, 0.78f))); b.decal({0.08f, 0.004f, 0.02f}, Y, Z, 0.3f, 0.22f, D_STAIN); break; }   // a cup

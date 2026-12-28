@@ -43,7 +43,7 @@ void Ambient::build(const Map& m, uint32_t seed) {
         const Room& R = m.rooms[id];
         if (R.safe) continue;
         const float area = R.r.w() * R.r.d();
-        auto spot = [&] { return vec3(r_.range(R.r.x0 + 0.8f, R.r.x1 - 0.8f), 0, r_.range(R.r.z0 + 0.8f, R.r.z1 - 0.8f)); };
+        auto spot = [&] { return vec3{r_.range(R.r.x0 + 0.8f, R.r.x1 - 0.8f), 0.0f, r_.range(R.r.z0 + 0.8f, R.r.z1 - 0.8f)}; };
         for (int i = 0; i < std::clamp((int)(area / 45), 1, 5); ++i) {
             const vec3 p = spot();
             CastHit up, dn;
@@ -52,7 +52,7 @@ void Ambient::build(const Map& m, uint32_t seed) {
         }
         if (R.s.ceiling == CEIL_PIPES || R.s.ceiling == CEIL_TRUSS) for (int i = 0; i < std::clamp((int)(area / 90), 1, 3); ++i) {
             const bool lx = r_.chance(0.5f), lo = r_.chance(0.5f);
-            const vec3 p = lx ? vec3(r_.range(R.r.x0 + 1, R.r.x1 - 1), r_.range(0.4f, R.h - 1.2f), lo ? R.r.z0 + kWall + 0.05f : R.r.z1 - kWall - 0.05f) : vec3(lo ? R.r.x0 + kWall + 0.05f : R.r.x1 - kWall - 0.05f, r_.range(0.4f, R.h - 1.2f), r_.range(R.r.z0 + 1, R.r.z1 - 1));
+            const vec3 p = lx ? vec3{r_.range(R.r.x0 + 1, R.r.x1 - 1), r_.range(0.4f, R.h - 1.2f), lo ? R.r.z0 + kWall + 0.05f : R.r.z1 - kWall - 0.05f} : vec3{lo ? R.r.x0 + kWall + 0.05f : R.r.x1 - kWall - 0.05f, r_.range(0.4f, R.h - 1.2f), r_.range(R.r.z0 + 1, R.r.z1 - 1)};
             steam_.push_back({p, glm::normalize((lx ? Z : X) * (lo ? 1.0f : -1.0f) + Y * 0.45f), id, r_.range(0, 9)});
         }
         for (int i = 0; i < std::clamp((int)(area / 120), 0, 2); ++i) { Rat q; q.walk.pos = m.nav.random(r_, id); q.wait = r_.range(1, 9); q.run = 0; q.phase = r_.range(0, 9); q.room = id; q.walk.yaw = r_.range(-3, 3); rats_.push_back(q); }

@@ -128,8 +128,8 @@ void Map::wallRun(bool alongX, int line, int from, int to, int side, int id, flo
                 const int kind = rng.i(5);
                 if (kind == 0) b.decal(P(c, rng.range(0.7f, 1.5f), 0.005f), n, up, w, w, D_BLOOD, vec3(1), 0.95f, 4);
                 else if (kind == 1) b.decal(P(c, 0.8f, 0.005f), n, up, w * 0.8f, 1.4f, D_SMEAR, vec3(1), 0.95f, 4);
-                else if (kind == 2) { b.decal(P(c, rng.range(0.7f, 1.5f), 0.005f), n, glm::normalize(up + along * rng.range(-0.5f, 0.5f)), 0.3f, 0.3f, D_HAND, vec3(1), 0.95f, 4); }
-                else b.decal(P(c, rng.range(0.9f, 1.8f), 0.005f), n, glm::normalize(up + along * rng.range(-0.6f, 0.6f)), 0.7f, 1.0f, D_CLAW, vec3(1), 0.95f);
+                else if (kind == 2) { { const float hy = rng.range(0.7f, 1.5f), tilt = rng.range(-0.5f, 0.5f); b.decal(P(c, hy, 0.005f), n, glm::normalize(up + along * tilt), 0.3f, 0.3f, D_HAND, vec3(1), 0.95f, 4); } }
+                else { const float hy = rng.range(0.9f, 1.8f), tilt = rng.range(-0.6f, 0.6f); b.decal(P(c, hy, 0.005f), n, glm::normalize(up + along * tilt), 0.7f, 1.0f, D_CLAW, vec3(1), 0.95f); }
             } else if (rng.f() < S.dirt) {
                 const int kind = rng.i(4);
                 b.decal(P(c, R.h - 0.1f - h / 2, 0.003f), n, up, w, h, kind == 0 ? D_RUST : D_GRIME, vec3(1), 0.35f + 0.5f * S.dirt);
@@ -248,7 +248,7 @@ void Map::ceilingOf(int id) {
         }
     } else if (S.ceiling == CEIL_ROCK) {
         for (int k = 0; k < (int)(r.w() * r.d() * 0.35f); ++k) {
-            const vec3 p(rng.range(r.x0 + 0.4f, r.x1 - 0.4f), h, rng.range(r.z0 + 0.4f, r.z1 - 0.4f));
+            const vec3 p{rng.range(r.x0 + 0.4f, r.x1 - 0.4f), h, rng.range(r.z0 + 0.4f, r.z1 - 0.4f)};
             const float s = rng.range(0.15f, 0.7f);
             if (rng.chance(0.45f)) b.cyl(p + vec3(0, 0.1f, 0), p - vec3(rng.range(-0.1f, 0.1f), s * 1.8f, 0), s * 0.35f, 0.01f, 6, S.ceil, false);
             else b.rock(p, {s, s * 0.6f, s}, rng.next(), S.ceil, 0);
@@ -349,7 +349,7 @@ void Map::shell() {
         for (int s = 0; s < (int)(area * R.s.dirt * 0.09f) + 1; ++s) {
             const float z = rng.range(0.9f, 2.6f);
             if (r.w() < z + 1 || r.d() < z + 1) continue;
-            const vec3 p(rng.range(r.x0 + z / 2 + 0.2f, r.x1 - z / 2 - 0.2f), 0.004f, rng.range(r.z0 + z / 2 + 0.2f, r.z1 - z / 2 - 0.2f));
+            const vec3 p{rng.range(r.x0 + z / 2 + 0.2f, r.x1 - z / 2 - 0.2f), 0.004f, rng.range(r.z0 + z / 2 + 0.2f, r.z1 - z / 2 - 0.2f)};
             const float a = rng.range(0, 6.28f);
             const vec3 up(std::cos(a), 0, std::sin(a));
             const float q = rng.f();

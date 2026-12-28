@@ -129,7 +129,8 @@ void Dresser::trail(std::vector<vec3> path) {
         for (int k = 0; k < n; ++k) {
             if (g.chance(0.12f)) continue;   // it lifted the body here
             const vec3 c = path[i] + u * ((k + 0.5f) * len / n) + side * (0.10f * std::sin(k * 0.9f));
-            b.decal({c.x, 0.0065f, c.z}, Y, u, 0.75f * g.range(0.85f, 1.1f), len / n * 1.02f, D_TRAIL, vec3(1), g.range(0.85f, 1.0f));
+            const float tw = 0.75f * g.range(0.85f, 1.1f), ta = g.range(0.85f, 1.0f);
+            b.decal({c.x, 0.0065f, c.z}, Y, u, tw, len / n * 1.02f, D_TRAIL, vec3(1), ta);
             if (g.chance(0.22f)) { const vec3 p = c + side * g.range(-0.5f, 0.5f); b.decal({p.x, 0.008f, p.z}, Y, u + side * g.range(-0.6f, 0.6f), 0.24f, 0.26f, D_HAND, vec3(0.9f), 0.9f, 4); }
         }
     }
@@ -149,7 +150,7 @@ void Dresser::details(int bodies, bool hang) {
     // on the floor
     const float area = r.w() * r.d();
     for (int i = 0; i < std::min(26, (int)(area / 7)); ++i) {
-        const vec3 p(g.range(r.x0 + 0.5f, r.x1 - 0.5f), 0.002f, g.range(r.z0 + 0.5f, r.z1 - 0.5f));
+        const vec3 p{g.range(r.x0 + 0.5f, r.x1 - 0.5f), 0.002f, g.range(r.z0 + 0.5f, r.z1 - 0.5f)};
         bool ok = true;
         for (const auto& q : taken) ok &= std::hypot(q.x - p.x, q.y - p.z) > q.z + 0.12f;
         if (ok) { auto s = b.at(p, g.range(0, 6.28f)); prop::litter(b, g); }
@@ -194,7 +195,7 @@ void corridor(Dresser& d) {
     for (float t = 2; t < L - 1.5f; t += g.range(2.4f, 4.6f)) {
         const int side = g.chance(0.5f) ? A : B;
         switch (g.i(12)) {
-        case 0: d.wall(side, t, 0.45f, 0.32f, [&] { prop::barrel(b, pick(g, {{0.8f, 0.6f, 0.2f}, {0.3f, 0.45f, 0.5f}, {0.6f, 0.2f, 0.15f}}), g.chance(0.4f)); }); break;
+        case 0: d.wall(side, t, 0.45f, 0.32f, [&] { const vec3 col = pick(g, {{0.8f, 0.6f, 0.2f}, {0.3f, 0.45f, 0.5f}, {0.6f, 0.2f, 0.15f}}); const bool tipped = g.chance(0.4f); prop::barrel(b, col, tipped); }); break;
         case 1: d.wall(side, t, 0.55f, 0.02f, [&] { prop::valvePipe(b, d.R.h, g); }); break;
         case 2: d.wall(side, t, 0.8f, 0.35f, [&] { prop::boxes(b, g); }); break;
         case 3: d.wall(side, t, 0.3f, 0, [&] { prop::fuseBox(b, g); }, 1.45f); break;
@@ -272,7 +273,7 @@ void washroom(Dresser& d) {
     for (float t = 1.2f; t < d.len(W_) - 1; t += 1.0f) d.wall(W_, t + 2.4f, 0.4f, 0.22f, [&] { prop::sink(b); });
     d.at(d.r.mid().x + 1.5f, d.r.z1 - 2.6f, 0.7f, 0, [&] { prop::bench(b, 1.4f); });
     d.wall(E_, 2.6f, 0.5f, 0.35f, [&] { prop::bin(b, {0.3f, 0.35f, 0.4f}); });
-    for (int i = 0; i < 3; ++i) { const vec3 p(g.range(d.r.x0 + 2, d.r.x1 - 2), 0.005f, g.range(d.r.z0 + 3, d.r.z1 - 1.5f)); b.decal(p, Y, Z, 2.4f, 2.4f, D_PUDDLE, vec3(0.7f), 0.85f, 4); }
+    for (int i = 0; i < 3; ++i) { const vec3 p{g.range(d.r.x0 + 2, d.r.x1 - 2), 0.005f, g.range(d.r.z0 + 3, d.r.z1 - 1.5f)}; b.decal(p, Y, Z, 2.4f, 2.4f, D_PUDDLE, vec3(0.7f), 0.85f, 4); }
     d.floorLoot(3);
     d.webs(2);
 }
@@ -418,7 +419,7 @@ void warehouse(Dresser& d) {
     d.many(5, 0.75f, [&] { prop::pallet(b); auto s = b.at({0, 0.13f, 0}); prop::crate(b, g.range(0.7f, 1.0f), g); });
     d.many(4, 0.75f, [&] { prop::boxes(b, g); });
     d.many(3, 0.6f, [&] { prop::spool(b); }, true);
-    d.many(4, 0.4f, [&] { prop::barrel(b, pick(g, {{0.75f, 0.55f, 0.2f}, {0.25f, 0.4f, 0.55f}, {0.6f, 0.18f, 0.14f}}), g.chance(0.4f)); }, true);
+    d.many(4, 0.4f, [&] { const vec3 col = pick(g, {{0.75f, 0.55f, 0.2f}, {0.25f, 0.4f, 0.55f}, {0.6f, 0.18f, 0.14f}}); const bool tipped = g.chance(0.4f); prop::barrel(b, col, tipped); }, true);
     d.many(3, 0.25f, [&] { prop::cone(b); });
     d.wall(S_, 3, 0.95f, 0.4f, [&] { prop::workbench(b, g); });
     { auto s = b.at({d.r.mid().x, d.R.h - 1.4f, d.r.mid().z}); b.box({0, 0.3f, 0}, {d.r.w() / 2 - 0.4f, 0.18f, 0.16f}, prop::Yellow, 0.03f); b.box({2, 0.0f, 0}, {0.4f, 0.22f, 0.3f}, prop::Dark, 0.04f); b.tube({{2, -0.2f, 0}, {2, -2.2f, 0}}, 0.015f, 5, prop::Steel); b.torus({2, -2.35f, 0}, Z, 0.13f, 0.03f, 12, 6, prop::Steel, 4.6f); }
@@ -493,7 +494,7 @@ void toyline(Dresser& d) {
     { const vec3 p = d.wallPos(N_, d.len(N_) / 2, 0.16f); auto s = b.at(p + Y * (d.R.h - 0.9f)); b.box({0, 0, 0}, {2.3f, 0.36f, 0.03f}, Mat(M_PLAIN, {0.5f, 0.08f, 0.12f}), 0.02f); b.text("SECTOR 9 TOY DIVISION", {0, 0, 0.04f}, X, Y, 0.21f, {1.0f, 0.85f, 0.5f}, 1.5f); }
     d.poster(S_, d.len(S_) - 3, 1.8f, D_POSTER_PLUSH, 1.3f);
     d.many(4, 0.7f, [&] { prop::boxes(b, g); });
-    for (int i = 0; i < 8; ++i) d.many(1, 0.25f, [&] { prop::plushie(b, pick(g, {{0.6f, 0.12f, 0.14f}, {0.35f, 0.3f, 0.5f}, {0.7f, 0.55f, 0.3f}}), g.range(0.35f, 0.6f), g); });
+    for (int i = 0; i < 8; ++i) d.many(1, 0.25f, [&] { const vec3 col = pick(g, {{0.6f, 0.12f, 0.14f}, {0.35f, 0.3f, 0.5f}, {0.7f, 0.55f, 0.3f}}); const float size = g.range(0.35f, 0.6f); prop::plushie(b, col, size, g); });
     d.floorLoot(5);
     d.webs(2);
 }
@@ -543,7 +544,7 @@ void lair(Dresser& d) {
         for (float t = 0.4f; t < d.len(s); t += g.range(0.9f, 1.5f)) {
             const vec3 p = d.wallPos(s, t, 0);
             if (d.doorNear(p, 1.1f)) continue;
-            for (float y = 0.1f; y < d.R.h; y += g.range(1.0f, 1.7f)) { const float k = g.range(0.45f, 0.95f) * (y < 1 ? 1.15f : 0.8f); b.rock(p + Y * y, {k, k * g.range(0.8f, 1.2f), k}, g.next(), d.R.s.wallUp, 1); }
+            for (float y = 0.1f; y < d.R.h; y += g.range(1.0f, 1.7f)) { const float k = g.range(0.45f, 0.95f) * (y < 1 ? 1.15f : 0.8f); const float tall = k * g.range(0.8f, 1.2f); const uint32_t seed = g.next(); b.rock(p + Y * y, {k, tall, k}, seed, d.R.s.wallUp, 1); }
             b.cbox(p + Y * 1.0f, {0.45f, 1.0f, 0.45f});
         }
     for (int i = 0; i < 7; ++i) {

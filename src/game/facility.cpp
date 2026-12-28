@@ -141,7 +141,7 @@ static void wardrobe(Map& m, int id) {
     for (int i = 0; i < 2; ++i) d.at(r.x0 + 6.4f + i * 2.8f, r.z0 + 5.2f, 1.0f, 0.1f, [&] {
         for (int k = -1; k <= 1; k += 2) { b.cyl({k * 0.8f, 0, 0}, {k * 0.8f, 1.5f, 0}, 0.02f, 0.02f, 8, prop::Steel); b.box({k * 0.8f, 0.02f, 0}, {0.03f, 0.02f, 0.25f}, prop::Steel, 0.01f); }
         b.cyl({-0.82f, 1.5f, 0}, {0.82f, 1.5f, 0}, 0.018f, 0.018f, 8, prop::Steel);
-        for (int k = 0; k < 12; ++k) { const vec3 cc(g.range(0.2f, 0.9f), g.range(0.15f, 0.7f), g.range(0.15f, 0.7f)); const float x = -0.7f + k * 0.127f, l = g.range(0.3f, 0.45f); b.torus({x, 1.53f, 0}, X, 0.03f, 0.005f, 8, 4, prop::Steel, 4.5f); b.box({x, 1.44f - l, 0}, {0.022f, l, 0.2f}, Mat(M_FABRIC, cc, 0, 0.4f), 0.02f); }
+        for (int k = 0; k < 12; ++k) { const vec3 cc{g.range(0.2f, 0.9f), g.range(0.15f, 0.7f), g.range(0.15f, 0.7f)}; const float x = -0.7f + k * 0.127f, l = g.range(0.3f, 0.45f); b.torus({x, 1.53f, 0}, X, 0.03f, 0.005f, 8, 4, prop::Steel, 4.5f); b.box({x, 1.44f - l, 0}, {0.022f, l, 0.2f}, Mat(M_FABRIC, cc, 0, 0.4f), 0.02f); }
         b.cbox({0, 0.75f, 0}, {0.8f, 0.75f, 0.2f});
     });
     d.wall(S_, 9.6f, 0.8f, 0.24f, [&] { prop::shelf(b, 1.5f, 2.0f, g, 2); });
@@ -170,7 +170,7 @@ static void wardrobe(Map& m, int id) {
         prop::rug(b, 3.6f, 2.8f, {0.2f, 0.14f, 0.24f}, {0.85f, 0.7f, 0.4f});
         b.solid({0, 0.22f, 0}, {1.0f, 0.22f, 0.62f}, Mat(M_WOOD, vec3(0.62f, 0.44f, 0.38f), 0, 1), 0.03f);
         b.solid({0, 0.6f, 0}, {0.6f, 0.17f, 0.34f}, Mat(M_WOOD, vec3(0.7f, 0.5f, 0.42f), 0, 1), 0.03f);
-        for (int i = 0; i < 6; ++i) { const float x = -0.82f + i * 0.33f; for (int s = -1; s <= 1; s += 2) { const int n = 2 + g.i(3); for (int k = 0; k < n; ++k) b.box({x, 0.465f + k * 0.045f, s * 0.48f}, {0.12f, 0.02f, 0.1f}, Mat(M_FABRIC, vec3(g.range(0.2f, 0.85f), g.range(0.15f, 0.7f), g.range(0.2f, 0.7f)), 0, 0.4f), 0.012f); } }
+        for (int i = 0; i < 6; ++i) { const float x = -0.82f + i * 0.33f; for (int s = -1; s <= 1; s += 2) { const int n = 2 + g.i(3); for (int k = 0; k < n; ++k) b.box({x, 0.465f + k * 0.045f, s * 0.48f}, {0.12f, 0.02f, 0.1f}, Mat(M_FABRIC, vec3{g.range(0.2f, 0.85f), g.range(0.15f, 0.7f), g.range(0.2f, 0.7f)}, 0, 0.4f), 0.012f); } }
         for (int i = 0; i < 3; ++i) { const float x = -0.38f + i * 0.38f, rr = 0.15f - 0.02f * (i % 2); float y = 0.77f; const int n = 1 + (i != 1 ? 1 : 2); for (int k = 0; k < n; ++k) { const vec3 cc = k % 2 ? vec3(0.85f, 0.8f, 0.7f) : i == 0 ? vec3(0.7f, 0.2f, 0.3f) : i == 1 ? vec3(0.2f, 0.45f, 0.5f) : vec3(0.8f, 0.55f, 0.2f); const float q = rr - k * 0.025f; b.cyl({x, y, 0}, {x, y + 0.15f, 0}, q, q, 18, Mat(M_CARDBOARD, cc, 0, 1)); b.cyl({x, y + 0.12f, 0}, {x, y + 0.17f, 0}, q + 0.01f, q + 0.01f, 18, Mat(M_CARDBOARD, cc * 0.7f, 0, 1)); y += 0.17f; } }
     });
     // pendant lamps over it, and paper lanterns strung from wall to wall
