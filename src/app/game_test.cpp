@@ -583,6 +583,60 @@ static void testMisc() {
         std::remove(f);
         check(!loadSave(f, c), "no save file is no problem");
     }
+    {   // the lights fail and come back; somebody stands there until you look
+        Sim s(19);
+        s.go({30, 0.35f, 54});
+        s.g.husk().walk.pos = {100, 0, 40};
+        s.g.setHusk(true);
+        s.step(30);
+        std::vector<GameEvent> ev;
+        s.g.fright().startBlackout(ev);
+        s.step(90 * 3);
+        check(s.g.fright().light() < 0.1f, "the lamps go out");
+        s.step(90 * 8);
+        check(s.g.fright().light() > 0.9f && !s.g.fright().blackout(), "and come back");
+        const Map& m = s.g.map(0);
+        const bool there = s.g.fright().summon(m, s.in.head, {1, 0, 0});
+        const vec3 w = s.g.fright().watcherPos();
+        check(there && m.roomAt(w + Y) >= 0 && !m.rooms[m.roomAt(w + Y)].safe && xzDist(w, s.in.head) >= 8, "somebody is standing down the hall");
+        s.look = glm::normalize(w + Y * 1.4f - s.in.head);
+        s.step(90 * 2);
+        check(!s.g.fright().watching(), "look at it and it is gone");
+    }
+    {   // torn pages and glow sticks
+        Sim s(20);
+        const Map& m = s.g.map(0);
+        bool placed = true;
+        for (int k = 0; k < kNoteCount; ++k) { const vec3 p = s.g.noteAt(k); const int r = m.roomAt(p + Y * 0.5f); placed &= r >= 0 && !m.rooms[r].safe; for (int j = 0; j < k; ++j) placed &= xzDist(p, s.g.noteAt(j)) > 1; }
+        check(placed, "ten pages lie in the danger zone");
+        s.g.setHusk(false);
+        const int before = s.g.save().coins;
+        auto grab = [&](const vec3& at) {
+            s.go({at.x, 0.35f, at.z + 0.4f});
+            s.in.hands[1].pos = at;
+            s.in.hands[1].squeeze = 0;
+            s.step(3);
+            s.in.hands[1].squeeze = 1;
+            s.step(3);
+        };
+        grab(s.g.noteAt(0) + Y * 0.05f);
+        check(s.g.reading() == 0 && s.g.save().coins == before + 25 && s.g.save().notes == 1, "a page can be read and pays once");
+        grab(s.g.noteAt(0) + Y * 0.05f);
+        check(s.g.save().coins == before + 25, "reading it again pays nothing");
+        Save b;
+        check(storeSave("note_test.txt", s.g.save()) && loadSave("note_test.txt", b) && b.notes == 1, "pages found are kept");
+        std::remove("note_test.txt");
+        int k = -1;
+        for (size_t i = 0; i < s.g.items().list.size(); ++i) if (s.g.items().list[i].type == L_GLOW) k = (int)i;
+        check(k >= 0, "glow sticks wait by the airlock");
+        s.in.hands[1].squeeze = 0;
+        s.step(200);
+        grab(s.g.items().list[(size_t)k].pos);
+        s.in.hands[1].trigger = 1;
+        s.step(3);
+        const int held = s.g.handItem(1);
+        check(held >= 0 && s.g.items().list[(size_t)held].type == L_GLOW && s.g.items().list[(size_t)held].spent, "the trigger cracks it alight");
+    }
     {   // contracts
         Sim s(17);
         const vec3 bowl = s.g.map(0).marker("sell")->pos;

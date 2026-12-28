@@ -24,6 +24,8 @@ void Game::init(const Save& s, uint32_t seed) {
     items_.fill(maps_[0], rng_);
     husk_.reset(maps_[0], rng_, maps_[0].marker("spawn")->pos);
     ambient_.build(maps_[0], rng_.next());
+    fright_.reset(rng_.next());
+    placeNotes();
     placeHeart();
     ev_.push_back({GameEvent::Teleport, 0, maps_[0].marker("spawn")->pos, 1});
     say("Welcome to Sector 9. The danger zone is behind the airlock.", 6);
@@ -58,11 +60,67 @@ bool Game::held(vec3& h) const {
     return false;
 }
 float Game::restHeight() const {
-    if (zone_ == Z_FACILITY) return room_ >= 0 && maps_[0].rooms[room_].safe ? 0.75f : 0.35f;
-    return zone_ == Z_LOBBY ? 0.75f : 0.35f;
+    if (zone_ == Z_FACILITY) return room_ >= 0 && maps_[0].rooms[room_].safe ? 0.5f : 0.35f;
+    return zone_ == Z_LOBBY ? 0.5f : 0.35f;
 }
 void Game::travel(int z) { if (travel_ < 0) { travel_ = z; ev_.push_back({GameEvent::Sfx, SND_ELEVATOR}); } }
+void Game::placeNotes() {   // one to a room, each in its own corner
+    const Map& m = maps_[0];
+    std::vector<int> out;
+    for (size_t i = 0; i < m.rooms.size(); ++i) if (!m.rooms[i].safe && m.rooms[i].r.w() > 7 && m.rooms[i].r.d() > 7) out.push_back((int)i);
+    for (int k = 0; k < kNoteCount; ++k) {
+        const Room& r = m.rooms[out[(size_t)k * out.size() / kNoteCount]];
+        noteAt_[k] = m.nav.nearest({k & 1 ? r.r.x1 - 1.6f : r.r.x0 + 1.6f, 0, k & 2 ? r.r.z1 - 1.6f : r.r.z0 + 1.6f});
+    }
+}
+bool Game::readNote(const vec3& hand) {
+    if (zone_ != Z_FACILITY) return false;
+    for (int k = 0; k < kNoteCount; ++k) {
+        if (glm::length(hand - (noteAt_[k] + Y * 0.05f)) > 0.3f) continue;
+        note_ = k;
+        noteT_ = 9;
+        sfx(ev_, SND_PICKUP, hand, 0.5f, 0.6f);
+        if (save_.notes >> k & 1) return true;
+        save_.notes |= 1 << k;
+        const bool all = save_.notes == (1 << kNoteCount) - 1;
+        save_.coins += all ? 325 : 25;
+        saveWanted_ = true;
+        sfx(ev_, all ? SND_LEVELUP : SND_COIN, hand, 0.7f);
+        say(all ? "EVERY PAGE FOUND   +325" : "TORN PAGE   +25", 3);
+        return true;
+    }
+    return false;
+}
+void Game::drawNotes(Builder& b, const std::vector<uint8_t>& vis, float t) {
+    const Map& m = maps_[0];
+    if (zone_ != Z_FACILITY) return;
+    for (int k = 0; k < kNoteCount; ++k) {
+        const vec3 p = noteAt_[k];
+        const int room = m.roomAt(p + Y * 0.5f);
+        if (glm::length(p - in_.head) > 18 || (room >= 0 && room < (int)vis.size() && !vis[room])) continue;
+        const bool read = save_.notes >> k & 1;
+        { auto q = b.at(p + Y * 0.012f, k * 1.7f);
+          b.box({0, 0, 0}, {0.21f, 0.004f, 0.28f}, Mat(M_PLAIN, {0.85f, 0.8f, 0.64f}, 0, 0.9f, read ? 0.05f : 0.3f), 0);
+          for (int i = 0; i < 6; ++i) b.box({-0.005f * (i & 1), 0.004f, -0.1f + i * 0.04f}, {0.16f - 0.02f * (i % 3), 0.001f, 0.009f}, Mat(M_PLAIN, vec3(0.08f)), 0); }
+        if (!read) b.decal(p + Y * 0.02f, Y, Z, 0.8f, 0.8f, D_SOFT, {1.0f, 0.8f, 0.4f}, 0.35f + 0.15f * std::sin(t * 2.5f), 1);
+    }
+    if (noteT_ > 0) {
+        const vec3 f = flatDir(vec3(0), in_.look * Z), r(-f.z, 0, f.x), c = in_.head + f * 0.9f + Y * 0.08f;
+        { auto q = b.at(c + f * 0.02f, yawOf(-f)); b.box({0, 0, 0}, {1.0f, 0.46f, 0.01f}, Mat(M_PLAIN, {0.07f, 0.055f, 0.04f}), 0.01f); }
+        for (int i = 0; i < kNoteLines; ++i) if (*kNotes[note_][i]) b.text(kNotes[note_][i], c + Y * (0.14f - i * 0.095f), r, Y, i ? 0.038f : 0.055f, i ? vec3(0.95f, 0.9f, 0.75f) : vec3(1.0f, 0.55f, 0.3f), 1.6f);
+    }
+}
 void Game::placeHeart() {   // the best thing in the building lies where nobody wants to go
+    for (int i = 0; i < 3; ++i) {   // glow sticks by the airlock
+        Item g;
+        g.type = L_GLOW;
+        g.pos = {47.2f + i * 0.3f, 0.07f, 54.8f};
+        g.spot = -2;
+        g.seed = rng_.next() | 1u;
+        g.room = maps_[0].roomAt(g.pos + Y * 0.3f);
+        g.rest = false;
+        items_.list.push_back(g);
+    }
     const Marker* k = maps_[0].marker("heart");
     if (!k) return;
     Item it;
@@ -224,7 +282,8 @@ void Game::hands(float dt) {
         lastVel_[h] = in.vel;
         if (grip && !wasGrip_[h] && hand_[h] < 0 && free) {
             const int k = items_.nearest(in.pos, 0.17f);
-            if (k >= 0) {
+            if (k < 0 && readNote(in.pos)) {
+            } else if (k >= 0) {
                 hand_[h] = k;
                 Item& it = items_.list[k];
                 it.held = h;
@@ -232,7 +291,7 @@ void Game::hands(float dt) {
                 holdRot_[h] = glm::inverse(in.rot) * it.rot;
                 sfx(ev_, SND_PICKUP, in.pos, 0.5f, it.type == L_ROCK ? 0.8f : 1.1f);
                 ev_.push_back({GameEvent::Haptic, h, {}, 0.4f});
-                if (danger()) say(it.type == L_ALARM ? std::string("ALARM CLOCK   trigger winds it up") : it.type == L_HEART ? std::string("BEATING HEART   300   it will not be quiet") : std::string(kLoot[it.type].name) + "   " + std::to_string(kLoot[it.type].value), it.type >= L_ALARM ? 3.0f : 1.6f);
+                if (danger()) say(it.type == L_GLOW ? std::string("GLOW STICK   trigger cracks it") : it.type == L_ALARM ? std::string("ALARM CLOCK   trigger winds it up") : it.type == L_HEART ? std::string("BEATING HEART   300   it will not be quiet") : std::string(kLoot[it.type].name) + "   " + std::to_string(kLoot[it.type].value), it.type >= L_ALARM ? 3.0f : 1.6f);
                 if (it.type == L_HEART) { bloody_[h] = 1; gore_.burst(it.pos, Y, 12, 1.0f, rng_); sfx(ev_, SND_SQUELCH, it.pos, 0.8f); }
             } else if (shoulder && !pack_.empty()) {   // out of the pack
                 Item it;
@@ -251,6 +310,11 @@ void Game::hands(float dt) {
         if (hand_[h] >= 0) {
             const int k = hand_[h];
             Item& it = items_.list[k];
+            if (it.type == L_GLOW && !it.spent && in.shooting()) {
+                it.spent = true;
+                sfx(ev_, SND_CRACK, in.pos, 0.6f, 1.6f);
+                ev_.push_back({GameEvent::Haptic, h, {}, 0.5f});
+            }
             if (it.type == L_ALARM && !it.spent && in.shooting()) {   // the trigger winds it up
                 it.spent = true;
                 it.ring = kRing + kFuse;
@@ -382,6 +446,7 @@ void Game::update(const Input& in) {
     shake_ = std::max(0.0f, shake_ - dt * 1.6f);
     sayT_ = std::max(0.0f, sayT_ - dt);
     coinFx_ = std::max(0.0f, coinFx_ - dt);
+    noteT_ = std::max(0.0f, noteT_ - dt);
     fade_ = approach(fade_, travel_ >= 0 ? 1.0f : 0.0f, dt * 2.4f);
     if (travel_ >= 0 && fade_ >= 1) arrive();
 
@@ -453,6 +518,8 @@ void Game::update(const Input& in) {
                 }
             }
         }
+        fright_.update(dt, maps_[0], in_.head, in_.look * Z, out && !caught() && huskOn_ && travel_ < 0, ev_);
+        flicker_ *= fright_.light();
         music = caught() ? MUS_NONE : !out ? MUS_HUB : husk_.state == Husk::HUNT ? MUS_CHASE : MUS_BASE;
         // the store rooms fill up again while nobody is looking
         if ((refill_ += dt) > 4 && !maps_[0].loot.empty()) {
@@ -529,7 +596,7 @@ void Game::panels() {
     if (const Marker* k = near("sellboard", 10)) {
         ui_.begin(b, k->pos, k->yaw, 2.3f, 1.7f, "WE BUY", green);
         for (int i = 0; i < L_COUNT; ++i) {
-            const float x = i < 7 ? -1.05f : 0.08f, y = 0.61f - (i % 7) * 0.105f;
+            const float x = i < 8 ? -1.05f : 0.08f, y = 0.63f - (i % 8) * 0.095f;
             ui_.text(x, y, 0.045f, kLoot[i].name, vec3(0.95f), 1);
             ui_.text(x + 0.72f, y, 0.045f, std::to_string(kLoot[i].value), amber, 1, 1.2f);
         }
@@ -587,8 +654,8 @@ void Game::panels() {
             if (ui_.button(0, -0.25f, 1.5f, 0.17f, save_.comfort ? "COMFORT: ON (no shaking)" : "COMFORT: OFF", save_.comfort ? green : grey)) { save_.comfort = !save_.comfort; saveWanted_ = true; }
             if (ui_.button(0, -0.50f, 1.5f, 0.17f, lamp_ ? "HEAD LAMP: ON" : "HEAD LAMP: OFF", lamp_ ? green : grey)) lamp_ = !lamp_;
         } else {
-            const std::pair<const char*, int> rows[7] = {{"SOLD, COINS IN ALL", save_.soldValue}, {"BEST HAUL", save_.bestHaul}, {"KILLED BY THE HUSK", save_.deaths}, {"BE THE MONSTER ROUNDS", save_.rounds}, {"ROUNDS WON", save_.wins}, {"APES TORN APART", save_.kills}, {"CONTRACTS FINISHED", save_.contracts}};
-            for (int i = 0; i < 7; ++i) { ui_.text(-1.1f, 0.32f - i * 0.145f, 0.055f, rows[i].first, vec3(0.95f), 1); ui_.text(0.7f, 0.32f - i * 0.145f, 0.055f, std::to_string(rows[i].second), amber, 1, 1.2f); }
+            const std::pair<const char*, int> rows[8] = {{"SOLD, COINS IN ALL", save_.soldValue}, {"BEST HAUL", save_.bestHaul}, {"KILLED BY THE HUSK", save_.deaths}, {"BE THE MONSTER ROUNDS", save_.rounds}, {"ROUNDS WON", save_.wins}, {"APES TORN APART", save_.kills}, {"CONTRACTS FINISHED", save_.contracts}, {"TORN PAGES (OF 10)", (int)__builtin_popcount((unsigned)save_.notes)}};
+            for (int i = 0; i < 8; ++i) { ui_.text(-1.1f, 0.34f - i * 0.13f, 0.055f, rows[i].first, vec3(0.95f), 1); ui_.text(0.7f, 0.34f - i * 0.13f, 0.055f, std::to_string(rows[i].second), amber, 1, 1.2f); }
         }
         ui_.end();
     }
@@ -756,6 +823,14 @@ void Game::picture(SceneFrame& s, MeshData& dyn) {
         }
     }
     if (zone_ == Z_FACILITY && huskOn_) { CharDraw c = character(MODEL_HUSK, 0, husk_.pose, PART_ALL, 1, caught() ? -1 : m.roomAt(husk_.walk.pos + Y * 0.5f)); c.radius = 2.6f; c.wet = 0.35f; s.chars.push_back(c); }
+    if (zone_ == Z_FACILITY && fright_.watching()) {   // somebody else is standing there
+        CharDraw c = character(MODEL_HUSK, 0, fright_.watcher(), PART_ALL, 1, m.roomAt(fright_.watcherPos() + Y * 0.5f));
+        c.radius = 2.6f;
+        s.chars.push_back(c);
+        const vec3 eye = Rig::get(MODEL_HUSK).point(fright_.watcher(), Rig::get(MODEL_HUSK).chest()) + Y * 0.55f * Husk::kScale;
+        const vec3 to = glm::normalize(in_.head - eye), side = glm::normalize(glm::cross(Y, to));
+        for (int i = -1; i <= 1; i += 2) b.decal(eye + to * 0.3f + side * (0.075f * i), to, Y, 0.07f, 0.07f, D_SOFT, {1.0f, 0.95f, 0.85f}, 0.9f, 3, 2);
+    }
     if (match_.active) for (int i = 1; i < (int)match_.apes.size(); ++i) {
         const Ape& a = match_.apes[i];
         if (!a.alive) continue;
@@ -778,6 +853,7 @@ void Game::picture(SceneFrame& s, MeshData& dyn) {
     ambient_.flash(s.lights[3]);
     statues(s.chars, b, t);
     items_.draw(b, s.roomVisible, in_.head, t);
+    drawNotes(b, s.roomVisible, t);
     for (const Door& d : m.doors) { const bool va = d.a < 0 || d.a >= (int)s.roomVisible.size() || s.roomVisible[d.a], vb = d.b < 0 || d.b >= (int)s.roomVisible.size() || s.roomVisible[d.b]; if (va || vb) drawDoor(b, d, false); }
     hud(b, t);
     if ((int)s.chars.size() > kMaxChars) s.chars.resize(kMaxChars);
@@ -787,6 +863,17 @@ void Game::picture(SceneFrame& s, MeshData& dyn) {
     if (caught() && husk_.scareT < Husk::kThrow) { DynLight& l = s.lights[1]; l.pos = husk_.hold + Y * 0.25f; l.dir = glm::normalize(husk_.walk.pos + Y * (husk_.hold.y - 0.1f) - husk_.hold); l.cosHalf = 0; l.radius = 5; l.color = {1.0f, 0.82f, 0.68f}; l.intensity = 0.9f; }
     if (match_.active && match_.holding && match_.state == Match::ROUND) { DynLight& l = s.lights[1]; l.pos = in_.head + Y * 0.2f; l.dir = f; l.cosHalf = 0; l.radius = 5; l.color = {1.0f, 0.8f, 0.65f}; l.intensity = 0.8f; }
     if (zone_ == Z_FACILITY) for (const Door& d : m.doors) if (d.kind == DOOR_BLAST && d.open > 0.01f && d.open < 0.99f) { DynLight& l = s.lights[2]; l.pos = {50, 3.2f, 59}; l.dir = glm::normalize(vec3(std::sin(t * 7), -0.4f, std::cos(t * 7))); l.cosHalf = 0.4f; l.radius = 12; l.color = {1.0f, 0.4f, 0.1f}; l.intensity = 3; }
+    if (zone_ == Z_FACILITY && !(match_.active && match_.holding)) {   // lit glow sticks: the nearest one lights its corner
+        const Item* lit = nullptr;
+        for (const Item& it : items_.list) if (it.type == L_GLOW && it.spent && (!lit || glm::length(it.pos - in_.head) < glm::length(lit->pos - in_.head))) lit = &it;
+        bool airlock = false;
+        for (const Door& d : m.doors) airlock |= d.kind == DOOR_BLAST && d.open > 0.01f && d.open < 0.99f;
+        if (lit && !airlock && glm::length(lit->pos - in_.head) < 22) { DynLight& l = s.lights[2]; l.pos = lit->pos + Y * 0.35f; l.dir = -Y; l.cosHalf = -1; l.radius = 8; l.color = {0.35f, 1.0f, 0.45f}; l.intensity = 1.6f; }
+    }
+    if (danger() && !caught()) {   // the view closes in when it is near
+        const float near = glm::clamp(1 - xzDist(husk_.walk.pos, in_.head) / 11.0f, 0.0f, 1.0f);
+        if (huskOn_ && near > 0.02f) { const vec3 q = in_.head + f * 0.19f, u = in_.look * Y; for (int i = -1; i <= 1; i += 2) b.decal(q, -f, u * (float)i, 0.85f, 0.85f, D_EDGE, vec3(0.0f), near * 0.9f, 2); }
+    }
     if (red > 0.01f) {   // blood in the eyes
         const vec3 q = in_.head + f * 0.20f, u = in_.look * Y;
         b.decal(q, -f, u, 0.9f, 0.9f, D_EDGE, {0.7f, 0.0f, 0.0f}, red * 0.7f, 2);

@@ -130,6 +130,49 @@ int runLocoTest() {
         check(lowestHead > rest - 0.05f, "head never dropped below the body's resting height", lowestHead);
     }
 
+    // ---------- E: the thin mesh floor of the maps ----------
+    std::printf("E. Map floor (triangles): pushing or ducking hard must not put the body under it\n");
+    for (const float height : {0.35f, 0.5f, 0.75f}) {
+        CollisionWorld flat;
+        flat.setMesh({{-20, 0, 20}, {20, 0, 20}, {20, 0, -20}, {-20, 0, -20}}, {0, 1, 2, 0, 2, 3});
+        LocoParams lp;
+        lp.restHeight = height;
+        auto run = [&](const char* what, float duck, bool push) {
+            ArmLocomotion loco(&flat, lp);
+            glm::vec3 h(0, 1.7f, 0), hands[2] = {{-0.3f, 1.4f, -0.3f}, {0.3f, 1.4f, -0.3f}};
+            loco.reset(h, hands);
+            auto set = [&](float y) { hands[0].y = hands[1].y = y; };
+            for (int i = 0; i < 90; ++i) loco.update(kDt, h, hands);
+            const float floorLocal = 1.7f - height;   // where the floor is in the player's own room
+            if (push) {   // hands on the floor, then pulled up: that drives the body down
+                for (int i = 1; i <= 30; ++i) { set(1.4f + (floorLocal - 0.1f - 1.4f) * i / 30.0f); loco.update(kDt, h, hands); }
+                for (int i = 1; i <= 30; ++i) { set(floorLocal - 0.1f + 0.8f * i / 30.0f); loco.update(kDt, h, hands); }
+            }
+            for (int i = 1; i <= 20; ++i) { h.y = 1.7f - duck * i / 20.0f; set(h.y - 0.3f); loco.update(kDt, h, hands); }
+            for (int i = 0; i < 90; ++i) loco.update(kDt, h, hands);
+            const float down = loco.headWorld().y;
+            h.y = 1.7f;
+            set(1.4f);
+            for (int i = 0; i < 180; ++i) loco.update(kDt, h, hands);
+            const bool ok = down > height - 0.05f && std::fabs(loco.headWorld().y - height) < 0.08f;
+            check(ok, what, ok ? loco.headWorld().y : down);
+        };
+        {   // moved to a new place (round start) with the arms hanging: the floor there is above the real hands
+            ArmLocomotion loco(&flat, lp);
+            const glm::vec3 h(0, 1.7f, 0);
+            glm::vec3 hands[2] = {{-0.3f, 0.8f, -0.1f}, {0.3f, 0.8f, -0.1f}};
+            loco.reset(h, hands);
+            for (int i = 0; i < 90; ++i) loco.update(kDt, h, hands);
+            hands[0].y = hands[1].y = 1.5f;   // lift them
+            for (int i = 0; i < 90; ++i) loco.update(kDt, h, hands);
+            const float y = std::min(loco.handWorld(0).y, loco.handWorld(1).y);
+            check(y > 0.03f && std::fabs(loco.headWorld().y - height) < 0.08f, "hands that start under the floor come back up", y);
+        }
+        run("ducking deep and standing up again", 0.9f, false);
+        run("hands pinned to the floor and pulled up", 0.0f, true);
+        run("both at once", 0.6f, true);
+    }
+
     std::printf("\n%s (%d failure%s)\n", g_fail ? "FAILED" : "ALL PASSED", g_fail, g_fail == 1 ? "" : "s");
     return g_fail ? 1 : 0;
 }

@@ -5,7 +5,7 @@
 #include "locomotion/collision_world.h"
 
 // Things you can carry, things that come off people, and hats.
-enum LootType { L_ROCK, L_BONE, L_SCRAP, L_BATTERY, L_TOY, L_COINS, L_JAR, L_GOLD, L_RUBY, L_EMERALD, L_DIAMOND, L_IDOL, L_ALARM, L_HEART, L_COUNT };
+enum LootType { L_ROCK, L_BONE, L_SCRAP, L_BATTERY, L_TOY, L_COINS, L_JAR, L_GOLD, L_RUBY, L_EMERALD, L_DIAMOND, L_IDOL, L_ALARM, L_HEART, L_GLOW, L_COUNT };
 struct LootDef { const char* name; int value; float radius, weight, noise; };
 extern const LootDef kLoot[L_COUNT];
 int rollLoot(int tier, Rng& r);

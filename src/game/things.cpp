@@ -10,7 +10,7 @@ using glm::vec3;
 static const vec3 X(1, 0, 0), Y(0, 1, 0), Z(0, 0, 1);
 
 const LootDef kLoot[L_COUNT] = {{"ROCK", 1, 0.075f, 1.0f, 15}, {"BONE", 4, 0.07f, 0.6f, 9}, {"SCRAP GEAR", 9, 0.10f, 1.2f, 18}, {"BATTERY", 14, 0.08f, 0.9f, 13}, {"STUFFED TOY", 12, 0.11f, 0.3f, 3}, {"COIN BAG", 25, 0.09f, 0.8f, 14}, {"SPECIMEN JAR", 34, 0.09f, 0.7f, 17},
-                                {"GOLD BAR", 40, 0.09f, 1.8f, 16}, {"RUBY", 60, 0.06f, 0.4f, 9}, {"EMERALD", 80, 0.06f, 0.4f, 9}, {"DIAMOND", 120, 0.065f, 0.4f, 9}, {"GOLDEN APE", 220, 0.12f, 2.2f, 19}, {"ALARM CLOCK", 16, 0.08f, 0.6f, 12}, {"BEATING HEART", 300, 0.11f, 1.4f, 5}};
+                                {"GOLD BAR", 40, 0.09f, 1.8f, 16}, {"RUBY", 60, 0.06f, 0.4f, 9}, {"EMERALD", 80, 0.06f, 0.4f, 9}, {"DIAMOND", 120, 0.065f, 0.4f, 9}, {"GOLDEN APE", 220, 0.12f, 2.2f, 19}, {"ALARM CLOCK", 16, 0.08f, 0.6f, 12}, {"BEATING HEART", 300, 0.11f, 1.4f, 5}, {"GLOW STICK", 2, 0.05f, 0.2f, 5}};
 
 int rollLoot(int tier, Rng& r) {
     static const float w[4][L_COUNT] = {{30, 10, 18, 14, 14, 9, 3, 2, 0, 0, 0, 0, 9, 0}, {14, 5, 14, 12, 8, 14, 12, 13, 5, 3, 0, 0, 8, 0}, {5, 3, 4, 4, 3, 10, 10, 30, 14, 10, 7, 0, 5, 0}, {0, 0, 0, 0, 0, 5, 3, 34, 18, 16, 20, 4, 0, 0}};
@@ -95,6 +95,12 @@ void drawLoot(Builder& b, int type, float t, uint32_t seed) {
         for (int i = 0; i < 6; ++i) { const float a = i * 1.047f; std::vector<vec3> c; for (int j = 0; j <= 5; ++j) { const float u = j / 5.0f, w = a + 0.5f * std::sin(u * 4 + i); c.push_back(vec3(std::cos(w) * 0.081f * std::sin(0.5f + u * 1.9f), 0.075f - u * 0.13f, std::sin(w) * 0.07f * std::sin(0.5f + u * 1.9f)) * p); } b.tube(c, 0.0035f, 4, i % 2 ? v : art); }
         b.decal({0, 0, 0}, Y, Z, 0.55f, 0.55f, D_SOFT, {1, 0.12f, 0.08f}, 0.35f * (p - 0.95f) * 5, 1);
         b.decal({0, 0, 0}, X, Y, 0.55f, 0.55f, D_SOFT, {1, 0.12f, 0.08f}, 0.35f * (p - 0.95f) * 5, 1);
+        break;
+    }
+    case L_GLOW: {
+        const Mat cap(M_PLAIN, {0.05f, 0.09f, 0.06f}, 0.2f);
+        b.cyl({-0.085f, 0, 0}, {0.085f, 0, 0}, 0.014f, 0.014f, 10, Mat(M_PLAIN, {0.35f, 1.0f, 0.45f}, 0, 0.7f, 0.5f));
+        for (int i = -1; i <= 1; i += 2) b.cyl({i * 0.085f, 0, 0}, {i * 0.105f, 0, 0}, 0.017f, 0.017f, 10, cap);
         break;
     }
     default:   // a small golden ape on a block

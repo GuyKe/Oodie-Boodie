@@ -1,5 +1,6 @@
 #pragma once
 #include "game/ambient.h"
+#include "game/fright.h"
 #include "game/husk.h"
 #include "game/map.h"
 #include "game/match.h"
@@ -48,6 +49,9 @@ public:
     Items& items() { return items_; }
     Gore& gore() { return gore_; }
     Ambient& ambient() { return ambient_; }
+    Fright& fright() { return fright_; }
+    const glm::vec3& noteAt(int i) const { return noteAt_[i]; }
+    int reading() const { return noteT_ > 0 ? note_ : -1; }
     std::vector<int>& pack() { return pack_; }
     int handItem(int h) const { return hand_[h]; }
     void travel(int zone);                                   // fades out, moves, fades in
@@ -66,6 +70,9 @@ private:
     void arrive();
     void die();
     void placeHeart();
+    void placeNotes();
+    bool readNote(const glm::vec3& hand);
+    void drawNotes(Builder& b, const std::vector<uint8_t>& vis, float t);
     void body();
     void bloodyHands(float dt);
     void lens(float amount);                                 // blood on the glass
@@ -85,6 +92,10 @@ private:
     Items items_;
     Gore gore_;
     Ambient ambient_;
+    Fright fright_;
+    glm::vec3 noteAt_[kNoteCount]{};
+    int note_ = 0;
+    float noteT_ = 0;
     struct Splat { float x, y, size, age; int layer; };
     std::vector<Splat> lens_;
     float bloody_[2] = {0, 0}, pulse_ = 0;

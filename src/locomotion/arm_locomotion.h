@@ -47,7 +47,7 @@ public:
     bool freeHands() const { return free_; }
     void walk(const glm::vec3& delta, float dt) { moveBody(delta, dt); }
     // Throws the body (a grappling hook): hands let go of whatever they touch and gravity takes over.
-    void launch(const glm::vec3& v) { vel_ = v; for (int h = 0; h < 2; ++h) { wasTouching_[h] = false; lastHand_[h] = curHand(h); } }
+    void launch(const glm::vec3& v) { vel_ = v; for (int h = 0; h < 2; ++h) { wasTouching_[h] = false; lastHand_[h] = curHand(h); } keepHandsAboveFloor(); }
     // Moves the whole rig (and whatever the hands are stuck to) by d: the ground itself moved (a vehicle).
     void shift(const glm::vec3& d) { rig_ += d; lastRig_ += d; lastHead_ += d; for (int h = 0; h < 2; ++h) lastHand_[h] += d; }
     glm::vec3 handFree(int h) const { return rig_ + handLocal_[h]; }  // where the real hand is, ignoring any pin
@@ -60,6 +60,7 @@ private:
     void storeVelocities(float dt);
     void moveBody(glm::vec3 delta, float dt);
     void depenetrateBody();
+    void keepHandsAboveFloor();   // a hand on the far side of a floor would be held there, and the player with it
 
     const CollisionWorld* world_;
     LocoParams p_;

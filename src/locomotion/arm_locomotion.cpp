@@ -43,6 +43,7 @@ void ArmLocomotion::reset(const vec3& headLocal, const vec3 handLocal[2], const 
     }
     lastHead_ = headWorld();
     lastRig_ = rig_;
+    keepHandsAboveFloor();
     vel_ = avgVel_ = vec3(0);
     history_.assign((size_t)std::max(1, p_.velocityHistorySize), vec3(0));
     histIdx_ = 0;
@@ -205,6 +206,18 @@ void ArmLocomotion::update(float dt, const vec3& headLocal, const vec3 handLocal
     // A crouching player drags the head/body spheres into the ground. Sphere casts ignore anything they
     // already overlap, so push the rig back out (what a physics engine's depenetration would do).
     depenetrateBody();
+    keepHandsAboveFloor();
+}
+
+void ArmLocomotion::keepHandsAboveFloor() {
+    for (int h = 0; h < 2; ++h) {
+        const vec3 head = headWorld(), d = lastHand_[h] - head;
+        const float len = glm::length(d);
+        CastHit hit;
+        if (len < 1e-4f || !world_->raycast(head, d / len, len, hit) || hit.normal.y < 0.7f) continue;
+        lastHand_[h] = hit.point + hit.normal * p_.minimumRaycastDistance;
+        wasTouching_[h] = false;
+    }
 }
 
 void ArmLocomotion::setFreeHands(bool f) {

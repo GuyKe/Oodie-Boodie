@@ -308,6 +308,9 @@ int runRenderScene(int argc, char** argv) {
         } else if (n == "nest") { s.g.setHusk(false); const Marker* k = s.g.map().marker("heart"); s.go(k->pos + vec3(1.1f, 0.55f, 1.3f)); s.look = glm::normalize(k->pos - s.in.head); s.step(10); }
         else if (n == "contracts") { const Marker* k = s.g.map().marker("contracts"); s.go(k->pos + vec3(2.2f, 0, 0)); s.look = {-1, 0, 0}; s.step(5); }
         else if (n == "sellboard") { const Marker* k = s.g.map().marker("sellboard"); s.go(k->pos + vec3(0, 0, 2.6f)); s.look = {0, 0, -1}; s.step(5); }
+        else if (n == "watcher") { s.g.husk().walk.pos = {104, 0, 40}; s.go({30, 0.35f, 54}); s.look = {1, 0, 0}; s.step(100); if (!s.g.fright().summon(s.g.map(0), s.in.head, s.look)) LOGE("nowhere"); else s.look = glm::normalize(s.g.fright().watcherPos() + vec3(0, 1.0f, 0) - s.in.head); s.step(5); }
+        else if (n == "page") { s.g.setHusk(false); const vec3 p = s.g.noteAt(3); s.go({p.x, 0.5f, p.z + 0.6f}); s.in.hands[1].pos = p + vec3(0, 0.05f, 0); s.step(3); s.in.hands[1].squeeze = 1; s.step(3); s.in.hands[1].pos = s.in.head + vec3(0.3f, -0.3f, -0.2f); s.look = glm::normalize(vec3(0, -0.15f, -1)); s.step(30); }
+        else if (n == "glow") { s.g.setHusk(false); s.go({47.5f, 0.5f, 53.4f}); s.step(200); for (Item& it : s.g.items().list) if (it.type == L_GLOW) it.spent = true; std::vector<GameEvent> e; s.g.fright().startBlackout(e); s.look = glm::normalize(vec3(0, -0.3f, 1)); s.step(150); }
         else if (n.rfind("at:", 0) == 0) { float v[6] = {}; std::sscanf(n.c_str() + 3, "%f,%f,%f,%f,%f,%f", v, v + 1, v + 2, v + 3, v + 4, v + 5); s.g.setHusk(false); s.go({v[0], v[1], v[2]}); s.look = glm::normalize(vec3(v[3], v[4], v[5]) - s.in.head); s.step(200); }
         else { LOGE("no scene called %s", n.c_str()); return 1; }
         SceneFrame f;

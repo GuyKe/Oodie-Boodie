@@ -15,6 +15,9 @@ Behind the airlock lies the **danger zone**: 18 more rooms, from the cafeteria a
   Your body and your loot stay where you died, so you can go back for them.
 - **Alarm clock**: the trigger winds it up. Throw it; it rings and the Husk goes there.
 - **The beating heart** in the Nest is worth the most, but its beat makes noise for as long as you carry it.
+- **It gets worse**: the lamps fail altogether, something stands at the end of the hall until you look at it, and you hear things behind you.
+- **Torn pages**: ten of them lie around the danger zone. Grip one to read it; each pays once.
+- **Glow sticks** by the airlock: trigger to crack one, then carry or throw it.
 - **Contracts** in the trade depot pay a bonus for selling a certain number of one thing.
 - Bodies, blood trails, rats, roaches, flies, dripping pipes, steam and sparking lamps fill the danger zone and the arenas.
 

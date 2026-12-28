@@ -98,6 +98,7 @@ add_library(oodie_core STATIC
   src/game/rig.cpp
   src/game/save.cpp
   src/game/ambient.cpp
+  src/game/fright.cpp
   src/game/gore.cpp
   src/game/things.cpp
   src/game/ui.cpp
