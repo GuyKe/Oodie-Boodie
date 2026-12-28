@@ -16,6 +16,12 @@ const Listing kGames[] = {
      {"The power is out in an abandoned", "research station, and something", "blind is listening for your hands.", "", "Find three fuses, power the reactor", "and run. Sell what you dig up.", "Dress your ape. Or be the monster.", "5 nights  -  1 player  -  scary"}},
     {Z_PLANETS, D_THUMB2, "PLANETS COLLIDE", "PLANETS", "COLLIDE",
      {"You are a hero who can fly, and", "worlds are falling into each other.", "Push one away, or smash it.", "", "Spend rewards on speed and strength.", "Borrow powers from other heroes.", "The deeper you go, the bigger they get.", "6 missions  -  1 player  -  flying"}},
+    {Z_SCRIBBLE, D_THUMB7, "SCRIBBLE BEAST", "SCRIBBLE", "BEAST",
+     {"Draw a monster on the paper.", "Then it climbs off the page and", "comes after you.", "", "The colours you pick decide what", "it can do. Run through the notebook,", "find the rubbers and rub it out!", "1 player  -  drawing  -  chase"}},
+    {Z_BONGO, D_THUMB8, "BONGO BATTLE", "BONGO", "BATTLE",
+     {"Three rivals, three songs and four", "drums hanging right in front of you.", "They play a tune. You play it back.", "", "Slap each drum as the fruit lands.", "Keep the crowd on your side.", "Beat one to meet the next.", "1 player  -  music  -  3 songs"}},
+    {Z_CANOPY, D_THUMB9, "CANOPY DEFENSE", "CANOPY", "DEFENSE",
+     {"Beetles are marching on the banana", "stash. Pick up little monkeys and", "stand them along the trail.", "", "Drop two of a kind together and", "they become a stronger one.", "You can slap the bugs yourself.", "10 waves  -  1 player  -  strategy"}},
     {Z_TOWER, D_THUMB3, "VINE TOWER", "VINE", "TOWER",
      {"A giant tree, and a golden banana", "at the very top of it.", "Climb round and round with your hands.", "", "Mind the thorns, the swinging vines", "and the falling coconuts.", "Banana flags save your place.", "1 player  -  climbing  -  beat your time"}},
     {Z_HEIST, D_THUMB4, "BANANA HEIST", "BANANA", "HEIST",
@@ -25,7 +31,7 @@ const Listing kGames[] = {
     {Z_BANDIT, D_THUMB6, "BANANA BANDIT", "BANANA", "BANDIT",
      {"Eight monkeys. One of them is the", "bandit, splatting the others.", "One ranger has a coconut sling.", "", "You could be any of them.", "Collect bananas, watch your back,", "and never sling the wrong monkey.", "1 player vs 7 bots  -  mystery"}},
 };
-constexpr int kGameCount = (int)(sizeof kGames / sizeof kGames[0]);
+constexpr int kRow = 5, kGameCount = (int)(sizeof kGames / sizeof kGames[0]);
 int gameOfZone(int z) { for (int i = 0; i < kGameCount; ++i) if (kGames[i].zone == z) return i; return 0; }
 }  // namespace
 static constexpr float kR = 1.25f, kHalfW = 1.0f, kHalfH = 0.56f;   // radius, half the arc length and half the height
@@ -116,7 +122,7 @@ void Game::hobsUpdate(float dt, HandIn ui[2]) {
     }
 }
 
-float Game::hobsHalfWidth() const { return hobs_.page == HOBS_GAMES && hobs_.t >= hobs_.boot ? 1.44f : kHalfW; }
+float Game::hobsHalfWidth() const { return hobs_.page == HOBS_GAMES && hobs_.t >= hobs_.boot ? 1.22f : kHalfW; }
 
 // ---------------------------------------------------------------------------------------------- drawing on the curve
 void Game::hobsRect(Builder& b, float u, float v, float w, float h, int layer, const vec3& col, float alpha, float lift, float glow, glm::vec4 uv, int flags) const {
@@ -159,14 +165,14 @@ bool Game::hobsButton(Builder& b, float u, float v, float w, float h, const std:
     return hit && enabled;
 }
 
-bool Game::hobsCard(Builder& b, float u, int game) {
+bool Game::hobsCard(Builder& b, float u, float v, int game) {
     const Listing& g = kGames[game];
     const bool here = zone_ == g.zone;
-    const bool hit = hobsButton(b, u, -0.11f, 0.455f, 0.54f, "", here ? green : cyan);
-    hobsRect(b, u, 0.018f, 0.43f, 0.243f, g.thumb, vec3(1), 1, 0.010f, 0.1f);
-    hobsText(b, u, -0.165f, 0.040f, g.line1, white, 0, 0.9f, 0.016f);
-    hobsText(b, u, -0.225f, 0.040f, g.line2, white, 0, 0.9f, 0.016f);
-    if (here) hobsText(b, u, -0.320f, 0.026f, "you are here", green, 0, 0.9f, 0.016f);
+    const bool hit = hobsButton(b, u, v, 0.455f, 0.375f, "", here ? green : cyan);
+    hobsRect(b, u, v + 0.052f, 0.43f, 0.243f, g.thumb, vec3(1), 1, 0.010f, 0.1f);
+    const std::string name = std::string(g.line1) + " " + g.line2;
+    hobsText(b, u, v - 0.105f, std::min(0.036f, 0.036f * 0.43f / Builder::textWidth(name, 0.036f)), name, white, 0, 0.9f, 0.016f);
+    if (here) hobsText(b, u, v - 0.155f, 0.024f, "you are here", green, 0, 0.9f, 0.016f);
     return hit;
 }
 void Game::hobsPanels(Builder& b) {
@@ -200,10 +206,11 @@ void Game::hobsPanels(Builder& b) {
         if (hobsButton(b, -0.60f + i * 0.40f, 0.34f, 0.37f, 0.085f, tabs[i], cyan, true, hobs_.page == page[i] || (i == 0 && hobs_.page == HOBS_GAME))) hobs_.page = page[i];
 
     if (hobs_.page == HOBS_GAMES) {
-        hobsText(b, 0, 0.225f, 0.038f, "PICK A GAME", white);
-        for (int i = 0; i < kGameCount; ++i)
-            if (hobsCard(b, (i - (kGameCount - 1) / 2.0f) * 0.47f, i)) { hobs_.game = i; hobs_.page = HOBS_GAME; }
-        hobsText(b, 0, -0.47f, 0.034f, "turn your head: the row goes round you", grey * 0.8f);
+        for (int i = 0; i < kGameCount; ++i) {   // five above, the rest below
+            const int row = i / kRow, n = std::min(kRow, kGameCount - row * kRow);
+            if (hobsCard(b, (i % kRow - (n - 1) / 2.0f) * 0.47f, row ? -0.295f : 0.095f, i)) { hobs_.game = i; hobs_.page = HOBS_GAME; }
+        }
+        hobsText(b, 0, -0.522f, 0.028f, "pick a game", grey * 0.8f);
     } else if (hobs_.page == HOBS_GAME) {
         const Listing& g = kGames[std::clamp(hobs_.game, 0, kGameCount - 1)];
         hobsRect(b, -0.43f, -0.04f, 0.94f, 0.53f, g.thumb, vec3(1), 1, 0.006f, 0.1f);

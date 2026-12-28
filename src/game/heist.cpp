@@ -304,6 +304,7 @@ void Heist::update(Ctx& c, const Map& m) {
 void Heist::draw(const Ctx& c, const Map& m, SceneFrame& s, Builder& b) {
     s.fog = glm::vec4(0);
     const float t = c.time;
+    daylight(s, {kC, 0, kC}, {1.0f, 0.88f, 0.70f}, 5.0f);
     sky(b, c.head, {0.20f, 0.35f, 0.70f}, {1.0f, 0.72f, 0.45f}, {0.35f, 0.28f, 0.18f}, 0);
     b.sphere(c.head + glm::normalize(vec3(-0.6f, 0.28f, -0.5f)) * 140.0f, vec3(8), Glow({1.0f, 0.75f, 0.4f}, 4), 8, 14);
     for (int i = 0; i < 16; ++i) {   // the belt runs

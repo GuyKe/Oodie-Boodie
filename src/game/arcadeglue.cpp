@@ -32,6 +32,6 @@ void Game::arcadeUpdate(float dt) {
     arcade::Mini* g = mini(zone_);
     if (travel_ < 0) g->update(c, maps_[zone_]);
     arcadeApply(c);
-    const int want = g->tense() ? MUS_CHASE : zone_ == Z_JUNGLE ? MUS_BASE : MUS_GAMES;
+    const int want = g->band() ? MUS_NONE : g->tense() ? MUS_CHASE : zone_ == Z_JUNGLE ? MUS_BASE : MUS_GAMES;
     if (music_ != want) { music_ = want; ev_.push_back({GameEvent::Music, want}); }
 }

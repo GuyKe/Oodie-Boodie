@@ -39,6 +39,7 @@ struct Save {
     int contract = 0, progress = 0, contracts = 0;   // the order on the depot's board, how much of it is done, orders finished
     int pcDone = 0, pcSpeed = 0, pcStrength = 0, pcPower = 0;   // Planets Collide: missions won, training, borrowed power
     int towerBest = 0, towerWins = 0, heistWins = 0, jungleBest = 0, jungleWins = 0, banditWins = 0;   // the monkey games
+    int scribbleBest = 0, scribbleWins = 0, bongoBeat = 0, bongoWins = 0, bongoBest = 0, canopyBest = 0, canopyWins = 0;
     void clean();                                // repairs anything out of range
 };
 bool loadSave(const std::string& file, Save& s);

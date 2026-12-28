@@ -12,8 +12,8 @@
 #include "game/things.h"
 #include "game/ui.h"
 
-enum Zone { Z_FACILITY, Z_LOBBY, Z_ARENA0, Z_ARENA1, Z_ARENA2, Z_SANDBOX, Z_HUB, Z_PLANETS, Z_TOWER, Z_HEIST, Z_JUNGLE, Z_BANDIT, Z_COUNT };
-inline bool arcadeZone(int z) { return z >= Z_TOWER && z <= Z_BANDIT; }
+enum Zone { Z_FACILITY, Z_LOBBY, Z_ARENA0, Z_ARENA1, Z_ARENA2, Z_SANDBOX, Z_HUB, Z_PLANETS, Z_TOWER, Z_HEIST, Z_JUNGLE, Z_BANDIT, Z_SCRIBBLE, Z_BONGO, Z_CANOPY, Z_COUNT };
+inline bool arcadeZone(int z) { return z >= Z_TOWER && z <= Z_CANOPY; }
 
 // The whole game above the engine. It never touches Vulkan calls, OpenXR or the sound device: it gets hands and a head, and
 // hands back events, a picture description and collision meshes.
@@ -81,7 +81,10 @@ public:
     arcade::Heist& heist() { return heist_; }
     arcade::Jungle& jungle() { return jungle_; }
     arcade::Bandit& bandit() { return bandit_; }
-    arcade::Mini* mini(int z) { return z == Z_TOWER ? (arcade::Mini*)&tower_ : z == Z_HEIST ? (arcade::Mini*)&heist_ : z == Z_JUNGLE ? (arcade::Mini*)&jungle_ : z == Z_BANDIT ? (arcade::Mini*)&bandit_ : nullptr; }
+    arcade::Mini* mini(int z) { return z == Z_TOWER ? (arcade::Mini*)&tower_ : z == Z_HEIST ? (arcade::Mini*)&heist_ : z == Z_JUNGLE ? (arcade::Mini*)&jungle_ : z == Z_BANDIT ? (arcade::Mini*)&bandit_ : z == Z_SCRIBBLE ? (arcade::Mini*)&scribble_ : z == Z_BONGO ? (arcade::Mini*)&bongo_ : z == Z_CANOPY ? (arcade::Mini*)&canopy_ : nullptr; }
+    arcade::Scribble& scribble() { return scribble_; }
+    arcade::Bongo& bongo() { return bongo_; }
+    arcade::Canopy& canopy() { return canopy_; }
     // Planets Collide (planetsplay.cpp)
     struct Pc {
         enum State { NONE, RUN, WON, LOST };
@@ -134,6 +137,9 @@ private:
     arcade::Heist heist_;
     arcade::Jungle jungle_;
     arcade::Bandit bandit_;
+    arcade::Scribble scribble_;
+    arcade::Bongo bongo_;
+    arcade::Canopy canopy_;
     bool arcadeGrip_[2] = {}, arcadeTrigger_ = false;
     void planetsEnter();
     void planetsUpdate(float dt);                            // flying comes first: it moves the head and hands
@@ -215,7 +221,7 @@ private:
         glm::vec3 tip[2]{};
         int hover[2] = {-1, -1}, last[2] = {-1, -1}, id = 0;
     } hobs_;
-    bool hobsCard(Builder& b, float u, int game);
+    bool hobsCard(Builder& b, float u, float v, int game);
     float hobsHalfWidth() const;
     bool hobsButton(Builder& b, float u, float v, float w, float h, const std::string& label, const glm::vec3& col, bool enabled = true, bool lit = false);
     void hobsRect(Builder& b, float u, float v, float w, float h, int layer, const glm::vec3& col, float alpha, float lift, float glow = 0, glm::vec4 uv = glm::vec4(0, 0, 1, 1), int flags = 2) const;

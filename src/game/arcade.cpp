@@ -41,12 +41,49 @@ void Monkey::draw(SceneFrame& s, Builder& b, const Map& m, float t, const vec3& 
     rig.skin(pose, c, PART_ALL);
     c.skin = fur;
     c.glow = 2.4f;
+    c.tint = vec3(2.0f);
     c.room = m.roomAt({walk.pos.x, 0.5f, walk.pos.z});
     c.radius = 2.2f;
     s.chars.push_back(c);
     if (hat) { auto q = b.with(rig.hatFrame(pose)); drawHat(b, hat, t); }
 }
 
+void ape(SceneFrame& s, Builder& b, const Map& m, float t, const ApeLook& q) {
+    const Rig& rig = Rig::get(MODEL_PLAYER);
+    RigInput in;
+    const float k = q.scale;
+    in.scale = k;
+    in.yaw = q.yaw;
+    const vec3 fw = dirOf(q.yaw), lf = glm::cross(Y, fw), look = dirOf(q.yaw + q.turn);
+    in.eye = q.pos + Y * (rig.eyeHeight() * k * 0.86f + q.bob) + fw * (0.16f * k);
+    in.headRot = lookRot(look);
+    for (int h = 0; h < 2; ++h) {
+        const vec3 rest = q.pos + lf * ((h ? -0.32f : 0.32f) * k) + fw * (0.38f * k) + Y * (0.10f * k);
+        in.hand[h] = q.arm[h] ? q.hand[h] : rest;
+        const vec3 reach = in.hand[h] - (q.pos + Y * (0.6f * k));
+        in.handBasis[h] = basisFT(q.arm[h] && glm::length(reach) > 0.01f ? glm::normalize(reach) : fw, lf * (h ? 1.0f : -1.0f), h);
+    }
+    RigPose p;
+    rig.pose(in, p);
+    CharDraw d;
+    rig.skin(p, d, PART_ALL);
+    d.skin = q.fur;
+    d.tint = q.tint;
+    d.glow = 1.5f;
+    d.room = m.roomAt({q.pos.x, 0.5f, q.pos.z});
+    d.radius = 2.2f * k;
+    s.chars.push_back(d);
+    if (q.hat) { auto f = b.with(rig.hatFrame(p)); drawHat(b, q.hat, t); }
+}
+void daylight(SceneFrame& s, const vec3& mid, const vec3& col, float power) {
+    DynLight& l = s.lights[2];
+    l.pos = mid + vec3(5, 14, 7);
+    l.dir = -Y;
+    l.cosHalf = -1;
+    l.radius = 60;
+    l.color = col;
+    l.intensity = power;
+}
 void sign(Builder& b, const vec3& viewer, const vec3& at, const std::string& s, float height, const vec3& col, float glow) {
     vec3 to = viewer - at;
     to.y = 0;

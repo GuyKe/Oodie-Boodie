@@ -24,6 +24,9 @@ void Game::init(const Save& s, uint32_t seed, bool startInHub) {
         arcade::Heist::build(shared[Z_HEIST]);
         arcade::Jungle::build(shared[Z_JUNGLE]);
         arcade::Bandit::build(shared[Z_BANDIT]);
+        arcade::Scribble::build(shared[Z_SCRIBBLE]);
+        arcade::Bongo::build(shared[Z_BONGO]);
+        arcade::Canopy::build(shared[Z_CANOPY]);
         for (int k = 0; k < btm::kMaps; ++k) btm::buildArena(shared[Z_ARENA0 + k], k);
     }
     maps_ = shared;

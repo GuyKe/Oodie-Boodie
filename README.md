@@ -6,7 +6,7 @@ Swing your arms to move like a gorilla. You are a legless ape.
 ## H.O.B.S.
 The game opens in the **H.O.B.S. room** (Helpful Oodie Boodie Services): an inventor's workshop over a city at night, with turning rings,
 holograms, three apes in display bays and a robot arm at the bench. Tap the watch on your left wrist with your right hand and a curved screen
-of light unfolds: **GAMES** (a row of six cards: Sector 9: the facility, Planets Collide and four monkey games, each with its description and PLAY), **AVATAR** (hats, fur, monster, plushie, badge), **SETTINGS** and **STATS**.
+of light unfolds: **GAMES** (nine cards in two rows: Sector 9: the facility, Planets Collide and seven monkey games, each with its description and PLAY), **AVATAR** (hats, fur, monster, plushie, badge), **SETTINGS** and **STATS**.
 Point and pull the trigger, or push a fingertip through a button. The watch also works in the facility's safe zone and on the Planets Collide
 rooftop, where the games page has LEAVE TO LOBBY.
 
@@ -20,7 +20,13 @@ You are a flying ape hero, and two worlds are falling into each other. You start
 - **Hero training** board: spend coins on SPEED and STRENGTH. **Borrow a power**: Comet Kid (speed), Titan Tess (might), Nova (beam, B/Y), Warden Frost (freeze, B/Y), each unlocked by saving more worlds.
 
 ## The monkey games
-Four original games behind the same screen. Each has its own map; the watch shows how it stands and takes you back.
+Seven original games behind the same screen. Each has its own map; the watch shows how it stands and takes you back.
+- **Scribble Beast**: draw a monster on the paper (point, hold the trigger) and press DONE. It climbs out and hunts you through a giant notebook.
+  Its colours decide what it is like: red is fast, blue huge, yellow stops to dance, purple teleports. Five hits with a thrown rubber win; three catches lose.
+- **Bongo Battle**: a rival gorilla plays a phrase on four drums, then you slap it back on yours as the fruit reaches them. Three rivals, three songs,
+  up to three stars. The songs are in `src/audio/songs.h`, which both the band and the notes come from.
+- **Canopy Defense**: carry little monkeys (thrower, cannon, drummer, beekeeper) from the stumps to the trail to keep beetles off your bananas.
+  Two of a kind join into a stronger one, the basket buys them back, and you can slap the bugs yourself. Ten waves, a king in the fifth and two in the last.
 - **Vine Tower**: climb a giant tree round and round (36 platforms, 4 banana-flag checkpoints). Thorns, swinging vines and falling coconuts
   (swat them) send you back. The golden banana at the top pays 300 coins the first time, and your best time is kept.
 - **Banana Heist**: GRIP an idol on the belt to buy it and carry it to your blue den, where it earns bananas. MOMO, BIG TONY and PICKLES
@@ -74,8 +80,8 @@ Hands move you. Grip: hold. Trigger: press a panel you point at. B/Y: head lamp.
 
 ## Build / test
 Desktop: `mkdir build && cd build && cmake .. -G Ninja && ninja`
-Headless tests: `./oodie_boodie --game-test [maps|husk|match|misc|nights|hobs|planets]`, `./oodie_boodie --loco-test`
-Pictures: `--render-map <zone> <out.ppm> ex ey ez ax ay az`, `--render-scene <name> <out.ppm>` (hunt, hub, hobsgames, hobsgame, hobsavatar, hobswatch, pchome, pcboard, pcheroes, pcfly, pcpush, pcsky, pcthumb, scare2.9, title, stalk3, bite1.0, closing3, behind, words, escape, wardrobe, statue, lobby, rip0, corpse4, own, at:x,y,z,tx,ty,tz, ...)
+Headless tests: `./oodie_boodie --game-test [maps|husk|match|misc|nights|hobs|planets|arcade]`, `./oodie_boodie --loco-test`
+Pictures: `--render-map <zone> <out.ppm> ex ey ez ax ay az`, `--render-scene <name> <out.ppm>` (hunt, hub, hobsgames, scribble, bongo2, canopy2, hobsgame, hobsavatar, hobswatch, pchome, pcboard, pcheroes, pcfly, pcpush, pcsky, pcthumb, scare2.9, title, stalk3, bite1.0, closing3, behind, words, escape, wardrobe, statue, lobby, rip0, corpse4, own, at:x,y,z,tx,ty,tz, ...)
 After changing a map's shape or lamps, bake its light: `./oodie_boodie --bake-light ../assets/light [zone]`, then build again.
 Android (Quest): `cd android && ./gradlew assembleDebug`
 

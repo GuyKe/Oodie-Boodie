@@ -116,7 +116,7 @@ add_library(oodie_core STATIC
   src/game/tower.cpp
   src/game/heist.cpp
   src/game/jungle.cpp
-  src/game/bandit.cpp
+  src/game/bandit.cpp src/game/scribble.cpp src/game/bongo.cpp src/game/canopy.cpp
   src/game/match.cpp
   src/game/game.cpp
   src/locomotion/collision_world.cpp

@@ -270,6 +270,7 @@ void Bandit::update(Ctx& c, const Map& m) {
 void Bandit::draw(const Ctx& c, const Map& m, SceneFrame& s, Builder& b) {
     const float t = c.time;
     s.fog = glm::vec4(0);
+    daylight(s, {kC, 0, kC}, {1.0f, 0.80f, 0.72f}, 5.0f);
     sky(b, c.head, {0.14f, 0.18f, 0.48f}, {0.95f, 0.55f, 0.50f}, {0.25f, 0.18f, 0.16f}, 0.25f);
     b.sphere(c.head + glm::normalize(vec3(0.6f, 0.3f, -0.5f)) * 140.0f, vec3(6), Glow({1.0f, 0.7f, 0.5f}, 3.5f), 8, 14);
     for (int i = 1; i < kMonkeys; ++i) {

@@ -52,6 +52,18 @@ struct Monkey {
     void draw(SceneFrame& s, Builder& b, const Map& m, float t, const glm::vec3& viewer) const;
 };
 
+// a monkey that stands about: a rival on a stage, a defender on a stump, a face in the crowd
+struct ApeLook {
+    glm::vec3 pos{0};
+    float yaw = 0, scale = 1, bob = 0, turn = 0;          // turn: the head, against the body
+    int fur = 0, hat = 0;
+    glm::vec3 tint{1};
+    bool arm[2] = {};                                     // hands somewhere else than on the floor
+    glm::vec3 hand[2]{};
+};
+void ape(SceneFrame& s, Builder& b, const Map& m, float t, const ApeLook& q);
+void daylight(SceneFrame& s, const glm::vec3& mid, const glm::vec3& col, float power);   // one great lamp for whoever is not painted
+
 void sign(Builder& b, const glm::vec3& viewer, const glm::vec3& at, const std::string& s, float height, const glm::vec3& col, float glow = 1.4f);
 void banana(Builder& b, const glm::vec3& at, float size, const glm::vec3& col, float glow, float yaw = 0);
 // painted daylight: every face of a box has its own brightness and needs no lamp
@@ -69,6 +81,7 @@ struct Mini {
     virtual void wrist(std::string& big, std::string& small) const = 0;
     virtual std::string objective() const = 0;
     virtual bool tense() const { return false; }   // the faster music
+    virtual bool band() const { return false; }    // it makes its own music
 };
 
 // ---------------------------------------------------------------------------------------------- Vine Tower
@@ -183,5 +196,123 @@ struct Bandit : Mini {
     void wrist(std::string&, std::string&) const override;
     std::string objective() const override;
     bool tense() const override { return state == PLAY; }
+};
+
+// ---------------------------------------------------------------------------------------------- Scribble Beast
+struct Scribble : Mini {
+    static constexpr float kCell = 2.2f, kWallH = 2.3f, kSize = 13 * kCell, kBoardW = 1.5f, kBoardH = 1.1f;
+    static constexpr int kCells = 13, kInks = 5, kHits = 5, kHearts = 3, kRubbers = 3, kMaxSegs = 800;
+    enum State { DRAW, BIRTH, RUN, WON, LOST };
+    static bool wall(int cx, int cz);
+    static glm::vec3 cell(int cx, int cz) { return {(cx + 0.5f) * kCell, 0, (cz + 0.5f) * kCell}; }
+    static glm::vec3 board();                               // the middle of the paper; it faces +z
+    static void build(Map& m);
+    struct Seg { glm::vec2 a, b; uint8_t ink; bool alive; };
+    std::vector<Seg> segs;                                  // on the paper while drawing; fitted to a body (height 1, feet at 0) afterwards
+    std::vector<glm::vec2> hull;                            // the paper it was cut out of
+    glm::vec2 pen[2]{}, last[2]{};
+    bool down[2] = {}, was[2] = {};
+    int ink = 0, state = DRAW, hits = 0, hearts = kHearts, level = 1;
+    float share[kInks] = {};                                // how much of it is each colour
+    float t = 0, scratch = 0, stun = 0, hurtT = 0, trick = 0, dance = 0, growl = 0;
+    Walker beast;
+    float beastY = 0, hop = 0, face = 0, grow = 1;
+    struct Rubber { glm::vec3 pos, vel; int state, hand; float t; };   // 0 waiting, 1 held, 2 flying, 3 gone
+    Rubber rubber[kRubbers]{};
+    struct Bit { glm::vec3 pos, vel; float life; uint8_t ink; };
+    std::vector<Bit> bits;
+    bool has(int i) const { return share[i] > 0.25f; }
+    float size() const { return has(2) ? 2.5f : 1.8f; }
+    float speed() const { return 1.55f + 0.12f * level + 0.10f * hits + (has(1) ? 0.55f : 0.0f); }
+    glm::vec3 onBeast(const glm::vec2& p) const;            // a point of the drawing, in the world
+    void line(const glm::vec2& a, const glm::vec2& b);
+    void finishDrawing(Ctx&);
+    void rub(Ctx&, const glm::vec3& at);
+    void putRubber(Ctx&, int i);
+    void toBoard(Ctx&);
+    void enter(Ctx&, const Map&) override;
+    void update(Ctx&, const Map&) override;
+    void draw(const Ctx&, const Map&, SceneFrame&, Builder&) override;
+    void wrist(std::string&, std::string&) const override;
+    std::string objective() const override;
+    bool tense() const override { return state == RUN; }
+};
+
+// ---------------------------------------------------------------------------------------------- Bongo Battle
+struct Bongo : Mini {
+    static constexpr float kSize = 26, kAhead = 2.0f, kGood = 0.16f, kPerfect = 0.075f;
+    static constexpr int kLanes = 4;
+    enum State { PICK, PLAY, OVER };
+    static void build(Map& m);
+    struct Note { float at; int lane, phrase, step; int state; };     // 0 coming, 1 hit, 2 missed
+    std::vector<Note> notes;
+    glm::vec3 kit{0};                                       // the middle of your drums
+    bool in[2][kLanes] = {};
+    float flash[kLanes] = {}, theirs[kLanes] = {}, miss = 0, beat = 0;
+    int state = PICK, song = 0, combo = 0, best = 0, hit = 0, perfect = 0, missed = 0, segment = 0, theirNext = 0;
+    float clock = 0, health = 0.5f, overT = 0;
+    bool won = false;
+    int stars = 0;
+    std::string word;
+    float wordT = 0;
+    struct Spark { glm::vec3 pos, vel; float life; int lane; };
+    std::vector<Spark> sparks;
+    glm::vec3 drum(int lane) const;
+    static glm::vec3 rival();
+    static glm::vec3 rivalDrum(int lane);
+    float length() const;                                   // of the song, in seconds
+    int accuracy() const { return hit + missed ? hit * 100 / (hit + missed) : 100; }
+    void start(Ctx&, int song);
+    void strike(Ctx&, int lane, int hand);
+    void burst(Ctx&, const glm::vec3& at, int lane, int n);
+    void enter(Ctx&, const Map&) override;
+    void update(Ctx&, const Map&) override;
+    void draw(const Ctx&, const Map&, SceneFrame&, Builder&) override;
+    void wrist(std::string&, std::string&) const override;
+    std::string objective() const override;
+    bool band() const override { return state != PICK; }
+};
+
+// ---------------------------------------------------------------------------------------------- Canopy Defense
+struct Canopy : Mini {
+    static constexpr float kSize = 14;
+    static constexpr int kKinds = 4, kBugs = 5, kWaves = 10, kMaxTowers = 12, kTopLevel = 3, kLives = 20;
+    enum State { BUILD, WAVE, WON, LOST };
+    enum { THROWER, CANNON, DRUMMER, BEES };
+    struct Kind { const char* name; const char* what; int cost; float range, damage, every; glm::vec3 col; };
+    static const Kind kind[kKinds];
+    struct BugKind { float hp, speed; int pay; float size; int cost; glm::vec3 col; };
+    static const BugKind bugKind[kBugs];
+    static glm::vec3 along(float d, glm::vec3* dir = nullptr);     // the trail, by distance walked
+    static float trail();                                   // how long it is
+    static float offTrail(const glm::vec3& p);              // how far a point is from it
+    static glm::vec3 shelf(int k);
+    static glm::vec3 basket();
+    static glm::vec3 gong();
+    static void build(Map& m);
+    struct Tower { int kind, level; glm::vec3 pos; float cool, yaw, throwT; };
+    struct Bug { int kind; float hp, full, d, slow, hitT; int id; };
+    struct Shot { int kind, target; glm::vec3 from, at; float t, dur, damage; };
+    struct Puff { glm::vec3 pos; float life, size; glm::vec3 col; };
+    std::vector<Tower> towers;
+    std::vector<Bug> bugs;
+    std::vector<Shot> shots;
+    std::vector<Puff> puffs;
+    std::vector<int> queue;                                 // what is still to come this wave
+    struct Held { bool on = false, fresh = false; Tower was{}; } held[2];
+    int state = BUILD, wave = 0, money = 300, lives = kLives, nextId = 1;
+    float wait = 40, spawnT = 0, overT = 0, slap[2] = {}, bite = 0;
+    glm::vec3 spot(const Ctx& c, int h) const;              // where a held monkey would land
+    int same(const Tower& t, const glm::vec3& p) const;     // the one it would join with
+    bool fits(const glm::vec3& p) const;
+    void startWave(Ctx&);
+    void hurt(Ctx&, Bug& b, float damage);
+    void reset();
+    void enter(Ctx&, const Map&) override;
+    void update(Ctx&, const Map&) override;
+    void draw(const Ctx&, const Map&, SceneFrame&, Builder&) override;
+    void wrist(std::string&, std::string&) const override;
+    std::string objective() const override;
+    bool tense() const override { return state == WAVE && (wave == 5 || wave == kWaves); }
 };
 }  // namespace arcade

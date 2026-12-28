@@ -113,7 +113,7 @@ ShotStage::~ShotStage() {
     vk.destroy();
 }
 
-void buildMap(Map& m, int zone) { if (zone == 0) facility::build(m); else if (zone == Z_LOBBY) btm::buildLobby(m); else if (zone == Z_SANDBOX) btm::buildSandbox(m); else if (zone == Z_HUB) hub::build(m); else if (zone == Z_PLANETS) planets::build(m); else if (zone == Z_TOWER) arcade::Tower::build(m); else if (zone == Z_HEIST) arcade::Heist::build(m); else if (zone == Z_JUNGLE) arcade::Jungle::build(m); else if (zone == Z_BANDIT) arcade::Bandit::build(m); else btm::buildArena(m, zone - Z_ARENA0); }
+void buildMap(Map& m, int zone) { if (zone == 0) facility::build(m); else if (zone == Z_LOBBY) btm::buildLobby(m); else if (zone == Z_SANDBOX) btm::buildSandbox(m); else if (zone == Z_HUB) hub::build(m); else if (zone == Z_PLANETS) planets::build(m); else if (zone == Z_TOWER) arcade::Tower::build(m); else if (zone == Z_HEIST) arcade::Heist::build(m); else if (zone == Z_JUNGLE) arcade::Jungle::build(m); else if (zone == Z_BANDIT) arcade::Bandit::build(m); else if (zone == Z_SCRIBBLE) arcade::Scribble::build(m); else if (zone == Z_BONGO) arcade::Bongo::build(m); else if (zone == Z_CANOPY) arcade::Canopy::build(m); else btm::buildArena(m, zone - Z_ARENA0); }
 
 int runBake(int argc, char** argv) {   // --bake-light <folder> [zone]
     if (argc < 1) return 1;
@@ -370,7 +370,7 @@ int runRenderScene(int argc, char** argv) {
             if (n != "hobswatch") s.look = glm::normalize(vec3(0, 0, -1));
             if (n != "hobswatch") {
                 s.tapWatch(); s.step(n == "hobsboot" ? 130 : 90 * 4);
-                if (n == "hobsgame") s.press(-0.705f, -0.11f);
+                if (n == "hobsgame") s.press(-0.47f, 0.095f);
                 if (n == "hobsavatar") s.press(-0.20f, 0.34f);
                 s.in.hands[0].pos = s.in.head + vec3(-0.3f, -0.3f, -0.3f); s.in.hands[1].pos = s.in.head + vec3(0.3f, -0.3f, -0.3f); s.in.hands[1].rot = glm::quat(1, 0, 0, 0); s.step(3);
             }
@@ -449,6 +449,67 @@ int runRenderScene(int argc, char** argv) {
                 else view({14, 0.6f, 17.4f}, {14, 0.7f, 10});
             }
             s.step(thumb ? 0 : 3);
+        }
+        else if (n.rfind("scribble", 0) == 0 || n.rfind("bongo", 0) == 0 || n.rfind("canopy", 0) == 0) {
+            const int z = n[0] == 's' ? Z_SCRIBBLE : n[0] == 'b' ? Z_BONGO : Z_CANOPY;
+            s.g.save().bongoBeat = 1;
+            s.g.travel(z);
+            s.step(90 * 3);
+            auto view = [&](const vec3& head, const vec3& at) { s.in.head = head; s.look = glm::normalize(at - head); s.in.hands[0].pos = head + vec3(-0.3f, -0.45f, -0.1f); s.in.hands[1].pos = head + vec3(0.3f, -0.45f, -0.1f); };
+            const bool thumb = n.find("thumb") != std::string::npos, two = n.back() == '2', three = n.back() == '3';
+            if (z == Z_SCRIBBLE) {
+                arcade::Scribble& q = s.g.scribble();
+                s.step(90 * 6);
+                auto ring = [&](float x, float y, float rx, float ry, float a0, float a1, int ink) { q.ink = ink; glm::vec2 last(x + std::cos(a0) * rx, y + std::sin(a0) * ry); for (int i = 1; i <= 40; ++i) { const float a = a0 + (a1 - a0) * i / 40; const glm::vec2 p(x + std::cos(a) * rx, y + std::sin(a) * ry); q.line(last, p); last = p; } };
+                ring(0, -0.05f, 0.30f, 0.34f, 0, 6.3f, 4);
+                for (int i = 0; i < 9; ++i) ring(0, -0.05f, 0.27f - i * 0.03f, 0.31f - i * 0.034f, 0, 6.3f, i % 3 == 2 ? 4 : 1);
+                ring(0, -0.12f, 0.17f, 0.12f, 3.2f, 6.2f, 0); ring(0, -0.12f, 0.17f, 0.02f, 0, 3.2f, 0);
+                for (int i = 0; i < 5; ++i) { const float x = -0.14f + i * 0.07f; q.line({x - 0.03f, -0.10f}, {x, -0.17f}); q.line({x, -0.17f}, {x + 0.03f, -0.10f}); }
+                for (int e = -1; e <= 1; e += 2) { q.ink = 0; q.line({e * 0.14f, 0.24f}, {e * 0.24f, 0.46f}); q.line({e * 0.24f, 0.46f}, {e * 0.27f, 0.20f}); q.line({e * 0.28f, 0.0f}, {e * 0.46f, 0.12f}); q.line({e * 0.46f, 0.12f}, {e * 0.52f, 0.02f}); }
+                q.ink = 1;
+                if (n == "scribble") { s.in.head += vec3(0, 0.25f, 0.15f); s.look = {0, 0, -1}; s.step(2); s.in.hands[0].pos = s.in.head + vec3(-0.35f, -0.5f, -0.1f); s.in.hands[1].pos = s.in.head + vec3(0.25f, -0.25f, -0.4f); s.step(5); }
+                else {
+                    arcade::Ctx k; std::vector<GameEvent> ev; Rng rr(4); Save sv; k.ev = &ev; k.rng = &rr; k.save = &sv;
+                    q.finishDrawing(k);
+                    if (three) { s.step(90 * 1); s.in.head += vec3(0.25f, 0.3f, 0.6f); s.look = glm::normalize(vec3(-0.1f, 0.1f, -1)); s.step(60); }
+                    else {
+                        s.step(90 * 4); q.stun = 99; s.step(90 * 4);
+                        const vec3 eye = arcade::Scribble::cell(7, 0) + vec3(0.1f, thumb ? 0.55f : 0.75f, 0.2f);
+                        view(eye, eye + vec3(-0.05f, thumb ? 0.18f : 0.05f, 1));
+                        q.rubber[0].pos = arcade::Scribble::cell(7, 1) + vec3(thumb ? 0.55f : 0.6f, 0.55f, 0.3f); q.rubber[0].state = 0;
+                        q.beast.pos = arcade::Scribble::cell(7, two ? 2 : 1) + vec3(0, 0, thumb ? 0.2f : 0.9f); q.beast.path.clear(); q.stun = two ? 2 : 0;
+                        s.step(two ? 2 : 4);
+                    }
+                }
+            } else if (z == Z_BONGO) {
+                arcade::Bongo& q = s.g.bongo();
+                s.in.head.y = 0.85f; s.restHands(); s.look = glm::normalize(vec3(0, 0.12f, -1)); s.step(90 * 5);
+                if (n != "bongo") {
+                    arcade::Ctx k; std::vector<GameEvent> ev; Rng rr(4); Save sv; k.ev = &ev; k.rng = &rr; k.save = &sv;
+                    q.start(k, thumb ? 1 : 0);
+                    q.health = 0.6f;
+                    q.combo = 14;
+                    for (auto& w : q.notes) if (w.phrase < 3) w.state = 1;
+                    const float at = 7 * 8 * 60.0f / (thumb ? 116 : 96) + 0.55f;
+                    q.clock = at; q.segment = 8; q.theirNext = 7 * 16; for (auto& w : q.notes) if (w.at < at) w.state = 1;
+                    if (thumb) { s.in.head = {13, 1.5f, 16.6f}; s.look = glm::normalize(vec3(0, 0.08f, -1)); s.in.hands[0].pos = s.in.hands[1].pos = s.in.head - vec3(0, 3, 0); s.step(2); q.kit = {13, 0.95f, 15.2f}; s.step(1); }
+                    else { s.in.hands[0].pos = q.drum(0) + vec3(0, 0.12f, 0.1f); s.in.hands[1].pos = q.drum(2) + vec3(0, 0.12f, 0.1f); s.step(20); }
+                }
+            } else {
+                arcade::Canopy& q = s.g.canopy();
+                if (n != "canopy") {
+                    q.money = 640; q.wave = 6; q.state = arcade::Canopy::WAVE; q.queue = {0, 1, 2};
+                    const vec3 at[8] = {{9.0f, 0, 3.3f}, {7.3f, 0, 3.4f}, {5.4f, 0, 3.3f}, {3.4f, 0, 1.3f}, {10.6f, 0, 4.6f}, {3.4f, 0, 7.6f}, {8.2f, 0, 1.4f}, {10.6f, 0, 7.4f}};
+                    for (int i = 0; i < 8; ++i) q.towers.push_back({i % 4, 1 + (i % 3), at[i], 0, 0, 0});
+                    for (int i = 0; i < 13; ++i) q.bugs.push_back({i == 6 ? 4 : i % 4, 300, 330, 3.0f + i * 0.95f, 0, 0, 100 + i});
+                    s.step(40);
+                }
+                if (thumb) { view({4.2f, 0.95f, 4.55f}, {9.5f, 0.25f, 2.3f}); q.money = 640; }
+                else if (two) view({7.2f, 1.0f, 5.9f}, {7.4f, 0.35f, 2.4f});
+                else if (three) view({7.2f, 3.6f, 13.2f}, {7.0f, 0, 6.0f});
+                else view({7.25f, 0.75f, 9.0f}, {7.1f, 0.7f, 6});
+            }
+            s.step(thumb ? 0 : 1);
         }
         else if (n.rfind("at:", 0) == 0) { float v[6] = {}; std::sscanf(n.c_str() + 3, "%f,%f,%f,%f,%f,%f", v, v + 1, v + 2, v + 3, v + 4, v + 5); s.g.setHusk(false); s.go({v[0], v[1], v[2]}); s.look = glm::normalize(vec3(v[3], v[4], v[5]) - s.in.head); s.step(200); }
         else { LOGE("no scene called %s", n.c_str()); return 1; }

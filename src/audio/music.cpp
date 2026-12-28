@@ -1,3 +1,4 @@
+#include "songs.h"
 #include "synth.h"
 
 using namespace synth;
@@ -156,6 +157,34 @@ SoundData arenaTrack() {   // action rivalry: fast and bright
     return t.d;
 }
 }  // namespace
+
+// The band behind a bongo battle: two bars that end in time for the next two, with a little ring left over.
+SoundData makeBand(int song, int part) {
+    const songs::Song& q = songs::kSong[song];
+    const float beat = 60.0f / q.bpm;
+    Track t(songs::phraseLen(song) + 0.35f);
+    for (int b = 0; b < songs::kBeats; ++b) {
+        const int r = q.root[part][b / 4];
+        const bool minor = q.minor[part][b / 4];
+        const float at = b * beat, swing = song == 0 ? 0.62f : 0.5f;
+        if (song == 2 || b % 2 == 0) t.kick(at, 0.75f);
+        if (song == 1 && b % 4 == 3) t.kick(at + beat * 0.5f, 0.5f);
+        if (b % 2 == 1) t.snare(at, 0.24f);
+        t.hat(at, 0.07f);
+        t.hat(at + beat * swing, 0.12f);
+        if (song == 2) { t.hat(at + beat * 0.25f, 0.05f); t.hat(at + beat * 0.75f, 0.05f); }
+        // the bass walks
+        const int walk[4] = {0, song == 1 ? 12 : 7, minor ? 3 : 4, 7};
+        t.tone(at, beat * 0.8f, note((float)(r - 24 + walk[b % 4])), 0.34f, 3, 3.5f, 0.006f);
+        if (song > 0) t.tone(at + beat * 0.5f, beat * 0.4f, note((float)(r - 12 + walk[b % 4])), 0.16f, 3, 7.0f, 0.006f);
+        // plucked chords on the off beat
+        const int chord[3] = {0, minor ? 3 : 4, 7};
+        for (int k = 0; k < 3; ++k) t.fm(at + beat * swing, 0.35f, note((float)(r - 12 + chord[k])), 2.0f, 0.7f, 0.10f, 9.0f);
+        if (b % 4 == 0) for (int k = 0; k < 3; ++k) t.tone(at, beat * 3.7f, note((float)(r - 12 + chord[k])), 0.035f, 4, 0.5f, 0.08f);
+    }
+    for (int k = 0; k < 4; ++k) t.noiseBurst((songs::kBeats - 1 + k * 0.25f) * beat, 0.08f, part ? 0.10f + 0.05f * k : 0.0f, 35.0f, 0.5f, 0.1f);   // a fill into the next part
+    return t.d;
+}
 
 SoundData makeMusic(int id) {
     switch (id) {
