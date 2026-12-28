@@ -2,29 +2,23 @@
 #include <cstring>
 
 #include "app/app.h"
-#include "app/avatar_test.h"
+#include "app/game_test.h"
 #include "app/loco_test.h"
 #include "app/render_test.h"
-#include "app/game_test.h"
 #include "common/log.h"
-
-static PlatformInfo desktopPlatform() {
-    PlatformInfo p;
-    p.dataPath = std::getenv("OODIE_DATA");
-    return p;
-}
 
 int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--loco-test") == 0) return runLocoTest();
-        if (std::strcmp(argv[i], "--avatar-test") == 0) return runAvatarTest();
-        if (std::strcmp(argv[i], "--game-test") == 0) return runGameTest();
-        if (std::strcmp(argv[i], "--render-test") == 0) return runRenderTest(i + 1 < argc ? argv[i + 1] : "render_test.ppm");
-        if (std::strcmp(argv[i], "--render-test-3p") == 0) return runRenderTest(i + 1 < argc ? argv[i + 1] : "render_test_3p.ppm", true);
-        if (std::strcmp(argv[i], "--render-game") == 0) return runRenderGame(argc - i - 1, argv + i + 1);
+        if (std::strcmp(argv[i], "--game-test") == 0) return runGameTest(i + 1 < argc ? argv[i + 1] : "");
+        if (std::strcmp(argv[i], "--render-scene") == 0) return runRenderScene(argc - i - 1, argv + i + 1);
+        if (std::strcmp(argv[i], "--bake-light") == 0) return runBake(argc - i - 1, argv + i + 1);
+        if (std::strcmp(argv[i], "--render-map") == 0) return runRenderMap(argc - i - 1, argv + i + 1);
     }
     App app;
-    if (!app.init(desktopPlatform())) {
+    PlatformInfo platform;
+    platform.dataPath = std::getenv("OODIE_DATA");
+    if (!app.init(platform)) {
         LOGE("Startup failed. Is an OpenXR runtime active (SteamVR, Monado, Oculus)?");
         app.shutdown();
         return 1;

@@ -1,0 +1,59 @@
+#include "game/save.h"
+
+#include <cstdio>
+#include <fstream>
+#include <sstream>
+
+#include "render/renderer.h"
+
+const ShopItem kHatShop[kHats] = {{"NO HAT", 0}, {"HARD HAT", 40}, {"PARTY CONE", 60}, {"HEADPHONES", 90}, {"CHEF HAT", 120}, {"TOP HAT", 180}, {"MINER LAMP", 220}, {"HALO", 350}, {"CROWN", 600}, {"PLUSH EARS", 260}};
+const ShopItem kFurShop[kFurs] = {{"BROWN", 0}, {"CHARCOAL", 80}, {"BLUE", 150}};
+const ShopItem kMonsterShop[kMonsters] = {{"PLUSH", 0}, {"BLACK PLUSH", 250}, {"MOULD PLUSH", 400}, {"THE HUSK", 600}, {"MOSS HUSK", 750}, {"ASH HUSK", 900}};
+int monsterModel(int m) { return m < 3 ? MODEL_PLUSH : MODEL_HUSK; }
+int monsterSkin(int m) { return ((m % 3) + 3) % 3; }
+
+void Save::clean() {
+    coins = std::clamp(coins, 0, 9999999);
+    hats = (hats & ((1u << kHats) - 1)) | 1u;
+    furs = (furs & ((1u << kFurs) - 1)) | 1u;
+    monsters = (monsters & ((1u << kMonsters) - 1)) | 1u;
+    auto fix = [](int& v, int n, uint32_t owned) { if (v < 0 || v >= n || !(owned >> v & 1u)) v = 0; };
+    fix(hat, kHats, hats);
+    fix(fur, kFurs, furs);
+    fix(monster, kMonsters, monsters);
+    auto vol = [](float& v, float d) { v = v >= 0 && v <= 1 ? v : d; };
+    vol(music, 0.7f);
+    vol(sfx, 1.0f);
+    std::string n;
+    for (char c : name) if (((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) && n.size() < 10) n += c;
+    name = n.empty() ? "APE" : n;
+    for (int* v : {&deaths, &soldValue, &kills, &wins, &rounds, &bestHaul}) *v = std::max(0, *v);
+}
+bool loadSave(const std::string& file, Save& s) {
+    std::ifstream f(file);
+    std::string line;
+    if (!f || !std::getline(f, line) || line != "FACILITY1") return false;
+    while (std::getline(f, line)) {
+        std::istringstream i(line);
+        std::string k;
+        i >> k;
+        if (k == "coins") i >> s.coins; else if (k == "hats") i >> s.hats; else if (k == "furs") i >> s.furs; else if (k == "monsters") i >> s.monsters;
+        else if (k == "hat") i >> s.hat; else if (k == "fur") i >> s.fur; else if (k == "monster") i >> s.monster; else if (k == "music") i >> s.music;
+        else if (k == "sfx") i >> s.sfx; else if (k == "comfort") i >> s.comfort; else if (k == "name") i >> s.name; else if (k == "deaths") i >> s.deaths;
+        else if (k == "sold") i >> s.soldValue; else if (k == "kills") i >> s.kills; else if (k == "wins") i >> s.wins; else if (k == "rounds") i >> s.rounds; else if (k == "haul") i >> s.bestHaul;
+    }
+    s.clean();
+    return true;
+}
+bool storeSave(const std::string& file, const Save& s) {
+    const std::string tmp = file + ".tmp";   // a crash while writing must not cost anyone their coins
+    {
+        std::ofstream f(tmp, std::ios::trunc);
+        f << "FACILITY1\ncoins " << s.coins << "\nhats " << s.hats << "\nfurs " << s.furs << "\nmonsters " << s.monsters << "\nhat " << s.hat << "\nfur " << s.fur << "\nmonster " << s.monster
+          << "\nmusic " << s.music << "\nsfx " << s.sfx << "\ncomfort " << s.comfort << "\nname " << s.name << "\ndeaths " << s.deaths << "\nsold " << s.soldValue << "\nkills " << s.kills
+          << "\nwins " << s.wins << "\nrounds " << s.rounds << "\nhaul " << s.bestHaul << "\n";
+        f.flush();
+        if (!f) return false;
+    }
+    return std::rename(tmp.c_str(), file.c_str()) == 0;
+}

@@ -1,5 +1,6 @@
 #include "render_test.h"
 
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -8,153 +9,27 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 
-#include "ape/game.h"
-#include "avatar/avatar_asset.h"
-#include "avatar/gorilla_avatar.h"
 #include "common/log.h"
+#include "game/map.h"
+#include "game/rig.h"
 #include "render/renderer.h"
 #include "render/xr_math.h"
-#include "level.h"
-#include "scene.h"
 
 namespace {
-struct GameOpts {
-    int door = -1;          // -1: the hub
-    float seconds = 0;      // simulated before the picture
-    glm::vec3 cam{0}, at{0};
-    bool hasCam = false;
-    bool third = false;
-};
-
-int runImpl(const char* outPath, bool thirdPerson, const GameOpts* go) {
-    VkContext vk;
-    if (!vk.createStandalone()) return 1;
-    const VkFormat fmt = VK_FORMAT_R8G8B8A8_SRGB;
-    const VkExtent2D ext{800, 800};
-
-
-    VkImageCreateInfo ici{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-    ici.imageType = VK_IMAGE_TYPE_2D;
-    ici.format = fmt;
-    ici.extent = {ext.width, ext.height, 1};
-    ici.mipLevels = 1;
-    ici.arrayLayers = 2;
-    ici.samples = VK_SAMPLE_COUNT_1_BIT;
-    ici.tiling = VK_IMAGE_TILING_OPTIMAL;
-    ici.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-    ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    VkImage image;
-    vkCreateImage(vk.device, &ici, nullptr, &image);
-    VkMemoryRequirements mr;
-    vkGetImageMemoryRequirements(vk.device, image, &mr);
-    VkMemoryAllocateInfo mai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-    mai.allocationSize = mr.size;
-    mai.memoryTypeIndex = vk.findMemoryType(mr.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    VkDeviceMemory mem;
-    vkAllocateMemory(vk.device, &mai, nullptr, &mem);
-    vkBindImageMemory(vk.device, image, mem, 0);
-
-    Renderer r;
-    if (!r.init(&vk, fmt, ext, {image})) return 1;
-
-
-    glm::vec3 head(0, 0.35f, 1.0f);
-    const glm::vec3 fwd0(0, 0, -1);
-    glm::vec3 fwd = fwd0;
-    SceneFrame scene;
-    GltfSkinnedModel model;
-    GorillaAvatar avatar;
-    std::string err;
-    CollisionWorld cw;
-    static Game game;
-    glm::vec3 hands[2];
-    XrFrame f;
-    const float half = thirdPerson ? 0.5f : 0.7853982f;
-    if (go) {
-        thirdPerson = go->third || go->hasCam;
-        game.init(Progress(), 1, 7);
-        game.setWorld(&cw);
-        if (!r.initLevel(dummyLevelModel())) return 1;
-        if (!loadGorillaModel(model, &err) || !avatar.init(&model) || !r.initAvatar(model)) { LOGE("avatar setup failed: %s", err.c_str()); return 1; }
-        std::vector<DecorMesh> zones;
-        game.buildStatic(zones);
-        if (!r.initDecor(decorPaletteImage(), zones, 90000, 270000)) { LOGE("decor setup failed"); return 1; }
-        std::vector<glm::vec3> p; std::vector<uint32_t> ix;
-        game.takeStaticCollision(p, ix); cw.setMesh(p, ix);
-        game.takeExtraCollision(p, ix); cw.setExtraMesh(p, ix);
-        head = glm::vec3(0, 1.4f, 3.0f);
-        if (go->door >= 0) game.startMode(go->door);
-        Game::Input in;
-        in.dt = 1.0f / 72.0f;
-        in.head = head;
-        in.headFwd = fwd;
-        for (int k = 0; k < 2; ++k) { in.hands[k].active = true; in.hands[k].rot = glm::quat(1, 0, 0, 0); }
-        const int steps = (int)(go->seconds * 72) + (go->door >= 0 ? 80 : 4);
-        for (int i = 0; i < steps; ++i) {
-            in.hands[0].pos = head + glm::vec3(-0.25f, -0.4f, -0.35f);
-            in.hands[1].pos = head + glm::vec3(0.30f, -0.4f, -0.35f);
-            game.update(in);
-            for (const GameEvent& e : game.takeEvents()) {
-                if (e.type == GameEvent::Teleport) { head = e.pos + glm::vec3(0, 1.45f, 0); in.head = head; }
-            }
-            if (game.takeStaticCollision(p, ix)) cw.setMesh(p, ix);
-            if (game.takeExtraCollision(p, ix)) cw.setExtraMesh(p, ix);
-        }
-        if (const char* h = std::getenv("OODIE_HEAD")) std::sscanf(h, "%f,%f,%f", &head.x, &head.y, &head.z);
-        if (const char* h = std::getenv("OODIE_FWD")) { std::sscanf(h, "%f,%f,%f", &fwd.x, &fwd.y, &fwd.z); fwd = glm::normalize(fwd); }
-        hands[0] = head + glm::vec3(-0.28f, -0.55f, -0.4f);
-        hands[1] = head + glm::vec3(0.3f, -0.5f, -0.45f);
-        glm::vec3 camPos = go->cam, camAt = go->at;
-        for (int e = 0; e < 2; ++e) {
-            const glm::vec3 off(e == 0 ? -0.032f : 0.032f, 0, 0);
-            if (thirdPerson) f.eyes[e].view = glm::lookAt(camPos + off, camAt, glm::vec3(0, 1, 0));
-            else f.eyes[e].view = glm::lookAt(head + off, head + fwd + off, glm::vec3(0, 1, 0));
-            f.eyes[e].proj = projectionFromFov(-half, half, half, -half, 0.05f, 200.0f);
-        }
-        buildScene(scene, f, false, true);
-        DecorMesh dyn;
-        game.buildDynamic(dyn, head, 1.0f);
-        r.updateDynamicDecor(dyn);
-        game.applyLighting(scene.eyePos[0], 1.0f, scene);
-        avatar.pose(head, fwd, hands, scene.avatar, nullptr, nullptr);
-        scene.avatar.drawHead = thirdPerson;
-        scene.avatar.visible = game.playerVisible() && thirdPerson;
-        scene.avatar.fur = game.avatarFur();
-        scene.mirror = game.mirror(head);
-        LOGI("zone %d, head %.1f %.1f %.1f, dynamic %zu vertices, collision %zu tris", game.zone(), head.x, head.y, head.z, dyn.vertices.size(), cw.mesh().triangleCount());
-    } else {
-        const glm::vec3 base = head - glm::vec3(0, 0.35f, 1.0f);
-        hands[0] = base + glm::vec3(-0.28f, 0.05f, 0.45f);
-        hands[1] = base + glm::vec3(0.55f, 0.55f, 0.55f);
-        glm::vec3 camPos = base + glm::vec3(1.5f, 0.95f, 2.7f), camAt = base + glm::vec3(0.0f, 0.4f, 0.9f);
-        for (int e = 0; e < 2; ++e) {
-            glm::vec3 eye = thirdPerson ? camPos : head + glm::vec3(e == 0 ? -0.032f : 0.032f, 0.0f, 0.0f);
-            f.eyes[e].view = thirdPerson ? glm::lookAt(eye + glm::vec3(e == 0 ? -0.032f : 0.032f, 0, 0), camAt, glm::vec3(0, 1, 0)) : viewFromPose(eye, glm::quat(1, 0, 0, 0));
-            f.eyes[e].proj = projectionFromFov(-half, half, half, -half, 0.05f, 200.0f);
-        }
-        buildScene(scene, f, false, false);
-        if (!loadGorillaModel(model, &err) || !avatar.init(&model) || !r.initAvatar(model)) { LOGE("avatar setup failed: %s", err.c_str()); return 1; }
-        avatar.pose(head, fwd, hands, scene.avatar, nullptr, nullptr);
-        scene.avatar.drawHead = thirdPerson;
-    }
-
-    r.render(0, scene);
-    vkQueueWaitIdle(vk.queue);
-
-    // Copy both layers to a host buffer.
-    const VkDeviceSize layerBytes = (VkDeviceSize)ext.width * ext.height * 4;
+bool writePpm(VkContext& vk, VkImage image, VkExtent2D ext, const char* path) {
+    const VkDeviceSize bytes = (VkDeviceSize)ext.width * ext.height * 4;
     VkContext::Buffer buf;
-    vk.createHostBuffer(layerBytes * 2, VK_BUFFER_USAGE_TRANSFER_DST_BIT, buf);
-    VkCommandPoolCreateInfo cpi{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
-    cpi.queueFamilyIndex = vk.queueFamily;
+    vk.createHostBuffer(bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, buf);
+    VkCommandPoolCreateInfo cp{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+    cp.queueFamilyIndex = vk.queueFamily;
     VkCommandPool pool;
-    vkCreateCommandPool(vk.device, &cpi, nullptr, &pool);
-    VkCommandBufferAllocateInfo cai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
-    cai.commandPool = pool;
-    cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-    cai.commandBufferCount = 1;
+    vkCreateCommandPool(vk.device, &cp, nullptr, &pool);
+    VkCommandBufferAllocateInfo ca{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+    ca.commandPool = pool;
+    ca.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    ca.commandBufferCount = 1;
     VkCommandBuffer cmd;
-    vkAllocateCommandBuffers(vk.device, &cai, &cmd);
+    vkAllocateCommandBuffers(vk.device, &ca, &cmd);
     VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     vkBeginCommandBuffer(cmd, &bi);
     VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
@@ -166,60 +41,252 @@ int runImpl(const char* outPath, bool thirdPerson, const GameOpts* go) {
     b.image = image;
     b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 2};
     vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &b);
-    VkBufferImageCopy regions[2]{};
-    for (uint32_t l = 0; l < 2; ++l) {
-        regions[l].bufferOffset = layerBytes * l;
-        regions[l].imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, l, 1};
-        regions[l].imageExtent = {ext.width, ext.height, 1};
-    }
-    vkCmdCopyImageToBuffer(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, buf.buffer, 2, regions);
+    VkBufferImageCopy r{};
+    r.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    r.imageExtent = {ext.width, ext.height, 1};
+    vkCmdCopyImageToBuffer(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, buf.buffer, 1, &r);
     vkEndCommandBuffer(cmd);
     VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
     si.commandBufferCount = 1;
     si.pCommandBuffers = &cmd;
     vkQueueSubmit(vk.queue, 1, &si, VK_NULL_HANDLE);
     vkQueueWaitIdle(vk.queue);
-
-    // Write side-by-side PPM (left eye | right eye).
-    FILE* fp = std::fopen(outPath, "wb");
-    if (!fp) {
-        LOGE("Cannot write %s", outPath);
-        return 1;
-    }
-    std::fprintf(fp, "P6\n%u %u\n255\n", ext.width * 2, ext.height);
-    const uint8_t* px = (const uint8_t*)buf.mapped;
-    std::vector<uint8_t> row(ext.width * 2 * 3);
-    for (uint32_t y = 0; y < ext.height; ++y) {
-        for (uint32_t eye = 0; eye < 2; ++eye)
-            for (uint32_t x = 0; x < ext.width; ++x) {
-                const uint8_t* s = px + layerBytes * eye + ((size_t)y * ext.width + x) * 4;
-                uint8_t* d = &row[(eye * ext.width + x) * 3];
-                d[0] = s[0], d[1] = s[1], d[2] = s[2];
-            }
-        std::fwrite(row.data(), 1, row.size(), fp);
-    }
-    std::fclose(fp);
-    LOGI("Wrote %s (%ux%u, left|right eye)", outPath, ext.width * 2, ext.height);
-
     vkDestroyCommandPool(vk.device, pool, nullptr);
+    FILE* fp = std::fopen(path, "wb");
+    if (!fp) return false;
+    std::fprintf(fp, "P6\n%u %u\n255\n", ext.width, ext.height);
+    const uint8_t* px = (const uint8_t*)buf.mapped;
+    std::vector<uint8_t> row((size_t)ext.width * ext.height * 3);
+    for (size_t i = 0; i < (size_t)ext.width * ext.height; ++i) for (int c = 0; c < 3; ++c) row[i * 3 + c] = px[i * 4 + c];
+    std::fwrite(row.data(), 1, row.size(), fp);
+    std::fclose(fp);
     vk.destroyBuffer(buf);
-    r.shutdown();
-    vkDestroyImage(vk.device, image, nullptr);
-    vkFreeMemory(vk.device, mem, nullptr);
+    return true;
+}
+}  // namespace
+
+ShotStage::ShotStage(int w, int h) : ext{(uint32_t)w, (uint32_t)h} {}
+bool ShotStage::init() {
+    if (!vk.createStandalone()) return false;
+    VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    ci.imageType = VK_IMAGE_TYPE_2D;
+    ci.format = VK_FORMAT_R8G8B8A8_SRGB;
+    ci.extent = {ext.width, ext.height, 1};
+    ci.mipLevels = 1;
+    ci.arrayLayers = 2;
+    ci.samples = VK_SAMPLE_COUNT_1_BIT;
+    ci.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    vkCreateImage(vk.device, &ci, nullptr, &image);
+    VkMemoryRequirements mr;
+    vkGetImageMemoryRequirements(vk.device, image, &mr);
+    VkMemoryAllocateInfo mai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    mai.allocationSize = mr.size;
+    mai.memoryTypeIndex = vk.findMemoryType(mr.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    vkAllocateMemory(vk.device, &mai, nullptr, &mem);
+    vkBindImageMemory(vk.device, image, mem, 0);
+    return r.init(&vk, ci.format, ext, {image}) && r.loadAssets();
+}
+void ShotStage::camera(SceneFrame& s, const glm::vec3& eye, const glm::vec3& at, float halfFov) {
+    const float a = (float)ext.width / ext.height, t = std::atan(std::tan(halfFov) * a);
+    for (int e = 0; e < 2; ++e) {
+        const glm::mat4 v = glm::lookAt(eye, at, glm::vec3(0, 1, 0)) * glm::translate(glm::mat4(1), glm::vec3(0));
+        const glm::vec3 off = glm::vec3(glm::inverse(v)[0]) * (e ? 0.032f : -0.032f);
+        s.eye[e] = eye + off;
+        s.viewProj[e] = projectionFromFov(-t, t, halfFov, -halfFov, 0.04f, 160.0f) * v * glm::translate(glm::mat4(1), -off);
+    }
+}
+bool ShotStage::shoot(const SceneFrame& s, const char* path) {
+    r.render(0, s);
+    vkQueueWaitIdle(vk.queue);
+    const RenderStats& st = r.stats();
+    LOGI("%s: %u triangles, %u draws, %u chunks", path, st.triangles, st.draws, st.chunks);
+    return writePpm(vk, image, ext, path);
+}
+ShotStage::~ShotStage() {
+    if (vk.device) {
+        vkDeviceWaitIdle(vk.device);
+        r.shutdown();
+        if (image) vkDestroyImage(vk.device, image, nullptr);
+        if (mem) vkFreeMemory(vk.device, mem, nullptr);
+    }
     vk.destroy();
+}
+
+void buildMap(Map& m, int zone) { if (zone == 0) facility::build(m); else if (zone == 1) btm::buildLobby(m); else btm::buildArena(m, zone - 2); }
+
+int runBake(int argc, char** argv) {   // --bake-light <folder> [zone]
+    if (argc < 1) return 1;
+    for (int z = 0; z < 5; ++z) {
+        if (argc > 1 && std::atoi(argv[1]) != z) continue;
+        static Map m[5];
+        buildMap(m[z], z);
+        if (!m[z].bake(std::string(argv[0]) + "/" + m[z].lightFile)) return 1;
+    }
     return 0;
 }
 
-}  // namespace
+int runRenderMap(int argc, char** argv) {   // --render-map <zone> then any number of: out.ppm ex ey ez ax ay az
+    if (argc < 8) return 1;
+    static Map m;
+    const int zone = std::atoi(argv[0]);
+    buildMap(m, zone);
+    LOGI("%s: %zu triangles, %zu vertices, %zu collision triangles, %zu lamps, %zu loot spots, %zu walkable cells", m.name.c_str(), m.triangles(), m.mesh.v.size(), m.b.cidx.size() / 3, m.lamps.size(), m.loot.size(), m.nav.cells());
+    if (std::getenv("OODIE_ROOMS")) for (size_t r = 0; r < m.rooms.size(); ++r) {
+        int n = 0;
+        for (const Lamp& l : m.lamps) n += m.roomAt(l.pos) == (int)r;
+        glm::vec3 sum(0);
+        const Rect& q = m.rooms[r].r;
+        int k = 0;
+        for (float x = q.x0 + 1; x < q.x1 - 0.5f; x += 1) for (float z = q.z0 + 1; z < q.z1 - 0.5f; z += 1) { sum += m.lightAt({x, 1.2f, z}); ++k; }
+        sum /= (float)k;
+        LOGI("  %-18s %2d lamps  light %.2f %.2f %.2f", m.rooms[r].name.c_str(), n, sum.x, sum.y, sum.z);
+    }
+    ShotStage st(1280, 960);
+    if (!st.init() || !st.r.setZones({m.zone()})) return 1;
+    for (int i = 1; i + 6 < argc; i += 7) {
+        SceneFrame s;
+        float v[6];
+        for (int k = 0; k < 6; ++k) v[k] = (float)std::atof(argv[i + 1 + k]);
+        const glm::vec3 eye(v[0], v[1], v[2]), at(v[3], v[4], v[5]);
+        st.camera(s, eye, at, 0.70f);
+        s.fog = m.fog;
+        s.exposure = m.exposure;
+        s.mirror = m.mirror;
+        for (Door& d : m.doors) d.open = 1;
+        m.visible(eye, s.viewProj, s.roomVisible);
+        if (std::getenv("OODIE_CHARS")) {
+            const glm::vec3 fwd = glm::normalize(flat(at - eye)), side(-fwd.z, 0, fwd.x);
+            for (int k = 0; k < 3; ++k) {
+                Gait g;
+                const glm::vec3 p = flat(eye) + fwd * 2.2f + side * ((k - 1) * 1.5f);
+                const float yaw = yawOf(-fwd), sc = k == 0 ? 1.45f : k == 1 ? 1.35f : 1.0f;
+                g.update(0.01f, p, yaw, sc, [](const glm::vec3&) { return 0.0f; });
+                RigInput in;
+                g.apply(in, p, yaw, glm::normalize(eye - p - glm::vec3(0, 1.2f, 0)), Rig::get(k).eyeHeight(), sc);
+                in.jaw = 1;
+                RigPose rp;
+                Rig::get(k).pose(in, rp);
+                CharDraw c;
+                c.skin = 0;
+                Rig::get(k).skin(rp, c);
+                s.chars.push_back(c);
+            }
+        }
+        if (!st.shoot(s, argv[i])) return 1;
+    }
+    return 0;
+}
 
-int runRenderTest(const char* outPath, bool thirdPerson) { return runImpl(outPath, thirdPerson, nullptr); }
-
-// --render-game <out.ppm> <door|-1> <seconds> [camx,camy,camz,tx,ty,tz]: a mode as the headset would see it (or from a camera)
-int runRenderGame(int argc, char** argv) {
-    GameOpts go;
-    const char* out = argc > 0 ? argv[0] : "render_game.ppm";
-    if (argc > 1) go.door = std::atoi(argv[1]);
-    if (argc > 2) go.seconds = (float)std::atof(argv[2]);
-    if (argc > 3) { go.hasCam = std::sscanf(argv[3], "%f,%f,%f,%f,%f,%f", &go.cam.x, &go.cam.y, &go.cam.z, &go.at.x, &go.at.y, &go.at.z) == 6; }
-    return runImpl(out, false, &go);
+// Pictures of moments in the game: --render-scene <name> <out.ppm> [<name> <out.ppm> ...]
+#include "game_test.h"
+int runRenderScene(int argc, char** argv) {
+    if (argc < 2) return 1;
+    ShotStage st(1280, 960);
+    if (!st.init()) return 1;
+    static Game loader;
+    loader.init({}, 1);
+    std::vector<ZoneMesh> zones;
+    for (int z = 0; z < Z_COUNT; ++z) zones.push_back(loader.map(z).zone());
+    if (!st.r.setZones(zones)) return 1;
+    using glm::vec3;
+    for (int a = 0; a + 1 < argc; a += 2) {
+        const std::string n = argv[a];
+        Save sv;
+        sv.coins = 340;
+        sv.hat = 8;
+        sv.hats = 1023;
+        sv.furs = 7;
+        sv.monsters = 63;
+        sv.name = "APE";
+        Sim s(31, sv);
+        const auto num = [&](size_t at) { return n.size() > at ? (float)std::atof(n.c_str() + at) : 0.0f; };
+        vec3 cam(0), at(0);
+        bool third = false;
+        auto toMatch = [&](int monster, int map) {
+            s.g.travel(Z_LOBBY);
+            s.step(120);
+            Match& m = s.g.match();
+            m.timer = 0.01f;
+            s.step(2);
+            m.monster = monster;
+            m.map = map;
+            m.timer = 0.01f;
+            for (int i = 0; i < 400 && s.g.zone() != Z_ARENA0 + map; ++i) s.step();
+            m.timer = 0.01f;
+            s.step(60);
+        };
+        if (n.rfind("scare", 0) == 0) {   // scare2.6 = that many seconds into it
+            s.look = {1, 0, 0};
+            s.go({24, 0.5f, 54});
+            s.g.husk().walk.pos = {24.6f, 0, 54};
+            s.step(2);
+            while (s.g.caught() && s.g.husk().scareT < num(5)) s.step();
+            s.step(1);
+        } else if (n == "hunt") {
+            s.look = {1, 0.05f, 0};
+            s.go({24, 0.6f, 54});
+            Husk& k = s.g.husk();
+            k.walk.pos = {34, 0, 54.3f};
+            k.walk.yaw = -1.57f;
+            k.hear(s.g.map(), s.in.head, 40);
+            s.step(110);
+        } else if (n == "wardrobe") {
+            s.look = {-1, 0.02f, 0};
+            s.go({30.2f, 1.1f, 69});
+            s.step(30);
+        } else if (n == "wardrobe2") { s.look = glm::normalize(vec3(0.45f, 0, 1)); s.go({33, 1.4f, 71.4f}); s.step(5); }
+        else if (n == "monsters") { s.look = glm::normalize(vec3(1, 0.02f, -0.3f)); s.go({35, 1.4f, 67}); s.step(5); }
+        else if (n == "hats") { s.look = glm::normalize(vec3(0.1f, -0.1f, -1)); s.go({33.5f, 1.5f, 66.6f}); s.step(5); }
+        else if (n == "computer") { s.look = {-1, 0.05f, 0}; s.go({31.8f, 1.6f, 81}); s.step(5); }
+        else if (n == "depot") { s.look = glm::normalize(vec3(0.15f, 0.0f, -1)); s.go({64.8f, 1.4f, 67.4f}); s.g.pack() = {L_GOLD, L_DIAMOND}; s.step(5); }
+        else if (n == "statue") { s.look = glm::normalize(vec3(1, 0.05f, -0.1f)); s.go({68, 1.4f, 81.4f}); s.step(5); }
+        else if (n == "loot") {
+            s.look = glm::normalize(vec3(0, -0.45f, -1));
+            s.go({84, 1.35f, 17.0f});
+            for (int i = 0; i < L_COUNT; ++i) { Item it; it.type = i; it.pos = {83.0f + (i % 6) * 0.4f, 0.75f + (i / 6) * 0.45f, 15.8f}; it.seed = 5 + i; s.g.items().list.push_back(it); }
+            s.step(5);
+        } else if (n == "lobby") { s.g.travel(Z_LOBBY); s.step(120 + 90 * 14); s.look = glm::normalize(vec3(0.05f, 0.08f, -1)); s.go({10.5f, 1.6f, 12}); s.step(3); }
+        else if (n == "home") { s.g.travel(Z_LOBBY); s.step(200); s.look = glm::normalize(vec3(0, 0.02f, 1)); s.go({10.5f, 1.4f, 9.6f}); s.step(3); }
+        else if (n.rfind("arena", 0) == 0) { toMatch(2, (int)num(5)); s.step(40); const Ape& b = s.g.match().apes[2]; third = true; at = b.eye - vec3(0, 0.2f, 0); const vec3 f = b.walk.look; cam = b.eye + f * 2.4f + vec3(f.z, 0.15f, -f.x) * 0.7f; }
+        else if (n.rfind("rip", 0) == 0) {   // the player as the monster: rip0..rip2 = arm, head, half
+            toMatch(0, 0);
+            Match& m = s.g.match();
+            const Map& mp = s.g.map();
+            const vec3 p = mp.nav.nearest(mp.rooms[0].r.mid() + vec3(4, 0, 4));
+            s.look = glm::normalize(vec3(0, -0.12f, -1));
+            s.go(p + vec3(0, 1.25f, 0));
+            Ape& v = m.apes[1];
+            v.walk.pos = p + vec3(0, 0, -0.62f);
+            v.walk.path.clear();
+            v.walk.yaw = 0;
+            v.gait = Gait();
+            s.step(2);
+            const Rig& rig = Rig::get(MODEL_PLAYER);
+            const int kind = (int)num(3);
+            s.in.hands[0].pos = rig.point(v.pose, rig.chest());
+            s.in.hands[1].pos = kind == 0 ? glm::mix(rig.point(v.pose, rig.hand(0)), rig.wound(v.pose, PART_ARM_L), 0.35f) : kind == 1 ? rig.point(v.pose, rig.head()) + vec3(0, 0.12f, 0) : rig.point(v.pose, rig.hips());
+            s.in.hands[0].squeeze = s.in.hands[1].squeeze = 1;
+            s.step(2);
+            for (int i = 0; i < 40; ++i) { s.in.hands[0].pos += vec3(0, 0.009f, 0); s.in.hands[1].pos += vec3(0, 0.009f, 0); s.step(); }
+            const vec3 d = kind == 0 ? vec3(1, 0.1f, 0) : kind == 1 ? vec3(0.1f, 1, 0) : vec3(0, -1, 0);
+            for (int i = 0; i < 90 && v.parts == PART_ALL; ++i) { s.in.hands[0].pos -= d * 0.005f; s.in.hands[1].pos += d * 0.005f; s.step(); }
+            s.step(5);
+        } else if (n.rfind("victim", 0) == 0) {   // victim2.0 = seconds after being caught
+            toMatch(2, 1);
+            Match& m = s.g.match();
+            const vec3 p = s.g.map().nav.nearest(s.g.map().rooms[0].r.mid());
+            s.go(p + vec3(0, 0.45f, 0));
+            m.apes[2].walk.pos = p + vec3(0, 0, -0.8f);
+            for (int i = 0; i < (int)(num(6) * 90); ++i) s.step();
+        } else { LOGE("no scene called %s", n.c_str()); return 1; }
+        SceneFrame f;
+        if (!third) { cam = s.in.head; at = cam + s.look; }
+        st.camera(f, cam, at, 0.70f);
+        MeshData dyn;
+        s.g.picture(f, dyn);
+        LOGI("%s: %zu dynamic vertices, %zu characters", n.c_str(), dyn.v.size(), f.chars.size());
+        st.r.updateDynamic(std::move(dyn));
+        if (!st.shoot(f, argv[a + 1])) return 1;
+    }
+    return 0;
 }

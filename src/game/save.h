@@ -1,0 +1,26 @@
+#pragma once
+#include <string>
+
+#include "game/types.h"
+
+// Everything that is kept between runs, and the shop's price list.
+constexpr int kHats = 10, kFurs = 3, kMonsters = 6;
+struct ShopItem { const char* name; int cost; };
+extern const ShopItem kHatShop[kHats];        // 0 = no hat
+extern const ShopItem kFurShop[kFurs];
+extern const ShopItem kMonsterShop[kMonsters];
+int monsterModel(int m);                      // MODEL_PLUSH or MODEL_HUSK
+int monsterSkin(int m);
+
+struct Save {
+    int coins = 0;
+    uint32_t hats = 1, furs = 1, monsters = 1;   // owned (bits)
+    int hat = 0, fur = 0, monster = 0;           // worn
+    float music = 0.7f, sfx = 1.0f;
+    bool comfort = false;                        // no camera shake, shorter grabs
+    std::string name = "APE";
+    int deaths = 0, soldValue = 0, kills = 0, wins = 0, rounds = 0, bestHaul = 0;
+    void clean();                                // repairs anything out of range
+};
+bool loadSave(const std::string& file, Save& s);
+bool storeSave(const std::string& file, const Save& s);

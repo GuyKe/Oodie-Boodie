@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(OodieBoodie LANGUAGES C CXX)
+project(OodieBoodie LANGUAGES C CXX ASM)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -43,7 +43,8 @@ endif()
 set(SHADER_GEN_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
 file(MAKE_DIRECTORY ${SHADER_GEN_DIR})
 set(SHADER_HEADERS)
-foreach(entry scene.vert scene.frag skin.vert skin.frag level.vert level.frag mirror.frag beam.frag)
+file(GLOB SHADER_INCLUDES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/render/shaders/*.glsl)
+foreach(entry world.vert world.frag blend.frag skin.vert skin.frag)
   string(REPLACE "." ";" entry_parts ${entry})
   list(GET entry_parts 0 shader)
   list(GET entry_parts 1 stage)
@@ -58,68 +59,53 @@ foreach(entry scene.vert scene.frag skin.vert skin.frag level.vert level.frag mi
   add_custom_command(OUTPUT ${hdr}
     COMMAND ${compile}
     COMMAND ${CMAKE_COMMAND} -DINPUT=${spv} -DOUTPUT=${hdr} -DNAME=${shader}_${stage}_spv -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedSpirv.cmake
-    DEPENDS ${src} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedSpirv.cmake
+    DEPENDS ${src} ${SHADER_INCLUDES} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedSpirv.cmake
     COMMENT "Compiling shader ${shader}.${stage}")
   list(APPEND SHADER_HEADERS ${hdr})
 endforeach()
 add_custom_target(shaders DEPENDS ${SHADER_HEADERS})
 
-# ---- embedded avatar model (assets/playermodel.glb -> byte array) ----
-set(GLB_HDR ${SHADER_GEN_DIR}/gorilla_glb.h)
-add_custom_command(OUTPUT ${GLB_HDR}
-  COMMAND ${CMAKE_COMMAND} -DINPUT=${CMAKE_CURRENT_SOURCE_DIR}/assets/playermodel.glb -DOUTPUT=${GLB_HDR} -DNAME=gorilla_glb
-          -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedSpirv.cmake
-  DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/assets/playermodel.glb ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedSpirv.cmake
-  COMMENT "Embedding playermodel.glb")
-add_custom_target(embedded_assets DEPENDS ${GLB_HDR})
+# ---- embedded assets (textures, characters, baked light) ----
+file(GLOB ASSET_FILES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/assets/tex/* ${CMAKE_CURRENT_SOURCE_DIR}/assets/models/* ${CMAKE_CURRENT_SOURCE_DIR}/assets/light/*)
+set(ASSET_ASM ${SHADER_GEN_DIR}/embedded_assets.S)
+add_custom_command(OUTPUT ${ASSET_ASM}
+  COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_CURRENT_SOURCE_DIR}/assets -DOUTPUT=${ASSET_ASM} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedAssets.cmake
+  DEPENDS ${ASSET_FILES} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedAssets.cmake
+  COMMENT "Listing embedded assets")
+set_source_files_properties(${ASSET_ASM} PROPERTIES OBJECT_DEPENDS "${ASSET_FILES}")
 
 # ---- game core (platform independent) ----
 add_library(oodie_core STATIC
   src/render/vk_context.cpp
   src/render/renderer.cpp
-  src/render/gltf_model.cpp
-  src/decor/decor.cpp
-  src/decor/font5x7.cpp
-  src/avatar/gorilla_avatar.cpp
-  src/avatar/avatar_asset.cpp
-  src/app/avatar_test.cpp
+  src/render/mesh.cpp
+  src/render/build.cpp
   src/platform/xr_runtime.cpp
   src/app/app.cpp
-  src/app/scene.cpp
+  src/app/game_test.cpp
   src/app/level.cpp
+  src/app/loco_test.cpp
+  src/app/render_test.cpp
   src/audio/audio.cpp
   src/audio/sfx.cpp
   src/audio/music.cpp
-  src/ape/body.cpp
-  src/ape/gore.cpp
-  src/ape/geo.cpp
-  src/ape/nav.cpp
-  src/ape/items.cpp
-  src/ape/progress.cpp
-  src/ape/ui.cpp
-  src/ape/mode.cpp
-  src/ape/monsters.cpp
-  src/ape/bots.cpp
-  src/ape/hub.cpp
-  src/ape/truck.cpp
-  src/ape/road.cpp
-  src/ape/mode_road.cpp
-  src/ape/game.cpp
-  src/ape/warehouse.cpp
-  src/ape/mode_monster.cpp
-  src/ape/mode_hunt.cpp
-  src/ape/enemy.cpp
-  src/ape/mode_base.cpp
-  src/ape/mode_splash.cpp
-  src/ape/mode_games.cpp
-  src/ape/mode_rivalry.cpp
-  src/ape/mode_backrooms.cpp
-  src/app/loco_test.cpp
-  src/app/game_test.cpp
+  src/game/map.cpp
+  src/game/bake.cpp
+  src/game/props.cpp
+  src/game/dress.cpp
+  src/game/facility.cpp
+  src/game/arenas.cpp
+  src/game/rig.cpp
+  src/game/save.cpp
+  src/game/things.cpp
+  src/game/ui.cpp
+  src/game/husk.cpp
+  src/game/match.cpp
+  src/game/game.cpp
   src/locomotion/collision_world.cpp
   src/locomotion/arm_locomotion.cpp
-  src/app/render_test.cpp)
-add_dependencies(oodie_core shaders embedded_assets)
+  ${ASSET_ASM})
+add_dependencies(oodie_core shaders)
 target_include_directories(oodie_core PUBLIC src ${SHADER_GEN_DIR})
 target_include_directories(oodie_core SYSTEM PRIVATE third_party)
 target_compile_definitions(oodie_core PUBLIC XR_USE_GRAPHICS_API_VULKAN GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_ENABLE_EXPERIMENTAL)
@@ -131,7 +117,7 @@ else()
   target_link_libraries(oodie_core PUBLIC Vulkan::Vulkan)
 endif()
 if(NOT MSVC)
-  target_compile_options(oodie_core PRIVATE -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers)
+  target_compile_options(oodie_core PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers>)
 endif()
 
 # ---- entry points ----

@@ -7,12 +7,7 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 
-#include "avatar/avatar_asset.h"
 #include "common/log.h"
-#include "level.h"
-#include "scene.h"
-
-constexpr uint32_t kDynVertices = 90000, kDynIndices = 270000;
 
 bool App::init(const PlatformInfo& platform) {
     if (!xr_.init(platform, &vk_)) return false;
@@ -20,40 +15,31 @@ bool App::init(const PlatformInfo& platform) {
         LOGE("Renderer init failed");
         return false;
     }
-    if (!renderer_.initLevel(dummyLevelModel())) LOGW("Level pipeline unavailable");
-    {   // the player model is optional: if anything about it fails the game still runs with hand markers
-        std::string err;
-        if (loadGorillaModel(avatarModel_, &err) && avatar_.init(&avatarModel_) && renderer_.initAvatar(avatarModel_)) avatarOn_ = true;
-        else LOGW("Ape avatar unavailable (%s); using hand markers", err.c_str());
-    }
-    savePath_ = std::string(platform.dataPath ? platform.dataPath : ".") + "/hollow_ape.sav";
-    Progress prog;
-    if (!loadProgress(savePath_, prog)) LOGI("No save file yet (%s)", savePath_.c_str());
-    game_.init(prog, (int)(std::time(nullptr) / 86400), (uint32_t)std::time(nullptr));
-    game_.setWorld(&world_);
+    if (!renderer_.loadAssets()) { LOGE("The built-in textures or characters could not be loaded"); return false; }
+    savePath_ = std::string(platform.dataPath ? platform.dataPath : ".") + "/facility.sav";
+    Save save;
+    if (!loadSave(savePath_, save)) LOGI("No save file yet (%s)", savePath_.c_str());
+    const auto t0 = std::chrono::steady_clock::now();
+    game_.init(save, (uint32_t)std::time(nullptr));
     {
-        std::vector<DecorMesh> zones;
-        game_.buildStatic(zones);
+        std::vector<ZoneMesh> zones;
         size_t tris = 0;
-        for (const DecorMesh& z : zones) tris += (z.solid.size() + z.glow.size()) / 3;
-        if (renderer_.initDecor(decorPaletteImage(), zones, kDynVertices, kDynIndices)) {
-            decorOn_ = true;
-            LOGI("Decor ready: %zu zones, %zu triangles", zones.size(), tris);
-        } else {
-            LOGW("Decor unavailable");
-        }
+        for (int z = 0; z < Z_COUNT; ++z) { zones.push_back(game_.map(z).zone()); tris += game_.map(z).triangles(); }
+        if (!renderer_.setZones(zones)) { LOGE("The maps could not be uploaded"); return false; }
+        LOGI("Maps ready: %zu triangles in %d zones, %.1f s", tris, (int)Z_COUNT, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
     }
-    {
-        std::vector<glm::vec3> p;
-        std::vector<uint32_t> i;
-        if (game_.takeStaticCollision(p, i)) world_.setMesh(p, i);
-        if (game_.takeExtraCollision(p, i)) world_.setExtraMesh(p, i);
-    }
+    takeCollision();
     audioOn_ = audio_.init();
-    defaultRest_ = loco_.params().restHeight;
     statsStart_ = std::chrono::steady_clock::now();
     LOGI("Initialised. Waiting for the session to become ready...");
     return true;
+}
+
+void App::takeCollision() {
+    std::vector<glm::vec3> p;
+    std::vector<uint32_t> i;
+    if (game_.takeStatic(p, i)) world_.setMesh(p, i);
+    if (game_.takeDoors(p, i)) world_.setExtraMesh(p, i);
 }
 
 void App::handleEvents(const XrFrame& frame, const glm::vec3 handLocal[2]) {
@@ -82,10 +68,9 @@ void App::handleEvents(const XrFrame& frame, const glm::vec3 handLocal[2]) {
         case GameEvent::Launch: loco_.launch(ev.pos); break;
         case GameEvent::Carry: loco_.shift(ev.pos); break;
         case GameEvent::Teleport: {
-            loco_.params().restHeight = ev.amount < 0 ? defaultRest_ : 0.75f;
-            glm::vec3 origin = ev.pos;
-            CastHit fh;
-            if (ev.amount > 0 && world_.sphereCast(ev.pos + glm::vec3(0, 0.8f, 0), 0.05f, {0, -1, 0}, 3.0f, fh)) origin.y = fh.point.y;
+            takeCollision();   // the new map first
+            loco_.params().restHeight = game_.restHeight();
+            const glm::vec3 origin = ev.pos;
             loco_.reset(frame.head, handLocal, origin);
             break;
         }
@@ -109,41 +94,45 @@ void App::tick() {
         lastFrameTime_ = now;
         dt = std::clamp(dt, 1.0f / 240.0f, 1.0f / 30.0f);
         clock_ += dt;
-        // An untracked hand counts as released: tuck it near the chest so it cannot leave a phantom grip on a surface.
+        // An untracked (or lost!) hand counts as released: tuck it near the chest so it cannot leave a phantom grip on a surface.
         glm::vec3 handLocal[2];
-        for (int h = 0; h < 2; ++h)
+        for (int h = 0; h < 2; ++h) {
+            if (game_.handMissing(h)) frame.hands[h].active = false;
             handLocal[h] = frame.hands[h].active ? frame.hands[h].pos : frame.head + glm::vec3(h == 0 ? -0.2f : 0.2f, -0.2f, -0.3f);
+        }
         if (!locoReady_) {
-            loco_.params().restHeight = 0.75f;
-            loco_.reset(frame.head, handLocal, HubMap::spawn());
+            loco_.params().restHeight = game_.restHeight();
+            loco_.reset(frame.head, handLocal, game_.map().marker("spawn")->pos);
             locoReady_ = true;
         }
-        loco_.update(dt, frame.head, handLocal);
+        // tall in the safe rooms, low outside: change gently when walking through the airlock
+        loco_.params().restHeight += std::clamp(game_.restHeight() - loco_.params().restHeight, -dt * 0.5f, dt * 0.5f);
+        glm::vec3 grabbed;
+        const bool held = game_.held(grabbed);
+        loco_.update(dt, frame.head, handLocal, !held);
+        if (held) { loco_.launch(glm::vec3(0)); loco_.shift(grabbed - loco_.headWorld()); }
 
         // ---- the game ----
         Game::Input gi;
         gi.dt = dt;
         gi.head = loco_.headWorld();
-        gi.headFwd = -glm::vec3(glm::inverse(frame.eyes[0].view)[2]);
+        const glm::mat3 cam = glm::mat3(glm::inverse(frame.eyes[0].view));
+        gi.look = glm::normalize(glm::quat_cast(glm::mat3(-cam[0], cam[1], -cam[2])));
         for (int h = 0; h < 2; ++h) {
             gi.hands[h].active = frame.hands[h].active;
-            gi.hands[h].pos = loco_.handWorld(h);
+            gi.hands[h].pos = held ? loco_.handFree(h) : loco_.handWorld(h);
             gi.hands[h].rot = frame.hands[h].rot;
             gi.hands[h].trigger = frame.hands[h].trigger;
             gi.hands[h].squeeze = frame.hands[h].squeeze;
+            gi.touch[h] = !held && loco_.handTouching(h);
+            gi.lamp |= frame.hands[h].active && frame.hands[h].secondary > 0.8f;
         }
-        gi.pauseDown = frame.hands[0].active && frame.hands[0].secondary > 0.8f;
         game_.update(gi);
         handleEvents(frame, handLocal);
-        audio_.setMusicVolume(game_.progress().settings.music);
-        audio_.setSfxVolume(game_.progress().settings.sfx);
-        if (game_.takeSaveRequest() && !saveProgress(savePath_, game_.progress())) LOGW("Could not write save file %s", savePath_.c_str());
-        {
-            std::vector<glm::vec3> p;
-            std::vector<uint32_t> i;
-            if (game_.takeStaticCollision(p, i)) world_.setMesh(p, i);
-            if (game_.takeExtraCollision(p, i)) world_.setExtraMesh(p, i);
-        }
+        audio_.setMusicVolume(game_.save().music);
+        audio_.setSfxVolume(game_.save().sfx);
+        if (game_.takeSave() && !storeSave(savePath_, game_.save())) LOGW("Could not write save file %s", savePath_.c_str());
+        takeCollision();
 
         // Haptic tap when a hand lands on a surface.
         for (int h = 0; h < 2; ++h) {
@@ -152,7 +141,6 @@ void App::tick() {
             prevTouch_[h] = touch;
         }
 
-        const glm::vec3 headForward = -glm::vec3(glm::inverse(frame.eyes[0].view)[2]);
         // Render in world space: shift the cameras by the rig (plus a little shake), and draw hands where they are pinned.
         glm::vec3 shake(0.0f);
         if (game_.shake() > 0.01f) {
@@ -161,32 +149,16 @@ void App::tick() {
         }
         glm::mat4 toWorld = glm::translate(glm::mat4(1.0f), -loco_.rig() + shake);
         for (int e = 0; e < 2; ++e) frame.eyes[e].view = frame.eyes[e].view * toWorld;
-        for (int h = 0; h < 2; ++h)
-            if (frame.hands[h].active) frame.hands[h].pos = loco_.handWorld(h);
-
-        const float t = (float)clock_;
-        if (decorOn_) {
-            DecorMesh dyn;
-            const bool any = game_.buildDynamic(dyn, loco_.headWorld(), t);
-            if (any || dynShown_) {
-                renderer_.updateDynamicDecor(dyn);
-                dynShown_ = any;
-            }
-        }
-        AvatarDraw avatarDraw;
-        if (avatarOn_ && game_.playerVisible()) {
-            glm::vec3 handsW[2] = {loco_.handWorld(0), loco_.handWorld(1)};
-            glm::quat handsRot[2] = {frame.hands[0].rot, frame.hands[1].rot};
-            avatar_.pose(loco_.headWorld(), headForward, handsW, avatarDraw, nullptr, handsRot);
-            avatarDraw.fur = game_.avatarFur();
-        }
         uint32_t idx;
         if (xr_.acquireImage(idx)) {
             SceneFrame scene;
-            buildScene(scene, frame, !avatarOn_, decorOn_);
-            if (decorOn_) game_.applyLighting(scene.eyePos[0], t, scene);
-            scene.avatar = avatarDraw;
-            if (decorOn_ && avatarOn_ && game_.playerVisible()) scene.mirror = game_.mirror(loco_.headWorld());
+            for (int e = 0; e < 2; ++e) {
+                scene.viewProj[e] = frame.eyes[e].proj * frame.eyes[e].view;
+                scene.eye[e] = glm::vec3(glm::inverse(frame.eyes[e].view)[3]);
+            }
+            MeshData dyn;
+            game_.picture(scene, dyn);
+            renderer_.updateDynamic(std::move(dyn));
             renderer_.render(idx, scene);
             xr_.releaseImage();
             submitted = true;

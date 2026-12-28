@@ -1,172 +1,109 @@
 #pragma once
+#include <functional>
 #include <glm/glm.hpp>
+#include <memory>
 #include <vector>
 
-#include "avatar_draw.h"
-#include "decor/decor.h"
-#include "gltf_model.h"
+#include "mesh.h"
 #include "vk_context.h"
 
-enum MeshId { MESH_SPHERE = 0, MESH_CUBE, MESH_QUAD, MESH_COUNT };
+constexpr int kMaxJoints = 40, kMaxChars = 36, kDynLights = 4;
+enum ModelId { MODEL_HUSK, MODEL_PLUSH, MODEL_PLAYER, MODEL_COUNT };
+constexpr int kSkinsPerModel = 3;
+extern const char* const kModelNames[MODEL_COUNT];
+extern const char* const kSkinNames[MODEL_COUNT][kSkinsPerModel];
 
-struct DrawItem {
-    MeshId mesh;
-    glm::mat4 model;
-    glm::vec4 color;  // linear RGB (framebuffer is sRGB)
-    bool grid = false;
+struct CharDraw {
+    int model = MODEL_PLAYER, skin = 0;
+    glm::mat4 joints[kMaxJoints];
+    float scale = 1;           // how large the joints draw the model
+    glm::vec3 center{0};
+    float radius = 1.6f;
+    glm::vec3 tint{1};
+    float glow = 1.0f, fuzz = 0.5f, blood = 0, wet = 0;
+    bool inWorld = true, inMirror = true;
+    int room = -1;               // skipped when that room cannot be seen
 };
-
-// A planar mirror: the reflection of the avatar (and worn cosmetics) is drawn through this rectangle.
-struct MirrorSetup {
+struct MirrorRect {
     bool enabled = false;
-    glm::vec3 center{0}, right{0, 0, 1}, up{0, 1, 0}, normal{1, 0, 0};  // normal faces the room
-    float halfW = 1.0f, halfH = 1.0f;
+    glm::vec3 center{0}, right{1, 0, 0}, up{0, 1, 0}, normal{0, 0, 1};
+    float halfW = 1, halfH = 1;
+    int room = -1;               // the static geometry reflected in it
 };
+struct DynLight { glm::vec3 pos{0}; float radius = 8; glm::vec3 color{1}; float intensity = 0; glm::vec3 dir{0, -1, 0}; float cosHalf = 0; };
 
-constexpr int kMaxLights = 6;
-// Extra light added on top of the textures. Negative radius = vertical pool around (x, z) starting at y.
-struct LightSetup {
-    glm::vec4 posRadius{0};
-    glm::vec4 colorIntensity{0};  // rgb, w = intensity (0 = off)
-    glm::vec4 cone{0};            // xyz = direction, w = cos(half angle): a spotlight (w = 0: a plain point light)
+// Baked lighting: irradiance (sqrt encoded, / 4) + how directional it is, and the main direction, on a regular grid.
+struct LightVolume {
+    glm::ivec3 n{0};
+    glm::vec3 origin{0};         // position of node 0
+    float step = 0.5f;
+    std::vector<uint8_t> col, dir;   // RGBA8 each
 };
+struct Chunk { int roomA = -1, roomB = -1; glm::vec3 lo{0}, hi{0}; uint32_t solidFirst = 0, solidCount = 0, blendFirst = 0, blendCount = 0; };
+struct ZoneMesh { MeshData mesh; std::vector<Chunk> chunks; const LightVolume* light = nullptr; };
 
 struct SceneFrame {
     glm::mat4 viewProj[2];
-    glm::vec4 clear{0.05f, 0.1f, 0.2f, 1.0f};
-    glm::vec3 lightDir{0.4f, 1.0f, 0.3f};
-    float dark = 0.0f;       // 0 normal .. ~0.9 horror: ambient light fades out and fog closes in
-    std::vector<DrawItem> draws;
-    bool drawLevel = false;  // draw the decor (and the map uploaded with Renderer::initLevel, if any); false = the gray-box test level
-    int zone = 0;            // which static decor mesh (Renderer::initDecor) is drawn
-    AvatarDraw avatar;       // skinned character, drawn after the static geometry when visible
-    glm::vec3 eyePos[2]{};   // world-space eye positions (the mirror needs them)
-    MirrorSetup mirror;
-    LightSetup lights[kMaxLights];
-    bool objectVisible = false;      // draw the level's movable object (Snappy) with objectModel
-    glm::mat4 objectModel{1.0f};
-    glm::vec4 beamColor{0};  // rgb light colour * intensity of the shaft drawn by initBeam
-    DecorMesh hats;          // worn cosmetics in world space; only ever drawn in the mirror
+    glm::vec3 eye[2]{};
+    int zone = 0;
+    glm::vec4 fog{0.01f, 0.012f, 0.014f, 0.02f};
+    float power = 1, time = 0, exposure = 1.25f;
+    std::vector<uint8_t> roomVisible;   // empty: everything
+    std::vector<CharDraw> chars;
+    DynLight lights[kDynLights];
+    MirrorRect mirror;
 };
+struct RenderStats { uint32_t triangles = 0, draws = 0, chunks = 0; };
 
-// Draws both eyes in a single pass using Vulkan multiview into a 2-layer array image.
+// Forward renderer: both eyes in one multiview pass with 4x MSAA resolved in place.
 class Renderer {
 public:
     bool init(VkContext* ctx, VkFormat colorFormat, VkExtent2D extent, const std::vector<VkImage>& arrayImages);
-    // Upload the skinned character (mesh, skeleton data stays CPU side, textures with mipmaps). Optional.
-    bool initAvatar(const GltfSkinnedModel& model);
-    // Upload the static map (one draw per primitive, textures with mipmaps). Optional; drawn when SceneFrame::drawLevel.
-    bool initLevel(const GltfStaticModel& model);
-    // Scenery made of palette-coloured boxes and text. `staticMesh` is uploaded once; a dynamic mesh of up to
-    // dynVertexCap vertices can be replaced at any time with updateDynamicDecor (applied before the next frame).
-    // Call after initLevel and initAvatar (the mirror pipelines need both).
-    // Each zone is its own static mesh; only SceneFrame::zone is drawn (the rest cost nothing).
-    bool initDecor(const GltfImage& palette, const std::vector<DecorMesh>& zones, uint32_t dynVertexCap, uint32_t dynIndexCap);
-    void updateDynamicDecor(const DecorMesh& mesh);
-    // A shaft of light drawn additively after everything else (vertices + indices in mesh.solid). Needs initDecor first.
-    bool initBeam(const DecorMesh& mesh, float yBottom, float yTop);
-    // Records, submits (does not wait). The previous frame's fence is waited on first.
+    bool loadAssets();                                       // textures and characters from the embedded files
+    bool setZones(const std::vector<ZoneMesh>& zones);       // uploads every map once
+    void updateDynamic(MeshData&& m) { pending_ = std::move(m); pendingValid_ = true; }
     void render(uint32_t imageIndex, const SceneFrame& scene);
     void shutdown();
+    const RenderStats& stats() const { return stats_; }
 
 private:
-    struct Mesh {
-        uint32_t firstIndex = 0;
-        int32_t vertexOffset = 0;
-        uint32_t indexCount = 0;
-    };
-    struct Vertex {
-        glm::vec3 pos;
-        glm::vec3 normal;
-    };
-
-    struct GpuTexture {
-        VkImage image = VK_NULL_HANDLE;
-        VkDeviceMemory memory = VK_NULL_HANDLE;
-        VkImageView view = VK_NULL_HANDLE;
-        VkSampler sampler = VK_NULL_HANDLE;
-    };
-    struct AvatarPrim {
-        uint32_t firstIndex, indexCount;
-        int materialSet;  // index into avatarSets_, or -1
-        bool isHead;
-        bool isFur = false;
-    };
-
-    bool createMeshes();
-    VkPipeline makePipeline(VkShaderModule vs, VkShaderModule fs, const VkPipelineVertexInputStateCreateInfo& vi, VkPipelineLayout layout,
-                            VkCullModeFlags cull = VK_CULL_MODE_BACK_BIT, bool additive = false);
-    bool ensureLevelPipeline();
-    struct DecorSlot {
-        VkContext::Buffer vb, ib;
-        uint32_t vcap = 0, icap = 0, solidCount = 0, glowFirst = 0, glowCount = 0;
-    };
-    bool createDecorSlot(DecorSlot& slot, uint32_t vcap, uint32_t icap);
-    // Copies a mesh in (clamped to the slot's capacity); `mirror` reflects it across that plane first.
-    void writeDecorSlot(DecorSlot& slot, const DecorMesh& mesh, const MirrorSetup* mirror);
-    void drawDecorSlot(const DecorSlot& slot);
-    bool ensureTexturedLayout();  // set 1 (one sampled texture) + pipeline layout shared by the avatar and the level
-    bool createTexture(const GltfImage& img, bool clampToEdge, GpuTexture& out);
-    VkShaderModule makeShader(const uint8_t* code, size_t size);
+    struct Tex { VkImage image = VK_NULL_HANDLE; VkDeviceMemory mem = VK_NULL_HANDLE; VkImageView view = VK_NULL_HANDLE; };
+    struct Zone { VkContext::Buffer vb, ib; std::vector<Chunk> chunks; uint32_t blendBase = 0; Tex col, dir; VkDescriptorSet set = VK_NULL_HANDLE; glm::vec3 volMin, volInv; };
+    struct Model { VkContext::Buffer vb, ib; uint32_t indices = 0; VkDescriptorSet sets[kSkinsPerModel]{}; };
+    struct Pipes { VkPipeline world, blend, skin; };
+    bool attachment(VkFormat f, VkImageUsageFlags usage, VkImageAspectFlags aspect, Tex& out);
+    bool texture(const std::vector<Image>& layers, VkFormat f, bool mips, bool array, Tex& out, int depth = 0);
+    bool pipelines();
+    VkPipeline pipeline(VkShaderModule vs, VkShaderModule fs, bool skin, bool blend, bool mirror);
+    VkShaderModule shader(const uint8_t* code, size_t size);
+    void submitNow(const std::function<void(VkCommandBuffer)>& f);
+    void free(Tex& t);
+    void drawScene(const SceneFrame& s, bool mirror);
 
     VkContext* ctx_ = nullptr;
     VkFormat format_{};
     VkExtent2D extent_{};
-    VkRenderPass renderPass_ = VK_NULL_HANDLE;
-    VkPipelineLayout pipelineLayout_ = VK_NULL_HANDLE;
-    VkPipeline pipeline_ = VK_NULL_HANDLE;
-    VkDescriptorSetLayout setLayout_ = VK_NULL_HANDLE;
-    VkDescriptorPool descPool_ = VK_NULL_HANDLE;
-    VkDescriptorSet descSet_ = VK_NULL_HANDLE;
+    VkSampleCountFlagBits samples_ = VK_SAMPLE_COUNT_4_BIT;
+    VkRenderPass pass_ = VK_NULL_HANDLE;
+    VkDescriptorSetLayout set0_ = VK_NULL_HANDLE, set1_ = VK_NULL_HANDLE;
+    VkPipelineLayout layout_ = VK_NULL_HANDLE;
+    VkDescriptorPool pool_ = VK_NULL_HANDLE;
+    VkSampler repeat_ = VK_NULL_HANDLE, clamp_ = VK_NULL_HANDLE;
+    Pipes pipes_[2]{};
     VkCommandPool cmdPool_ = VK_NULL_HANDLE;
     VkCommandBuffer cmd_ = VK_NULL_HANDLE;
     VkFence fence_ = VK_NULL_HANDLE;
-    bool fenceInFlight_ = false;
-
-    VkImage depthImage_ = VK_NULL_HANDLE;
-    VkDeviceMemory depthMemory_ = VK_NULL_HANDLE;
-    VkImageView depthView_ = VK_NULL_HANDLE;
-    std::vector<VkImageView> colorViews_;
-    std::vector<VkFramebuffer> framebuffers_;
-
-    VkContext::Buffer vertexBuf_, indexBuf_, uniformBuf_, jointBuf_;
-
-    // skinned avatar
-    bool avatarReady_ = false;
-    VkDescriptorSetLayout texSetLayout_ = VK_NULL_HANDLE;
-    VkDescriptorPool texPool_ = VK_NULL_HANDLE;
-    VkPipelineLayout skinLayout_ = VK_NULL_HANDLE;
-    VkPipeline skinPipeline_ = VK_NULL_HANDLE;
-    VkContext::Buffer avVertexBuf_, avIndexBuf_;
-    std::vector<GpuTexture> avTextures_;
-    std::vector<VkDescriptorSet> avatarSets_;
-    std::vector<AvatarPrim> avPrims_;
-    // static level
-    struct LevelPrim {
-        uint32_t firstIndex, indexCount;
-        int materialSet;
-        glm::vec4 color;
-        glm::vec3 emissive;
-        bool object;
-    };
-    bool levelReady_ = false;
-    VkDescriptorPool levelPool_ = VK_NULL_HANDLE;
-    VkPipeline levelPipeline_ = VK_NULL_HANDLE;
-    VkContext::Buffer lvVertexBuf_, lvIndexBuf_;
-    std::vector<GpuTexture> lvTextures_;
-    std::vector<VkDescriptorSet> levelSets_;
-    std::vector<LevelPrim> lvPrims_;
-    // decor (procedural scenery) and the mirror
-    bool decorReady_ = false;
-    VkDescriptorPool decorPool_ = VK_NULL_HANDLE;
-    VkDescriptorSet decorSet_ = VK_NULL_HANDLE;
-    GpuTexture decorPalette_;
-    std::vector<DecorSlot> zoneDecor_;
-    DecorSlot dynDecor_, hatDecor_;
-    DecorMesh pendingDyn_;
-    bool pendingDynValid_ = false;
-    VkPipeline levelMirrorPipeline_ = VK_NULL_HANDLE, skinMirrorPipeline_ = VK_NULL_HANDLE, beamPipeline_ = VK_NULL_HANDLE;
-    DecorSlot beamDecor_;
-    float beamY_[2] = {0, 1};
-    Mesh meshes_[MESH_COUNT];
+    bool inFlight_ = false;
+    Tex msColor_, depth_;
+    std::vector<VkImageView> views_;
+    std::vector<VkFramebuffer> fbs_;
+    VkContext::Buffer ubo_, joints_, dynVb_, dynIb_;
+    uint32_t jointStride_ = 0, dynSolid_ = 0, dynBlend_ = 0;
+    MeshData pending_;
+    bool pendingValid_ = false;
+    Tex matCol_, matNrm_, decals_, font_;
+    std::vector<Tex> charTex_;
+    Model models_[MODEL_COUNT];
+    std::vector<Zone> zones_;
+    RenderStats stats_;
 };

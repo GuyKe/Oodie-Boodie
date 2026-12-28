@@ -2,9 +2,8 @@
 #include <chrono>
 #include <string>
 
-#include "ape/game.h"
 #include "audio/audio.h"
-#include "avatar/gorilla_avatar.h"
+#include "game/game.h"
 #include "locomotion/arm_locomotion.h"
 #include "platform/xr_runtime.h"
 #include "render/renderer.h"
@@ -20,21 +19,18 @@ public:
 private:
     void logStats(const XrFrame& f);
     void handleEvents(const XrFrame& frame, const glm::vec3 handLocal[2]);
+    void takeCollision();
 
     VkContext vk_;
     XrRuntime xr_;
     Renderer renderer_;
-    GltfSkinnedModel avatarModel_;
-    GorillaAvatar avatar_;
-    bool avatarOn_ = false, decorOn_ = false, audioOn_ = false;
+    bool audioOn_ = false;
     Audio audio_;
     Game game_;
     std::string savePath_;
-    bool dynShown_ = false;
     CollisionWorld world_;
     ArmLocomotion loco_{&world_};
     bool locoReady_ = false;
-    float defaultRest_ = 0.35f;
     std::chrono::steady_clock::time_point lastFrameTime_{};
     double clock_ = 0;
     bool prevTouch_[2] = {false, false};

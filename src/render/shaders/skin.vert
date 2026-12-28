@@ -1,37 +1,24 @@
 #version 450
 #extension GL_EXT_multiview : require
-
-layout(location = 0) in vec3 inPos;
-layout(location = 1) in vec3 inNormal;
-layout(location = 2) in vec2 inUV;
-layout(location = 3) in uvec4 inJoints;
-layout(location = 4) in vec4 inWeights;
-
-layout(set = 0, binding = 0) uniform Frame {
-    mat4 viewProj[2];
-    vec4 lightDir;
-} frame;
-
-layout(set = 0, binding = 1) uniform Joints {
-    mat4 joint[32];
-} joints;
-
-layout(push_constant) uniform Push {
-    mat4 model;
-    vec4 color;
-    vec4 params;
-} pc;
-
-layout(location = 0) out vec3 vNormal;
-layout(location = 1) out vec2 vUV;
-layout(location = 2) out vec3 vWorld;
-
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+layout(set = 0, binding = 1) uniform Joints { mat4 m[40]; } J;
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aN;
+layout(location = 2) in vec2 aUv;
+layout(location = 3) in uvec4 aJ;
+layout(location = 4) in vec4 aW;
+layout(location = 0) out vec3 vPos;
+layout(location = 1) out vec3 vN;
+layout(location = 2) out vec2 vUv;
+layout(location = 3) out vec3 vRest;
+layout(location = 5) flat out vec3 vEye;
 void main() {
-    mat4 skin = inWeights.x * joints.joint[inJoints.x] + inWeights.y * joints.joint[inJoints.y] +
-                inWeights.z * joints.joint[inJoints.z] + inWeights.w * joints.joint[inJoints.w];
-    vec4 world = pc.model * (skin * vec4(inPos, 1.0));
-    vNormal = mat3(pc.model) * (mat3(skin) * inNormal);
-    vUV = inUV;
-    vWorld = world.xyz;
-    gl_Position = frame.viewProj[gl_ViewIndex] * world;
+    mat4 m = J.m[aJ.x] * aW.x + J.m[aJ.y] * aW.y + J.m[aJ.z] * aW.z + J.m[aJ.w] * aW.w;
+    vPos = (m * vec4(aPos, 1.0)).xyz;
+    vN = mat3(m) * aN;
+    vUv = aUv;
+    vRest = aPos;
+    vEye = F.eye[gl_ViewIndex].xyz;
+    gl_Position = F.viewProj[gl_ViewIndex] * vec4(MIRROR == 1 ? reflectPoint(vPos) : vPos, 1.0);
 }

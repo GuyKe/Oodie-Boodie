@@ -209,7 +209,61 @@ bool TriangleMesh::sphereCast(const vec3& o, float r, const vec3& dir, float max
     return true;
 }
 
+bool TriangleMesh::raycast(const vec3& o, const vec3& d, float maxDist, float& tHit, vec3& normal) const {
+    if (nodes_.empty()) return false;
+    const vec3 inv(1.0f / (std::fabs(d.x) > 1e-9f ? d.x : 1e-9f), 1.0f / (std::fabs(d.y) > 1e-9f ? d.y : 1e-9f), 1.0f / (std::fabs(d.z) > 1e-9f ? d.z : 1e-9f));
+    float best = maxDist;
+    bool found = false;
+    auto enter = [&](const Node& n) {
+        const vec3 a = (n.lo - o) * inv, b = (n.hi - o) * inv, lo = glm::min(a, b), hi = glm::max(a, b);
+        const float t0 = std::max(std::max(lo.x, lo.y), std::max(lo.z, 0.0f)), t1 = std::min(std::min(hi.x, hi.y), std::min(hi.z, best));
+        return t0 <= t1 * 1.00001f + 1e-5f ? t0 : 1e30f;
+    };
+    uint32_t stack[64];
+    int sp = 0;
+    if (enter(nodes_[0]) < 1e29f) stack[sp++] = 0;
+    while (sp) {
+        const Node& n = nodes_[stack[--sp]];
+        if (enter(n) > best) continue;
+        if (n.count) {
+            for (uint32_t i = 0; i < n.count; ++i) {
+                const Tri& t = tris_[n.left + i];
+                const vec3 e1 = t.b - t.a, e2 = t.c - t.a, p = glm::cross(d, e2);
+                const float det = glm::dot(e1, p);
+                if (std::fabs(det) < 1e-12f) continue;
+                const float k = 1.0f / det;
+                const vec3 s = o - t.a, q = glm::cross(s, e1);
+                const float u = glm::dot(s, p) * k, v = glm::dot(d, q) * k, tt = glm::dot(e2, q) * k;
+                if (u < 0 || v < 0 || u + v > 1 || tt < 1e-5f || tt >= best) continue;
+                best = tt;
+                normal = glm::normalize(glm::cross(e1, e2));
+                found = true;
+            }
+        } else if (sp < 62) {
+            const float a = enter(nodes_[n.left]), b = enter(nodes_[n.left + 1]);
+            if (a <= b) { if (b < 1e29f) stack[sp++] = n.left + 1; if (a < 1e29f) stack[sp++] = n.left; }
+            else { if (a < 1e29f) stack[sp++] = n.left; if (b < 1e29f) stack[sp++] = n.left + 1; }
+        }
+    }
+    if (!found) return false;
+    if (glm::dot(normal, d) > 0) normal = -normal;
+    tHit = best;
+    return true;
+}
+
 // ---------------------------------------------------------------- boxes + mesh
+bool CollisionWorld::raycast(const glm::vec3& o, const glm::vec3& d, float maxDist, CastHit& out) const {
+    float t = maxDist;
+    glm::vec3 n;
+    bool hit = false;
+    for (const TriangleMesh* m : {&mesh_, &extra_}) if (m->raycast(o, d, t, t, n)) { hit = true; out.normal = n; }
+    if (!hit) return false;
+    out.distance = t;
+    out.point = o + d * t;
+    out.box = -1;
+    return true;
+}
+
 
 float CollisionWorld::distance(const glm::vec3& p) const {
     float best = 1e9f;

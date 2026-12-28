@@ -31,6 +31,8 @@ public:
     // Exact sweep of a sphere along unit `dir` for at most maxDist. Triangles the sphere already overlaps at the
     // start are ignored (like Unity ignores a collider you start inside of); only surfaces moved *into* count.
     bool sphereCast(const glm::vec3& origin, float radius, const glm::vec3& dir, float maxDist, float& tHit, glm::vec3& normal, glm::vec3& point) const;
+    // Plain ray, nearest hit first through the tree: for sight lines and light rays (long rays are cheap, unlike sphereCast).
+    bool raycast(const glm::vec3& origin, const glm::vec3& dir, float maxDist, float& tHit, glm::vec3& normal) const;
     // Deepest overlap of a sphere with any triangle: push = shortest move that separates it from that triangle.
     bool depenetrate(const glm::vec3& center, float radius, glm::vec3& push) const;
     // Distance from p to the nearest triangle, up to `cap` (returns cap if nothing is closer).
@@ -71,6 +73,9 @@ public:
 
     // Sweep a sphere from `origin` along unit vector `dir` for at most `maxDist`. radius 0 = raycast.
     bool sphereCast(const glm::vec3& origin, float radius, const glm::vec3& dir, float maxDist, CastHit& out) const;
+    // Thin ray against the meshes (not the boxes).
+    bool raycast(const glm::vec3& origin, const glm::vec3& dir, float maxDist, CastHit& out) const;
+    bool blocked(const glm::vec3& a, const glm::vec3& b) const { const glm::vec3 d = b - a; const float l = glm::length(d); CastHit h; return l > 1e-4f && raycast(a, d / l, l, h); }
     // If the sphere overlaps any box, returns true and the shortest push that separates it from the deepest one.
     bool depenetrate(const glm::vec3& center, float radius, glm::vec3& push) const;
     // Smallest distance from p to any box surface (negative if inside).

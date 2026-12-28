@@ -1,0 +1,497 @@
+#include "game/match.h"
+
+#include "audio/audio.h"
+
+using glm::vec3;
+static const vec3 Y(0, 1, 0);
+static const char* const kNames[] = {"BANANNA", "GLORP", "TOE", "MR ARMS", "KONGO", "PEELY", "NOODLE", "VINNY", "SPUD", "MONKO", "JAMBO", "TWIG", "DUSTY", "BIG LEE", "COCO", "RAGU", "PIP", "ZOOMER"};
+static vec3 dirOf(float yaw) { return {std::sin(yaw), 0, std::cos(yaw)}; }
+
+int Match::alive() const { int n = 0; for (const Ape& a : apes) n += a.alive && !a.monster; return n; }
+
+void Match::enter(const Map& lobby, const Save& s, Rng& r) {
+    active = true;
+    state = LOBBY;
+    timer = kVoteTime;
+    monster = -1;
+    holding = false;
+    black = red = 0;
+    grabs[0] = grabs[1] = Grab();
+    if (apes.empty()) {
+        apes.resize(kSeats);
+        std::vector<int> pool;
+        for (int i = 0; i < (int)(sizeof(kNames) / sizeof(kNames[0])); ++i) pool.push_back(i);
+        for (int i = 1; i < kSeats; ++i) { const int k = r.i((int)pool.size()); apes[i].name = kNames[pool[k]]; pool.erase(pool.begin() + k); apes[i].fur = r.i(kFurs); apes[i].hat = r.chance(0.7f) ? 1 + r.i(kHats - 1) : 0; }
+    }
+    apes[0].name = s.name;
+    vec3 sp;
+    float yaw;
+    arrive(lobby, r, sp, yaw);
+}
+
+void Match::arrive(const Map& m, Rng& r, vec3& spawn, float& yaw) {
+    for (int i = 0; i < (int)apes.size(); ++i) {
+        Ape& a = apes[i];
+        a.alive = true;
+        a.parts = PART_ALL;
+        a.monster = i == monster && state >= HIDE;
+        a.gait = Gait();
+        a.walk = Walker();
+        a.stamina = 1;
+        a.think = r.range(0, 2);
+        a.stun = a.blood = 0;
+        a.holder = -1;
+        a.vote = -1;
+        a.kills = 0;
+        a.fleeing = false;
+    }
+    target_ = victim_ = -1;
+    holding = false;
+    if (state == LOBBY) {
+        const Marker* s = m.marker("spawn");
+        spawn = s->pos;
+        yaw = 3.14159f;
+        for (int i = 1; i < (int)apes.size(); ++i) { apes[i].walk.pos = m.nav.random(r); apes[i].walk.yaw = r.range(-3, 3); }
+    } else {
+        const vec3 lair = m.nav.nearest(m.rooms[0].r.mid());
+        yaw = 0;
+        for (int i = 0; i < (int)apes.size(); ++i) {
+            vec3 p = lair;
+            if (i != monster) { float best = -1; for (int k = 0; k < 14; ++k) { const vec3 q = m.nav.random(r); const float d = std::min(xzDist(q, lair), 26.0f) + r.range(0, 5); if (d > best && m.nav.connected(q, lair)) { best = d; p = q; } } }
+            apes[i].walk.pos = p;
+            apes[i].walk.yaw = yawOf(m.rooms[std::max(0, m.roomAt(p + Y))].r.mid() - p);
+            if (i == 0) { spawn = p; yaw = apes[i].walk.yaw; }
+        }
+    }
+    for (Ape& a : apes) a.eye = a.walk.pos + vec3(0, 0.95f, 0);
+}
+void Match::setMonster(int seat) { monster = seat; for (int i = 0; i < (int)apes.size(); ++i) apes[i].monster = i == seat; }
+
+bool Match::sees(const Map& m, int a, int b) const {
+    const vec3 p = headOf(a), q = headOf(b);
+    const float d = glm::length(q - p);
+    if (d > 18) return false;
+    if (d > 3.5f && a != 0 && glm::dot(flatDir(p, q), apes[a].walk.look) < 0.1f) return false;
+    return !m.bakeWorld.blocked(p, q);
+}
+void Match::noise(const vec3& p, float loud) {
+    if (state != ROUND || monster <= 0 || target_ >= 0 || victim_ >= 0) return;
+    if (glm::length(p - headOf(monster)) < loud) { lastSeen_ = flat(p); lost_ = 5; hint_ = 4; }
+}
+
+// ---------------------------------------------------------------------------------------------- the round
+bool Match::update(float dt, const Map& m, Gore& gore, Rng& r, const PlayerView& p, Save& save, std::vector<GameEvent>& ev) {
+    if (!active) return false;
+    timer -= dt;
+    Ape& me = apes[0];
+    me.eye = p.head;
+    me.walk.pos = {p.head.x, 0, p.head.z};
+    me.walk.look = flatDir(vec3(0), p.look * vec3(0, 0, 1));
+    if (p.body) me.pose = *p.body;
+    bool move = false;
+    const int sec = (int)std::ceil(timer);
+    if (sec != lastSec_) { lastSec_ = sec; if (sec > 0 && ((state == LOBBY && sec <= 5) || (state == HIDE && sec <= 5) || (state == ROUND && sec <= 10))) ev.push_back({GameEvent::Sfx, SND_BEEP, {}, sec == 1 ? 1.5f : 1.0f, 0.5f}); }
+    switch (state) {
+    case LOBBY: {
+        me.vote = -1;
+        for (int k = 0; k < btm::kMaps; ++k) if (xzDist(m.marker("vote", k)->pos, p.head) < 1.3f) me.vote = k;
+        for (int i = 1; i < kSeats; ++i) {
+            Ape& a = apes[i];
+            if ((a.think -= dt) < 0) {   // drift about, then make up its mind
+                if (timer < 17 && a.vote < 0) { a.vote = r.i(btm::kMaps); const vec3 q = m.marker("vote", a.vote)->pos; a.walk.route(m, q + vec3(r.range(-0.9f, 0.9f), 0, r.range(-0.7f, 0.9f))); }
+                else if (a.vote < 0) a.walk.route(m, m.nav.random(r));
+                a.think = r.range(2.5f, 7);
+            }
+            moveBot(i, dt, m, r, ev);
+        }
+        if (timer <= 0) {
+            int best = -1;
+            std::vector<int> top;
+            for (int k = 0; k < btm::kMaps; ++k) { const int v = votes(k); if (v > best) { best = v; top = {k}; } else if (v == best) top.push_back(k); }
+            map = top[r.i((int)top.size())];
+            // the player is picked often enough to be worth waiting for
+            ++sinceMonster_;
+            monster = r.chance(sinceMonster_ >= 3 ? 1.0f : 0.34f) ? 0 : 1 + r.i(kSeats - 1);
+            if (monster == 0) sinceMonster_ = 0;
+            state = PICK;
+            timer = kPickTime;
+            step_ = 0;
+            spin = r.i(kSeats);
+            ev.push_back({GameEvent::Sfx, SND_GO});
+        }
+        break;
+    }
+    case PICK:
+        for (int i = 1; i < kSeats; ++i) moveBot(i, dt, m, r, ev);
+        if (timer > 1.6f) { if ((step_ -= dt) <= 0) { step_ = 0.05f + 0.35f * std::pow(1 - (timer - 1.6f) / (kPickTime - 1.6f), 2.0f); spin = (spin + 1) % kSeats; ev.push_back({GameEvent::Sfx, SND_CLICK, {}, 1.2f, 0.5f}); } }
+        else if (spin != monster || step_ < 5) { spin = monster; step_ = 9; ev.push_back({GameEvent::Sfx, monster == 0 ? SND_ROAR : SND_ALARM, {}, 1, 0.7f}); }
+        if (timer <= 0) { state = HIDE; timer = kHideTime; ++round; ++save.rounds; earned = 0; ev.push_back({GameEvent::Music, MUS_BASE}); move = true; }
+        break;
+    case HIDE:
+        for (int i = 1; i < kSeats; ++i) if (i != monster) {
+            Ape& a = apes[i];
+            if ((a.think -= dt) < 0) { a.walk.route(m, m.nav.random(r)); a.think = r.range(6, 12); }
+            moveBot(i, dt, m, r, ev);
+        }
+        if (monster == 0) { holding = true; hold = me.walk.pos + vec3(0, 0.95f, 0); black = 0.96f; }
+        else moveMonster(0, m, gore, r, p, ev);
+        if (timer <= 0) {
+            state = ROUND;
+            timer = kRoundTime;
+            holding = false;
+            black = 0;
+            lost_ = 0;
+            hint_ = 0;
+            ev.push_back({GameEvent::Music, MUS_MONSTER});
+            sfx(ev, SND_ROAR, headOf(monster), 1);
+        }
+        break;
+    case ROUND: {
+        if (monster == 0) playerHands(dt, m, gore, r, p, ev);
+        else moveMonster(dt, m, gore, r, p, ev);
+        for (int i = 1; i < kSeats; ++i) {
+            Ape& a = apes[i];
+            if (a.monster || !a.alive || a.holder >= 0) continue;
+            a.stun = std::max(0.0f, a.stun - dt);
+            const bool seen = sees(m, i, monster) || glm::length(headOf(i) - headOf(monster)) < 3.0f;
+            a.stamina = std::clamp(a.stamina + dt * (a.fleeing ? -0.16f : 0.09f), 0.0f, 1.0f);
+            a.think -= dt;
+            if (seen && (!a.fleeing || a.think < 0)) {   // run: the farthest of a few spots, not past the monster
+                float best = -1e9f;
+                vec3 to = a.walk.pos;
+                const vec3 mp = headOf(monster);
+                for (int k = 0; k < 9; ++k) { const vec3 q = m.nav.random(r); const float s = std::min(xzDist(q, mp), 30.0f) - 0.35f * xzDist(q, a.walk.pos) - 9 * std::max(0.0f, glm::dot(flatDir(a.walk.pos, q), flatDir(a.walk.pos, mp))); if (s > best) { best = s; to = q; } }
+                a.walk.route(m, to);
+                if (!a.fleeing) sfx(ev, r.chance(0.5f) ? SND_SCREAM_A : SND_SCREAM_B, headOf(i), 0.7f, r.range(1.0f, 1.3f));
+                a.fleeing = true;
+                a.think = r.range(1.6f, 3.0f);
+            } else if (!seen && a.think < -2.5f) {
+                a.fleeing = false;
+                if (r.chance(0.55f)) a.walk.route(m, m.nav.random(r));
+                a.think = r.range(5, 12);
+            }
+            moveBot(i, dt, m, r, ev);
+        }
+        if (monster == 0) { if (alive() == 0) finish("YOU KILLED THEM ALL", true, save, ev); else if (timer <= 0) finish("THEY SURVIVED", false, save, ev); }
+        else if (victim_ < 0) { if (alive() == 0) finish(apes[monster].name + " KILLED EVERYBODY", true, save, ev); else if (timer <= 0) finish(me.alive ? "YOU SURVIVED" : "THE SURVIVORS MADE IT", false, save, ev); }
+        break;
+    }
+    case RESULT:
+        for (int i = 1; i < kSeats; ++i) if (apes[i].alive && !apes[i].monster) moveBot(i, dt, m, r, ev);
+        if (monster > 0) moveMonster(0, m, gore, r, p, ev);
+        if (timer <= 0) { state = LOBBY; timer = kVoteTime; monster = -1; for (Ape& a : apes) a.monster = false; ev.push_back({GameEvent::Music, MUS_GAMES}); move = true; }
+        break;
+    }
+    if (state != ROUND && state != HIDE) { black = 0; holding = false; }
+    red = std::max(0.0f, red - dt * 0.7f);
+    return move;
+}
+void Match::finish(const std::string& s, bool monsterWon, Save& save, std::vector<GameEvent>& ev) {
+    result = s;
+    state = RESULT;
+    timer = kResultTime;
+    holding = false;
+    for (Grab& g : grabs) g = Grab();
+    for (Ape& a : apes) if (a.holder >= 0) { a.holder = -1; a.walk.pos.y = 0; }
+    earned = 10;
+    if (monster == 0) { earned += apes[0].kills * 20 + (monsterWon ? 60 : 0); save.kills += apes[0].kills; }
+    else if (apes[0].alive) earned += 90;
+    if ((monster == 0) == monsterWon && (monster == 0 || apes[0].alive)) ++save.wins;
+    save.coins += earned;
+    ev.push_back({GameEvent::Music, MUS_NONE});
+    ev.push_back({GameEvent::Sfx, SND_LEVELUP});
+}
+
+void Match::moveBot(int i, float dt, const Map& m, Rng& r, std::vector<GameEvent>& ev) {
+    Ape& a = apes[i];
+    float sp = state == LOBBY || state == PICK ? 1.7f : a.fleeing ? (a.stamina > 0.25f ? 4.3f : 3.1f) : 2.0f;
+    if (!(a.parts & PART_ARM_L) || !(a.parts & PART_ARM_R)) sp *= 0.62f;
+    if (a.stun > 0) sp = 0;
+    a.walk.step(dt, sp, 7);
+    vec3 look = a.walk.look;
+    if (a.walk.done()) { const float w = a.walk.yaw + 0.7f * std::sin(a.gait.t * 0.6f + i * 2); look = {std::sin(w), 0.05f * std::sin(a.gait.t + i), std::cos(w)}; }
+    a.gait.update(dt, a.walk.pos, a.walk.yaw, 1, [](const vec3&) { return 0.0f; });
+    if (a.gait.stepped && r.chance(0.5f)) sfx(ev, SND_SLAP, a.gait.stepPos, 0.18f, r.range(0.9f, 1.3f));
+    a.in = RigInput();
+    a.gait.apply(a.in, a.walk.pos, a.walk.yaw, look, Rig::get(MODEL_PLAYER).eyeHeight(), 1);
+    a.eye = a.in.eye;
+    Rig::get(MODEL_PLAYER).pose(a.in, a.pose);
+    if (a.blood > 0) a.blood -= dt;
+}
+void Match::poseHeld(int i, float dt, const vec3& eye, float yaw) {
+    Ape& a = apes[i];
+    a.heldT += dt;
+    a.eye = eye;
+    a.walk.pos = {eye.x, 0, eye.z};
+    a.walk.yaw = yaw;
+    const vec3 f = dirOf(yaw), l(std::cos(yaw), 0, -std::sin(yaw));
+    a.in = RigInput();
+    a.in.eye = eye;
+    a.in.yaw = yaw;
+    a.in.lean = -0.05f + 0.1f * std::sin(a.heldT * 13);
+    a.in.headRot = lookRot(f + l * (0.35f * std::sin(a.heldT * 9)) + vec3(0, 0.2f * std::sin(a.heldT * 11), 0));
+    for (int h = 0; h < 2; ++h) {   // it struggles
+        const float s = h ? -1.0f : 1.0f, w = a.heldT * 14 + h * 2;
+        a.in.hand[h] = eye + l * (s * (0.42f + 0.1f * std::sin(w))) + f * (0.25f + 0.15f * std::sin(w * 0.8f)) + vec3(0, -0.40f + 0.22f * std::cos(w), 0);
+        a.in.handBasis[h] = basisFT(f + vec3(0, 0.3f * std::sin(w), 0), h ? l : -l, h);
+        a.in.curl[h] = 0.2f + 0.2f * std::sin(w);
+    }
+    Rig::get(MODEL_PLAYER).pose(a.in, a.pose);
+}
+
+// ---------------------------------------------------------------------------------------------- tearing apart
+void Match::rip(int v, RipKind k, const vec3& pull, Gore& gore, Rng& r, std::vector<GameEvent>& ev, int by, int hand) {
+    Ape& a = apes[v];
+    if (!a.alive) return;
+    const Rig& rig = Rig::get(MODEL_PLAYER);
+    const int part = k == RIP_ARM_L ? PART_ARM_L : k == RIP_ARM_R ? PART_ARM_R : k == RIP_HEAD ? PART_HEAD : PART_LOWER;
+    if (!(a.parts & part)) return;
+    const vec3 w = rig.wound(a.pose, part);
+    auto throwPiece = [&](int keep, const vec3& vel, int held) {
+        Piece p;
+        p.model = MODEL_PLAYER;
+        p.skin = a.fur;
+        p.keep = keep;
+        p.pose = a.pose;
+        p.origin = p.pos = w;
+        p.vel = vel;
+        p.axis = r.unit();
+        p.spin = r.range(3, 8);
+        p.heldBy = held;
+        p.hat = keep & PART_HEAD ? a.hat : 0;
+        p.radius = keep & PART_UPPER ? 0.22f : 0.11f;
+        if (gore.pieces.size() > 14) gore.pieces.erase(gore.pieces.begin());
+        gore.pieces.push_back(p);
+    };
+    const vec3 dir = glm::length(pull) > 0.01f ? glm::normalize(pull) : Y;
+    throwPiece(part, dir * 3.0f + vec3(0, 1.5f, 0), hand);
+    a.parts &= ~part;
+    a.blood = 6;
+    gore.burst(w, dir, 70, 3.0f, r);
+    gore.burst(w, Y, 40, 2.4f, r);
+    for (int i = 0; i < 4; ++i) gore.stain(vec3(w.x + r.range(-0.7f, 0.7f), 0, w.z + r.range(-0.7f, 0.7f)), Y, r.range(0.5f, 1.1f), i ? D_BLOOD : D_SMEAR, r);
+    sfx(ev, SND_RIP, w, 1);
+    sfx(ev, SND_BONE, w, 0.8f, 0.85f);
+    sfx(ev, SND_SQUELCH, w, 1, 0.8f);
+    const bool dead = k == RIP_HEAD || k == RIP_HALF || !(a.parts & (PART_ARM_L | PART_ARM_R));
+    if (v == 0) red = 1;
+    if (v == 0 && dead) timer = std::min(timer, 45.0f);   // nobody wants to watch for three minutes
+    if (!dead) { sfx(ev, r.chance(0.5f) ? SND_SCREAM_A : SND_SCREAM_B, w, 1, r.range(0.9f, 1.15f)); return; }
+    sfx(ev, SND_GURGLE, w, 1);
+    a.alive = false;
+    a.holder = -1;
+    if (by >= 0) ++apes[by].kills;
+    throwPiece(a.parts, -dir * 1.2f, -1);
+}
+
+// The player is the monster: grip takes hold of a body part, pulling tears it.
+void Match::playerHands(float dt, const Map&, Gore& gore, Rng& r, const PlayerView& p, std::vector<GameEvent>& ev) {
+    const Rig& rig = Rig::get(MODEL_PLAYER);
+    auto point = [&](const Ape& a, int part) {
+        switch (part) {
+        case PART_HEAD: return rig.point(a.pose, rig.head()) + vec3(0, 0.12f, 0);
+        case PART_ARM_L: return glm::mix(rig.point(a.pose, rig.hand(0)), rig.wound(a.pose, PART_ARM_L), 0.35f);
+        case PART_ARM_R: return glm::mix(rig.point(a.pose, rig.hand(1)), rig.wound(a.pose, PART_ARM_R), 0.35f);
+        case PART_LOWER: return rig.point(a.pose, rig.hips());
+        default: return rig.point(a.pose, rig.chest()) + vec3(0, 0.05f, 0);
+        }
+    };
+    for (Ape& a : apes) if (a.holder >= 0) a.holder = -1;
+    for (int h = 0; h < 2; ++h) {
+        const HandIn& in = p.hands[h];
+        Grab& g = grabs[h];
+        if (!in.gripping() || (g.seat >= 0 && (!apes[g.seat].alive || !(apes[g.seat].parts & g.part)))) {
+            const bool drop = !in.gripping();
+            g = Grab();
+            if (drop) { for (Piece& q : gore.pieces) if (q.heldBy == h) { q.heldBy = -1; q.vel = in.vel; } continue; }
+        }
+        if (g.seat < 0) {
+            bool full = false;
+            for (const Piece& q : gore.pieces) full |= q.heldBy == h;
+            float best = 0.42f;
+            if (!full) for (int i = 1; i < kSeats; ++i) if (apes[i].alive) for (int part : {PART_HEAD, PART_ARM_L, PART_ARM_R, PART_UPPER, PART_LOWER}) {
+                if (!(apes[i].parts & part)) continue;
+                const float d = glm::length(point(apes[i], part) - in.pos);
+                if (d < best) { best = d; g.seat = i; g.part = part; }
+            }
+            if (g.seat >= 0) {
+                g.t = 0;
+                sfx(ev, SND_BITE, in.pos, 0.7f, 0.8f);
+                sfx(ev, r.chance(0.5f) ? SND_SCREAM_A : SND_SCREAM_B, in.pos, 1, r.range(1.0f, 1.25f));
+                ev.push_back({GameEvent::Haptic, h, {}, 0.9f});
+                const Grab& o = grabs[1 - h];
+                const float d = glm::length(p.hands[0].pos - p.hands[1].pos);
+                if (o.seat == g.seat) { g.start = d; grabs[1 - h].start = d; }
+            }
+        } else g.t += dt;
+    }
+    // carry whoever is held
+    for (int h = 0; h < 2; ++h) {
+        const Grab g = grabs[h];
+        if (g.seat < 0 || apes[g.seat].holder >= 0) continue;
+        Ape& a = apes[g.seat];
+        a.holder = 0;
+        const vec3 off = p.hands[h].pos - point(a, g.part);
+        vec3 eye = a.eye + off;
+        eye.y = std::max(eye.y, 0.35f);
+        poseHeld(g.seat, dt, eye, yawOf(flatDir(eye, p.head)));
+        if (r.chance(dt * 0.8f)) sfx(ev, r.chance(0.5f) ? SND_SCREAM_A : SND_SCREAM_B, a.eye, 0.8f, r.range(1.0f, 1.3f));
+    }
+    // and pull
+    const Grab a = grabs[0], b = grabs[1];
+    if (a.seat >= 0 && a.seat == b.seat) {
+        const vec3 d = p.hands[1].pos - p.hands[0].pos;
+        const float stretch = glm::length(d) - std::max(a.start, 0.12f);
+        if (stretch > 0.05f) for (int h = 0; h < 2; ++h) ev.push_back({GameEvent::Haptic, h, {}, std::min(1.0f, stretch * 2.5f)});
+        if (stretch > 0.32f) {
+            int h = -1;
+            RipKind k = RIP_HALF;
+            for (int q = 0; q < 2; ++q) if (grabs[q].part & (PART_ARM_L | PART_ARM_R)) { h = q; k = grabs[q].part == PART_ARM_L ? RIP_ARM_L : RIP_ARM_R; }
+            for (int q = 0; q < 2; ++q) if (grabs[q].part == PART_HEAD) { h = q; k = RIP_HEAD; }
+            if (h < 0) h = a.part == PART_LOWER ? 0 : 1;
+            rip(a.seat, k, d * (h ? 1.0f : -1.0f), gore, r, ev, 0, h);
+            for (int q = 0; q < 2; ++q) ev.push_back({GameEvent::Haptic, q, {}, 1.0f});
+            grabs[h] = Grab();
+        }
+    } else for (int h = 0; h < 2; ++h) {
+        const Grab g = grabs[h];
+        if (g.seat < 0 || g.t < 0.35f || !(g.part & (PART_HEAD | PART_ARM_L | PART_ARM_R)) || glm::length(p.hands[h].vel) < 4.2f) continue;
+        rip(g.seat, g.part == PART_HEAD ? RIP_HEAD : g.part == PART_ARM_L ? RIP_ARM_L : RIP_ARM_R, p.hands[h].vel, gore, r, ev, 0, h);
+        grabs[h] = Grab();
+        ev.push_back({GameEvent::Haptic, h, {}, 1.0f});
+    }
+    for (int i = 1; i < kSeats; ++i) if (apes[i].alive && apes[i].holder < 0 && apes[i].heldT > 0) { apes[i].heldT = 0; apes[i].fleeing = true; apes[i].stun = 0.4f; apes[i].think = 0; apes[i].gait = Gait(); apes[i].walk.path.clear(); apes[i].walk.wp = 0; apes[i].walk.pos.y = 0; }
+}
+
+// ---------------------------------------------------------------------------------------------- a bot as the monster
+void Match::moveMonster(float dt, const Map& m, Gore& gore, Rng& r, const PlayerView& p, std::vector<GameEvent>& ev) {
+    Ape& a = apes[monster];
+    const Rig& rig = Rig::get(MODEL_PLUSH);
+    const float S = kPlushScale;
+    a.stun = std::max(0.0f, a.stun - dt);
+    float jaw = 0.25f + 0.2f * std::sin(a.gait.t * 3);
+    if (victim_ >= 0) {   // ------------------------------------------------ busy with somebody
+        Ape& v = apes[victim_];
+        killT_ += dt;
+        const vec3 l = glm::cross(Y, killFace_);
+        const vec3 face = killEye_ + killFace_ * (0.80f * S) + vec3(0, -0.02f, 0);
+        const float up = smooth01(killT_ / 0.7f);
+        const float ripAt = 2.1f, end = plan_ == RIP_HEAD ? 3.5f : 3.0f;
+        vec3 at = glm::mix(camFrom_, face, up);
+        const float strain = killT_ > 1.4f && killT_ < ripAt ? (killT_ - 1.4f) / (ripAt - 1.4f) : 0;
+        at += l * (0.02f * strain * std::sin(killT_ * 60));
+        jaw = killT_ < ripAt ? smooth01((killT_ - 0.5f) / 0.5f) : 0.6f;
+        vec3 h0 = at + l * 0.24f + vec3(0, -0.34f, 0), h1 = at - l * 0.24f + vec3(0, -0.34f, 0);
+        const float apart = killT_ > ripAt ? smooth01((killT_ - ripAt) / 0.18f) : strain * 0.12f;
+        switch (plan_) {   // the monster faces the victim, so its left hand is on the victim's right
+        case RIP_ARM_R: h0 = at + l * (0.45f + apart * 0.6f) + vec3(0, -0.35f - 0.2f * apart, 0); break;
+        case RIP_ARM_L: h1 = at - l * (0.45f + apart * 0.6f) + vec3(0, -0.35f - 0.2f * apart, 0); break;
+        case RIP_HEAD: h0 = at + l * 0.17f + vec3(0, 0.02f + apart * 0.55f, 0); h1 = at - l * 0.2f + vec3(0, -0.4f - apart * 0.2f, 0); break;
+        default: h0 = at + l * 0.12f + vec3(0, -0.25f + apart * 0.35f, 0); h1 = at - l * 0.12f + vec3(0, -0.70f - apart * 0.45f, 0); break;
+        }
+        if (killT_ < ripAt) {
+            if (victim_ == 0) { holding = true; hold = at; }
+            else poseHeld(victim_, dt, at, yawOf(-killFace_));
+            if (strain > 0 && r.chance(dt * 9)) gore.burst(at + vec3(0, -0.3f, 0), Y, 2, 1, r);
+        } else if (!ripped_) {
+            ripped_ = true;
+            rip(victim_, plan_, plan_ == RIP_HEAD ? Y : plan_ == RIP_ARM_L ? -l : plan_ == RIP_ARM_R ? l : -Y, gore, r, ev, monster);
+            if (victim_ == 0) ev.push_back({GameEvent::Haptic, -1, {}, 1.0f});
+            sfx(ev, SND_ROAR, a.eye, 1, 1.1f);
+            if (v.alive) { v.stun = 0.5f; v.holder = -1; v.fleeing = true; v.think = 0; if (victim_ != 0) { v.gait = Gait(); v.walk.path.clear(); v.walk.wp = 0; v.walk.pos.y = 0; v.heldT = 0; } else holding = false; }
+        } else if (victim_ == 0 && !v.alive) {   // the last thing they see
+            holding = true;
+            hold = plan_ == RIP_HEAD ? h0 : vec3(at.x, std::max(0.25f, at.y - 4.9f * (killT_ - ripAt) * (killT_ - ripAt)), at.z);
+            black = smooth01((killT_ - ripAt - 0.35f) / 0.8f);
+        }
+        a.in = RigInput();
+        a.in.scale = S;
+        a.in.yaw = yawOf(killFace_);
+        a.in.lean = 0.15f;
+        a.in.eye = killEye_ + killFace_ * (0.1f * up);
+        a.in.headRot = lookRot(glm::normalize(at - a.in.eye)) * glm::angleAxis(0.25f * std::sin(killT_ * 2.2f), vec3(0, 0, 1));
+        a.in.hand[0] = h0 - killFace_ * 0.12f;
+        a.in.hand[1] = h1 - killFace_ * 0.12f;
+        a.in.handBasis[0] = basisFT(killFace_, Y, 0);
+        a.in.handBasis[1] = basisFT(killFace_, Y, 1);
+        a.in.curl[0] = a.in.curl[1] = 0.7f;
+        a.in.jaw = jaw;
+        rig.pose(a.in, a.pose);
+        if (killT_ > end) {
+            if (victim_ == 0 && !v.alive) { holding = false; black = 0; }
+            victim_ = target_ = -1;
+            a.stun = v.alive ? 2.2f : 0.8f;   // it admires what it tore off
+            a.gait = Gait();
+            a.fleeing = false;
+        }
+        return;
+    }
+    // ------------------------------------------------------------------ looking for somebody
+    if (dt > 0 && a.stun <= 0) {
+        int best = -1;
+        float bd = 1e9f;
+        for (int i = 0; i < kSeats; ++i) {
+            if (i == monster || !apes[i].alive) continue;
+            if (!sees(m, monster, i)) continue;
+            const float d = glm::length(headOf(i) - a.eye) - (i == target_ ? 3.0f : 0.0f);
+            if (d < bd) { bd = d; best = i; }
+        }
+        a.think -= dt;
+        lost_ -= dt;
+        hint_ -= dt;
+        if (best >= 0) {
+            if (target_ < 0) sfx(ev, SND_ROAR, a.eye, 0.9f, 1.15f);
+            if (best == 0 && target_ != 0) ev.push_back({GameEvent::Music, MUS_CHASE});
+            target_ = best;
+            lastSeen_ = flat(headOf(best));
+            lost_ = 4;
+        } else if (target_ >= 0 && lost_ < 0) { if (target_ == 0) ev.push_back({GameEvent::Music, MUS_MONSTER}); target_ = -1; hint_ = r.range(3, 7); }
+        if (target_ >= 0 && a.think < 0) { a.walk.route(m, lastSeen_); a.think = 0.3f; }
+        if (target_ < 0 && (a.walk.done() || hint_ < 0)) {   // it has a feeling where they are
+            std::vector<int> l;
+            for (int i = 0; i < kSeats; ++i) if (i != monster && apes[i].alive) l.push_back(i);
+            vec3 to = m.nav.random(r);
+            if (lost_ > 0) to = lastSeen_;
+            else if (!l.empty() && r.chance(0.7f)) to = m.nav.nearest(flat(headOf(l[r.i((int)l.size())])) + vec3(r.range(-6, 6), 0, r.range(-6, 6)));
+            a.walk.route(m, to);
+            hint_ = r.range(8, 13);
+        }
+        a.walk.step(dt, target_ >= 0 ? 4.55f : 2.7f, 8);
+        if (r.chance(dt * 0.25f)) sfx(ev, SND_GROWL, a.eye, 0.9f, 1.1f);
+        for (int i = 0; i < kSeats; ++i) {
+            if (i == monster || !apes[i].alive || apes[i].stun > 0) continue;
+            const vec3 d = headOf(i) - (a.walk.pos + vec3(0, 0.9f, 0));
+            if (std::hypot(d.x, d.z) > 1.05f || std::fabs(d.y) > 1.3f || m.bakeWorld.blocked(a.eye, headOf(i))) continue;
+            victim_ = i;
+            killT_ = 0;
+            ripped_ = false;
+            apes[i].holder = monster;
+            apes[i].heldT = 0;
+            const bool two = (apes[i].parts & PART_ARM_L) && (apes[i].parts & PART_ARM_R);
+            plan_ = two && r.chance(0.4f) ? (r.chance(0.5f) ? RIP_ARM_L : RIP_ARM_R) : r.chance(0.5f) ? RIP_HEAD : RIP_HALF;
+            camFrom_ = headOf(i);
+            vec3 f = flatDir(a.walk.pos, headOf(i));
+            if (i == 0) {   // always in view: it steps in front of the player's eyes when there is room
+                const vec3 lk = flatDir(vec3(0), p.look * vec3(0, 0, 1));
+                CastHit h;
+                if (!m.bakeWorld.raycast(p.head, lk, 1.5f, h)) { f = -lk; a.walk.pos = flat(p.head + lk * 1.1f); }
+            }
+            killFace_ = f;
+            a.walk.yaw = yawOf(f);
+            CastHit c;
+            const float ceil = m.bakeWorld.raycast(a.walk.pos + vec3(0, 0.6f, 0), Y, 5, c) ? c.point.y : 5.0f;
+            killEye_ = a.walk.pos + vec3(0, std::min(1.62f, ceil - 0.5f), 0);
+            sfx(ev, SND_ROAR, a.eye, 1);
+            sfx(ev, r.chance(0.5f) ? SND_SCREAM_A : SND_SCREAM_B, headOf(i), 1, 1.1f);
+            if (i == 0) ev.push_back({GameEvent::Haptic, -1, {}, 1.0f});
+            break;
+        }
+    }
+    a.gait.update(std::max(dt, 1e-4f), a.walk.pos, a.walk.yaw, S, [](const vec3&) { return 0.0f; });
+    if (a.gait.stepped) sfx(ev, SND_THUD, a.gait.stepPos, 0.45f, 1.1f);
+    a.in = RigInput();
+    a.gait.apply(a.in, a.walk.pos, a.walk.yaw, a.walk.look + vec3(0, -0.08f, 0), rig.eyeHeight(), S);
+    a.in.jaw = target_ >= 0 ? 0.7f + 0.3f * std::sin(a.gait.t * 9) : jaw;
+    a.eye = a.in.eye;
+    rig.pose(a.in, a.pose);
+}

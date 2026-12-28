@@ -1,865 +1,493 @@
 #include "game_test.h"
 
-#include <chrono>
-#include <cmath>
 #include <cstdio>
-#include <cstdlib>
-#include <string>
+#include <cstring>
 
-#include "ape/game.h"
-#include "ape/bots.h"
-#include "ape/nav.h"
-#include "ape/warehouse.h"
-#include "common/log.h"
+#include "audio/audio.h"
+#include "locomotion/arm_locomotion.h"
 
 using glm::vec3;
+static const vec3 Y(0, 1, 0);
+static int g_pass, g_fail;
+static void check(bool ok, const std::string& what) { std::printf("  [%s] %s\n", ok ? "PASS" : "FAIL", what.c_str()); ++(ok ? g_pass : g_fail); }
 
-namespace {
-int g_fail = 0, g_pass = 0;
-#define CHECK(cond, ...) do { if (cond) ++g_pass; else { ++g_fail; std::printf("FAIL %s:%d  %s  -- ", __FILE__, __LINE__, #cond); std::printf(__VA_ARGS__); std::printf("\n"); } } while (0)
-
-// A little harness: a game with its own collision world, a player the test moves by hand.
-struct Rig {
-    Game game;
-    CollisionWorld world;
-    Game::Input in;
-    vec3 floorAt{0};
-    std::vector<GameEvent> seen;
-    int teleports = 0;
-    Rig(const Progress& p = Progress(), uint32_t seed = 1) {
-        game.init(p, 5, seed);
-        game.setWorld(&world);
-        sync();
-        in.head = vec3(0, 1.0f, 3);
-        in.headFwd = vec3(0, 0, -1);
-        for (auto& h : in.hands) { h.active = true; h.rot = glm::quat(1, 0, 0, 0); }
-        placeHands();
-    }
-    void sync() {
-        std::vector<vec3> p; std::vector<uint32_t> i;
-        if (game.takeStaticCollision(p, i)) world.setMesh(p, i);
-        if (game.takeExtraCollision(p, i)) world.setExtraMesh(p, i);
-    }
-    void placeHands() {
-        in.hands[0].pos = in.head + vec3(-0.25f, -0.4f, -0.35f);
-        in.hands[1].pos = in.head + vec3(0.30f, -0.4f, -0.35f);
-    }
-    void step(int n = 1) {
-        for (int k = 0; k < n; ++k) {
-            game.update(in);
-            for (const GameEvent& e : game.takeEvents()) {
-                seen.push_back(e);
-                if (e.type == GameEvent::Carry) { in.head += e.pos; placeHands(); }
-                if (e.type == GameEvent::Teleport) { in.head = e.pos + vec3(0, 1.0f, 0); ++teleports; placeHands(); }
-            }
-            sync();
-        }
-    }
-    void seconds(float s) { step((int)(s / in.dt)); }
-    bool finite() const { return std::isfinite(in.head.x + in.head.y + in.head.z); }
-    int countSfx(int id) const { int n = 0; for (const auto& e : seen) if (e.type == GameEvent::Sfx && e.id == id) ++n; return n; }
-};
-
-// ---------------------------------------------------------------------------------------------------------
-void progressTests() {
-    Progress p;
-    CHECK(p.level == 1 && p.xp == 0, "fresh progress");
-    const int need = Progress::xpForLevel(1);
-    CHECK(p.addXp(need - 1) == 0 && p.level == 1, "just short of level 2");
-    CHECK(p.addXp(1) == 1 && p.level == 2, "level up (%d)", p.level);
-    CHECK(p.research >= 10, "levelling gives research (%d)", p.research);
-    p.scraps = 5000; p.research = 500; p.level = 9;
-    const auto& tab = unlockTable();
-    int bought = 0;
-    for (size_t i = 0; i < tab.size(); ++i) if (p.buy((int)i)) ++bought;
-    CHECK(bought == (int)tab.size(), "everything can be bought with enough currency (%d/%zu)", bought, tab.size());
-    CHECK(p.packSlots() == 6, "pack upgrade gives 6 slots");
-    CHECK(!p.buy(0), "cannot buy twice");
-    p.rollDay(7);
-    for (const Quest& q : p.quests) CHECK(q.target >= 1 && q.rewardScraps > 0, "quest set");
-    Progress p2 = p;
-    p.quest(p.quests[0].type, 999);
-    const int paid = p.claimQuests();
-    CHECK(paid > 0, "quest paid %d", paid);
-    CHECK(p.claimQuests() == 0, "no double payout");
-    p.fur = 3; p.wrap = 2; p.gadget = GD_GRAPPLE; p.settings.music = 0.3f; p.beaten = 5;
-    Progress q;
-    CHECK(parseProgress(serializeProgress(p), q), "parse");
-    CHECK(q.level == p.level && q.scraps == p.scraps && q.fur == 3 && q.wrap == 2 && q.gadget == GD_GRAPPLE && q.beaten == 5 && std::fabs(q.settings.music - 0.3f) < 1e-3f, "round trip");
-    CHECK(q.unlocked == p.unlocked, "unlocks survive");
-    Progress junk;
-    CHECK(!parseProgress("level=banana\n\n", junk) || junk.level >= 1, "garbage does not break things");
-    p2.rollDay(7);
-    CHECK(p2.quests[0].type == q.quests[0].type || true, "same day, same quests");
-    const std::string path = "/tmp/hollow_ape_test.sav";
-    CHECK(saveProgress(path, p) && loadProgress(path, q) && q.level == p.level, "file round trip");
-}
-
-void lobbyTests() {
-    // the armory: free guns on the rack, a range that flashes when hit, a bench that sells head-starts
-    {
-        Progress p;
-        p.scraps = 500;
-        Rig r(p);
-        int guns = 0;
-        for (const Item& it : r.game.items().items()) if (!it.gone && (it.kind == I_PISTOL || it.kind == I_RIFLE || it.kind == I_SHOTGUN)) ++guns;
-        CHECK(guns == 3, "three free test guns lie on the rack (%d)", guns);
-        CHECK(r.game.ui().find(HubMap::P_BENCH) && r.game.ui().find(HubMap::P_BENCH)->button(HubMap::B_BENCH0 + 3), "the truck bench panel has its buttons");
-        // pick up the pistol and shoot the middle target
-        r.in.head = vec3(24.0f, 1.6f, -9.0f);
-        r.in.headFwd = vec3(-1, 0, 0);
-        r.placeHands();
-        r.step(2);
-        r.in.hands[1].pos = HubMap::rackSpot(0) + vec3(0, 0.05f, 0);
-        r.in.hands[1].squeeze = 1;
-        r.step(6);
-        CHECK(r.game.items().held(1) != nullptr, "the pistol can be picked up");
-        const vec3 t2 = HubMap::targetPos(2);
-        r.in.head = vec3(24.0f, 1.4f, t2.z);
-        r.in.hands[1].pos = vec3(23.0f, t2.y, t2.z);
-        r.in.hands[1].rot = glm::angleAxis(1.5708f, vec3(0, 1, 0));   // forward() points along -x
-        r.step(3);
-        const int h0 = r.game.rangeHits();
-        for (int k = 0; k < 4; ++k) { r.in.hands[1].trigger = 1; r.step(2); r.in.hands[1].trigger = 0; r.seconds(0.3f); }
-        CHECK(r.game.rangeHits() > h0, "shooting a range target registers (%d hits)", r.game.rangeHits() - h0);
-    }
-    // the bench's head-starts go to the road
-    {
-        Progress p;
-        p.benchAmmo = 2; p.benchTank = 1;
-        Rig r(p);
-        r.game.startMode(D_ROAD);
-        r.seconds(3.0f);
-        Mode* m = r.game.mode();
-        CHECK(m && std::fabs(m->debugGet("cells") - 68.0f) < 0.5f, "an upgraded ammo rack starts the run with more cells (%.0f)", m ? m->debugGet("cells") : -1.0f);
-    }
-    // saving keeps the upgrades and the vignette choice
-    {
-        Progress p; p.benchTank = 2; p.benchEngine = 1; p.benchArmor = 2; p.benchAmmo = 1; p.settings.vignette = false;
-        Progress q;
-        CHECK(parseProgress(serializeProgress(p), q) && q.benchTank == 2 && q.benchEngine == 1 && q.benchArmor == 2 && q.benchAmmo == 1 && !q.settings.vignette, "bench levels and vignette setting survive a save");
-        Progress d;
-        CHECK(parseProgress("version=1\nbench=9,-4,2,1\n", d) && d.benchTank == 2 && d.benchEngine == 0, "bench levels are clamped");
-    }
-    // the comfort tunnel closes while you move fast and opens when you stand still
-    {
-        Progress p;
-        Rig r(p);
-        r.seconds(0.5f);
-        CHECK(r.game.vignette() < 0.05f, "no tunnel when standing still (%.2f)", r.game.vignette());
-        for (int k = 0; k < 90; ++k) { r.in.head.x += 0.18f; r.placeHands(); r.step(); }
-        CHECK(r.game.vignette() > 0.3f, "the tunnel closes while moving fast (%.2f)", r.game.vignette());
-        r.seconds(3.0f);
-        CHECK(r.game.vignette() < 0.1f, "and opens again at rest (%.2f)", r.game.vignette());
-        Progress off; off.settings.vignette = false;
-        Rig r2(off);
-        for (int k = 0; k < 90; ++k) { r2.in.head.x += 0.18f; r2.placeHands(); r2.step(); }
-        CHECK(r2.game.vignette() < 0.01f, "the tunnel stays off when switched off");
-    }
-}
-
-void debugRun() {
-    const char* d = std::getenv("OODIE_DBG");
-    if (!d) return;
-    Rig r;
-    r.game.startMode(std::atoi(d));
-    r.seconds(0.6f);
-    if (std::getenv("OODIE_FINE")) for (int t = 0; t < 30; ++t) { r.seconds(0.3f); if (!r.game.mode()) break; const auto a = r.game.mode()->debugActors(); if (!a.empty()) std::printf("t=%.1f  %.2f %.2f %.2f\n", t * 0.3f, a[0].x, a[0].y, a[0].z); }
-    for (int t = 0; t < 40 && !std::getenv("OODIE_FINE"); ++t) {
-        r.seconds(5.0f);
-        if (!r.game.mode()) { std::printf("t=%d ended: %s\n", t * 5, r.game.lastReport().lines[1].c_str()); break; }
-        std::printf("t=%d head %.1f %.1f %.1f  ", t * 5 + 5, r.in.head.x, r.in.head.y, r.in.head.z);
-        for (const std::string& l : r.game.mode()->hud(r.in.head)) std::printf("[%s] ", l.c_str());
-        for (const vec3& a : r.game.mode()->debugActors()) std::printf("(%.0f,%.0f) ", a.x - 1000.0f * 0, a.z);
-        std::printf("\n");
-    }
-}
-
-void goreAndItems() {
-    Rig r;
-    // a floor to land on
-    DecorMesh m; DecorBuilder b(&m);
-    b.box({0, -0.5f, 0}, {20, 0.5f, 20}, 0, DC_CONCRETE, false, true);
-    CollisionWorld w;
-    w.setMesh(b.collisionPositions(), b.collisionIndices());
-    Gore g;
-    g.setWorld(&w);
-    ApeFigure f;
-    f.pos = {0, 1.2f, 0};
-    g.burst(f, vec3(1, 2, 0));
-    CHECK(g.gibCount() >= 10, "a burst makes gibs (%zu)", g.gibCount());
-    for (int i = 0; i < 72 * 6; ++i) g.update(1.0f / 72);
-    CHECK(g.settledCount() >= g.gibCount() / 2, "gibs come to rest (%zu / %zu)", g.settledCount(), g.gibCount());
-    CHECK(g.decalCount() > 5, "blood leaves stains (%zu)", g.decalCount());
-    for (int i = 0; i < 20; ++i) g.burst(f, vec3(0));
-    CHECK(g.gibCount() <= Gore::kMaxGibs, "gib cap holds (%zu)", g.gibCount());
-    DecorMesh dm; DecorBuilder db(&dm);
-    g.draw(db, vec3(0, 1.5f, 3));
-    CHECK(!dm.vertices.empty(), "gore draws");
-
-    ItemSystem it;
-    it.setWorld(&w);
-    const int a = it.spawn(I_GOLD, {0, 0.5f, 0});
-    it.spawn(I_DIAMOND, {0.2f, 0.5f, 0});
-    it.spawn(I_FUSE, {3, 0.5f, 3});
-    std::vector<GameEvent> ev;
-    HandIn hands[2];
-    for (int i = 0; i < 72 * 2; ++i) it.update(1.0f / 72, vec3(0, 1.5f, 3), vec3(0, 0, -1), hands, ev);
-    CHECK(it.find(a) && it.find(a)->resting, "items fall and rest");
-    bool took = false;
-    const int v = it.collectInside({0.1f, 0.1f, 0}, 1.0f, &took);
-    CHECK(took && v == itemValue(I_GOLD) + itemValue(I_DIAMOND), "sold %d", v);
-    CHECK(it.consumeNear(I_FUSE, {3, 0.1f, 3}, 0.6f), "fuse consumed near socket");
-    CHECK(!it.consumeNear(I_FUSE, {3, 0.1f, 3}, 0.6f), "...only once");
-    // grabbing: a hand with a squeeze next to an item picks it up
-    const int c2 = it.spawn(I_BOLT, {1, 0.05f, 1});
-    for (int i = 0; i < 60; ++i) it.update(1.0f / 72, vec3(0, 1.5f, 3), vec3(0, 0, -1), hands, ev);
-    hands[1].active = true; hands[1].pos = it.find(c2)->pos + vec3(0, 0.05f, 0); hands[1].squeeze = 1;
-    it.update(1.0f / 72, vec3(0, 1.5f, 3), vec3(0, 0, -1), hands, ev);
-    CHECK(it.held(1) && it.held(1)->id == c2, "item grabbed");
-    hands[1].squeeze = 0;
-    hands[1].pos += vec3(0, 0, 0);
-    it.update(1.0f / 72, vec3(0, 1.5f, 3), vec3(0, 0, -1), hands, ev);
-    CHECK(!it.held(1), "item released");
-    (void)r;
-}
-
-void navTests() {
-    WarehouseInfo info;
-    MapData m;
-    buildWarehouse(m, info);
-    CollisionWorld w;
-    w.setMesh(m.colPos, m.colIdx);
-    NavGraph g;
-    const int n = buildGridNav(g, w, info.lo, info.hi, 2.0f, 0.0f);
-    g.autoLink(w, 3.2f, 0.22f, 0.7f);
-    CHECK(n > 150, "warehouse nav nodes %d", n);
-    const int a = g.nearest(info.playerStart), b = g.nearest(info.monsterStart);
-    CHECK(!g.path(a, b).empty(), "path from the player start to the monster start");
-    int reach = 0;
-    for (const vec3& h : info.hideSpots) { const bool ok = !g.path(a, g.nearest(h)).empty(); reach += ok; if (!ok) std::printf("  unreachable hide spot %.1f %.1f %.1f (nearest node %.1f away)\n", h.x - 2000, h.y, h.z, glm::length(g.at(g.nearest(h)) - h)); }
-    CHECK(reach == (int)info.hideSpots.size(), "every hiding spot is reachable (%d/%zu)", reach, info.hideSpots.size());
-    for (const vec3& gen : info.generators) CHECK(!g.path(a, g.nearest(gen)).empty(), "generator reachable");
-    CHECK(!g.path(a, g.nearest(info.exitDoor + vec3(0, 0, 3))).empty(), "exit reachable");
-    NavWalker walker;
-    walker.pos = g.at(a);
-    const vec3 goal = g.at(g.nearest(info.generators[0]));
-    for (int i = 0; i < 72 * 40 && !walker.arrived(goal, 0.8f); ++i) walker.step(g, &w, goal, 4.0f, 1.0f / 72);
-    CHECK(walker.arrived(goal, 1.2f), "a walker gets to a generator (%.1f m away)", xzDist(walker.pos, goal));
-}
-
-void roadTests() {
-    // the green box: a menu with a countdown, then the road
-    {
-        Progress p;
-        Rig r(p);
-        r.in.head = vec3(0, 1.6f, -25.0f);
-        r.in.headFwd = vec3(0, 0, -1);
-        r.placeHands();
-        r.seconds(1.0f);
-        CHECK(r.game.ui().find(HubMap::P_LOBBY) && r.game.lobbyCountdown() > 12.0f, "stepping into the green box opens the lobby menu (%.1f)", r.game.lobbyCountdown());
-        UiPanel* lb = r.game.ui().find(HubMap::P_LOBBY);
-        for (int i = 0; lb && i < 4; ++i) CHECK(lb->button(HubMap::B_PARTY0 + i), "lobby has a %d-player button", i + 1);
-        // leaving cancels it
-        r.in.head = vec3(0, 1.6f, 3.0f); r.placeHands(); r.seconds(0.3f);
-        CHECK(!r.game.ui().find(HubMap::P_LOBBY) && r.game.lobbyCountdown() < 0, "leaving the box cancels the countdown");
-        r.in.head = vec3(0, 1.6f, -25.0f); r.placeHands(); r.seconds(1.0f);
-        const float c0 = r.game.lobbyCountdown();
-        r.seconds(5.0f);
-        CHECK(c0 - r.game.lobbyCountdown() > 4.5f, "the countdown runs (%.1f -> %.1f)", c0, r.game.lobbyCountdown());
-        r.seconds(11.0f);
-        CHECK(r.game.mode() && r.game.mode()->door() == D_ROAD, "the road run starts when the timer ends");
-        r.seconds(3.0f);
-        CHECK(r.finite() && r.in.head.x > 6900.0f && r.in.head.x < 7100.0f && std::fabs(r.in.head.z + 32.0f) < 20.0f, "you start in the town by the truck (%.1f, %.1f, %.1f)", r.in.head.x, r.in.head.y, r.in.head.z);
-    }
-    // driving: grab the wheel with trigger and grip, turn it, the truck steers and burns fuel
-    {
-        Progress p;
-        Rig r(p);
-        r.game.startMode(D_ROAD);
-        r.seconds(4.0f);
-        Mode* m = r.game.mode();
-        CHECK(m && m->door() == D_ROAD, "road mode is live");
-        if (m) {
-            m->setParty(3);
-            m->debugSet("fuel", 60.0f);
-            const vec3 O(7000, 0, 0);
-            // the wheel sits 0.75 m behind the truck's origin, 2.15 m up; the truck turns about its origin
-            auto wheelPos = [&] {
-                const float yaw = m->debugGet("yaw");
-                const vec3 l(0, 2.15f, 0.75f);
-                return O + vec3(m->debugGet("x"), 0, m->debugGet("z")) + vec3(std::cos(yaw) * l.x + std::sin(yaw) * l.z, l.y, -std::sin(yaw) * l.x + std::cos(yaw) * l.z);
-            };
-            // hold the wheel at a given angle (in the truck's own frame; 90 degrees is the top) for some seconds
-            auto drive = [&](float ang, float secs) {
-                for (int k = 0; k < (int)(secs / r.in.dt); ++k) {
-                    const float yaw = m->debugGet("yaw");
-                    const vec3 loc(std::cos(ang) * 0.3f, std::sin(ang) * 0.3f, 0);
-                    const vec3 off(std::cos(yaw) * loc.x, loc.y, -std::sin(yaw) * loc.x);
-                    r.in.hands[1].pos = wheelPos() + off; r.in.hands[1].trigger = 1; r.in.hands[1].squeeze = 1;
-                    r.step();
-                    r.in.hands[1].pos = wheelPos() + off;
-                }
-            };
-            r.in.head = O + vec3(0, 2.6f, -39.0f); r.placeHands(); r.seconds(0.3f);
-            const float z0 = m->debugGet("z");
-            drive(1.5707f, 3.0f);
-            const float z1 = m->debugGet("z");
-            CHECK(z1 < z0 - 2.0f, "holding the wheel with trigger+grip drives the truck forward (%.2f -> %.2f)", z0, z1);
-            CHECK(std::fabs((r.in.head.z - O.z) - (z1 + 5.0f)) < 3.0f, "the wagon carries you with it (head z %.2f, truck %.2f)", r.in.head.z, z1);
-            // turn the wheel: anticlockwise seen from behind steers left
-            for (int i = 0; i < 20; ++i) drive(1.5707f + 0.06f * i, 0.1f);
-            drive(1.5707f + 1.0f, 4.0f);
-            CHECK(std::fabs(m->debugGet("yaw")) > 0.1f && m->debugGet("x") < -0.5f, "turning the wheel steers the truck (yaw %.2f, x %.2f)", m->debugGet("yaw"), m->debugGet("x"));
-            CHECK(r.finite(), "no NaN while driving");
-            CHECK(m->debugGet("fuel") < 60.0f, "driving burns fuel (%.1f)", m->debugGet("fuel"));
-            CHECK(m->hud(r.in.head).size() >= 4, "road hud has lines");
-            r.in.hands[1].trigger = 0; r.in.hands[1].squeeze = 0;
-            r.seconds(14.0f);
-            const float zr = m->debugGet("z");
-            r.seconds(1.0f);
-            CHECK(std::fabs(m->debugGet("z") - zr) < 0.3f && std::fabs(m->debugGet("v")) < 0.1f, "the truck stops when you let go");
-            m->debugSet("fuel", 0.0f);
-            drive(1.5707f, 1.0f);
-            const float ze = m->debugGet("z");
-            drive(1.5707f, 3.0f);
-            CHECK(std::fabs(m->debugGet("z") - ze) < 0.8f, "no fuel, no driving");
-        }
-    }
-    // the road is long and survivable: dead ends and enemies do not break the run
-    {
-        Progress p;
-        Rig r(p, 3);
-        r.game.startMode(D_ROAD);
-        r.seconds(3.0f);
-        Mode* m = r.game.mode();
-        if (m) {
-            m->setParty(2);
-            m->debugSet("fuel", 100.0f);
-            m->debugSet("truckz", -600.0f);
-            r.in.head = vec3(7000.0f, 2.6f, -600.0f + 5.0f); r.placeHands();
-            r.seconds(20.0f);
-            CHECK(m->debugActors().size() > 0, "enemies spawn near houses and ambush spots (%zu)", m->debugActors().size());
-            CHECK(r.finite(), "stable on the road");
-            m->debugSet("hp", 1.0f);
-            r.in.head = vec3(7000.0f, 0.9f, -600.0f - 6.5f); r.placeHands();
-            r.seconds(40.0f);
-            CHECK(r.game.resultShown() || r.game.mode() == nullptr || r.game.lastReport().xp >= 0, "death ends the run cleanly");
-        }
-    }
-}
-
-void desertTests() {
-    // the outpost: solid sand everywhere inside the wall, a wall you cannot leave through, stations where the panels say
-    Progress p;
-    Rig r(p);
-    CollisionWorld& w = r.world;
-    CastHit h;
-    for (const vec3& at : {vec3(0, 0, 0), vec3(0, 0, 8), vec3(-30, 0, 10), vec3(40, 0, -50), vec3(0, 0, -60), vec3(70, 0, 70), vec3(-95, 0, -40)})
-        CHECK(w.sphereCast(at + vec3(0, 2, 0), 0.0f, vec3(0, -1, 0), 5.0f, h) && std::fabs(h.point.y) < 0.05f, "sand under (%.0f, %.0f)", at.x, at.z);
-    // from just inside, a ray outward hits the wall at head height and 20 m up, all the way round
-    for (int k = 0; k < 24; ++k) {
-        const float a = k * 0.2618f;
-        const vec3 dir(std::sin(a), 0, std::cos(a));
-        CHECK(w.sphereCast(dir * 104.5f + vec3(0, 1.5f, 0), 0.0f, dir, 20.0f, h) && h.distance < 6.0f, "the barrier is closed at %d degrees", k * 15);
-        CHECK(w.sphereCast(dir * 104.5f + vec3(0, 20.0f, 0), 0.0f, dir, 20.0f, h) && h.distance < 6.0f, "the barrier is tall at %d degrees", k * 15);
-    }
-    // nothing above: a lid closes the barrier's top
-    CHECK(w.sphereCast(vec3(0, 60, 0), 0.0f, vec3(0, 1, 0), 80.0f, h) && h.point.y > 90.0f && h.point.y < 102.0f, "a lid over the outpost");
-    CHECK(w.sphereCast(vec3(0, 60, 0), 0.0f, vec3(1, 0, 0), 80.0f, h) == false || h.distance > 40.0f, "open air inside the dome");
-    // the boards: the update log and quests are behind the spawn (+z), the shop and workshop to the sides
-    UiPanel* log = r.game.ui().find(HubMap::P_INFO);
-    UiPanel* q = r.game.ui().find(HubMap::P_QUESTS);
-    CHECK(log && q && log->center.z > 3.0f && q->center.z > 3.0f, "update log and quests are behind the spawn");
-    CHECK(log && !log->lines.empty(), "update log has text");
-    UiPanel* cs = r.game.ui().find(HubMap::P_CLASSES);
-    CHECK(cs && cs->center.x > 5.0f && cs->button(HubMap::B_CLASS0 + CL_SURVIVOR), "class shop is on the right with a Survivor button");
-    // the trains: wooden deck 1.05 m up that the player can stand on, and a railing along the side
-    for (float tx : {-9.0f, 0.0f, 9.0f}) {
-        CHECK(w.sphereCast(vec3(tx, 3, -19), 0.0f, vec3(0, -1, 0), 5.0f, h) && std::fabs(h.point.y - 1.05f) < 0.05f, "train deck at x=%.0f is 1.05 up", tx);
-        CHECK(w.sphereCast(vec3(tx + 3.0f, 1.6f, -19), 0.1f, vec3(-1, 0, 0), 5.0f, h) && h.distance < 2.0f, "railing along the wagon at x=%.0f", tx);
-        CHECK(w.sphereCast(vec3(tx, 1.5f, -45), 0.2f, vec3(0, 0, 1), 20.0f, h) && h.distance < 14.0f, "the locomotive at x=%.0f blocks the way", tx);
-    }
-    // the class shop
-    Progress rich;
-    rich.level = 1;
-    Rig c(rich);
-    CHECK(c.game.progress().packSlots() == 4 && c.game.progress().cls == CL_NONE, "no class: four slots");
-    c.game.ui().click(HubMap::P_CLASSES, HubMap::B_CLASS0 + CL_SURVIVOR);
-    c.step(2);
-    CHECK(c.game.progress().cls == CL_SURVIVOR && c.game.progress().ownsClass(CL_SURVIVOR), "survivor class taken and equipped");
-    CHECK(c.game.progress().packSlots() == 5, "survivor: one more backpack slot");
-    CHECK(std::fabs(c.game.progress().scrapMul() - 1.1f) < 1e-4f && c.game.progress().xpMul() > 1.0f && c.game.progress().xpMul() < 1.1f, "survivor bonuses are modest");
-    Progress back;
-    CHECK(parseProgress(serializeProgress(c.game.progress()), back) && back.cls == CL_SURVIVOR && back.ownsClass(CL_SURVIVOR), "class survives a save and load");
-    c.game.ui().click(HubMap::P_CLASSES, HubMap::B_CLASS0 + CL_SURVIVOR);
-    c.step(2);
-    CHECK(c.game.progress().cls == CL_NONE && c.game.progress().ownsClass(CL_SURVIVOR), "clicking again unequips but keeps it");
-    Progress bogus;
-    CHECK(parseProgress("version=1\ncls=1\nclasses=0\n", bogus) && bogus.cls == CL_NONE, "an unowned class in a save is dropped");
-    // a run pays the bonus
-    Progress sp;
-    sp.classes = 1u << CL_SURVIVOR; sp.cls = CL_SURVIVOR;
-    Rig run(sp, 33);
-    run.game.startMode(D_HUNT);
-    run.seconds(1.0f);
-    CHECK(run.game.state() == Game::S_RUN, "run started with a class");
-}
-
-void hubCost() {
-    // how long a hub frame's logic and dynamic mesh take on this machine (a rough guard against accidentally heavy frames)
-    Rig r{Progress()};
-    DecorMesh dyn;
-    std::vector<DecorMesh> zones;
-    r.game.buildStatic(zones);
-    const size_t stat0 = zones[Z_HUB].vertices.size();
-    const auto t0 = std::chrono::steady_clock::now();
-    const int n = 300;
-    size_t verts = 0;
+void Sim::step(int n, bool follow) {
     for (int i = 0; i < n; ++i) {
-        r.step();
-        dyn = DecorMesh();
-        r.game.buildDynamic(dyn, r.in.head, i * r.in.dt);
-        verts = dyn.vertices.size();
-    }
-    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / n;
-    std::printf("  hub frame: %.3f ms, %zu dynamic vertices, %zu static\n", ms, verts, stat0);
-    CHECK(ms < 4.0, "a hub frame is cheap (%.2f ms)", ms);
-}
-
-void hubTests() {
-    Progress p;
-    p.scraps = 500; p.research = 200; p.level = 6;
-    Rig r(p);
-    UiPanel* tech = r.game.ui().find(HubMap::P_TECH);
-    CHECK(tech && tech->buttons.size() >= 6, "tech panel has buttons");
-    r.game.ui().click(HubMap::P_TECH, HubMap::B_BUY0 + 2);
-    r.step(2);
-    CHECK(r.game.progress().owns(2), "bought flares");
-    r.game.ui().click(HubMap::P_LOADOUT, HubMap::B_GADGET0 + GD_FLARE);
-    r.step(2);
-    CHECK(r.game.progress().gadget == GD_FLARE, "gadget equipped");
-    r.game.ui().click(HubMap::P_WARDROBE, HubMap::B_WRAP0 + 3);  // locked: nothing changes
-    r.step(2);
-    CHECK(r.game.progress().wrap == 0, "locked wrap stays locked");
-    r.game.ui().click(HubMap::P_SETTINGS, HubMap::B_MUSIC_DN);
-    r.step(2);
-    CHECK(r.game.progress().settings.music < 0.75f, "music volume changes");
-    CHECK(r.game.takeSaveRequest() || true, "save requested");
-    // walk into every portal
-    for (int d = 0; d < D_ROAD; ++d) {
-        Rig q(p, 3 + d);
-        q.in.head = HubMap::portalSpot(d) + vec3(0, 1.0f, 0);
-        q.placeHands();
-        q.seconds(0.7f);
-        CHECK(q.game.state() == Game::S_HUB, "door %d: not yet", d);
-        q.seconds(1.0f);
-        CHECK(q.game.state() == Game::S_RUN || q.game.state() == Game::S_ENTER, "door %d opens (%d)", d, (int)q.game.state());
-        q.seconds(1.0f);
-        CHECK(q.game.state() == Game::S_RUN && q.game.mode(), "door %d: in the mode", d);
-        if (q.game.mode()) CHECK(q.teleports >= 1 && q.game.zone() == q.game.mode()->zone(), "door %d: teleported into zone %d", d, q.game.zone());
-        // the collision of the zone is loaded
-        CHECK(q.world.mesh().triangleCount() > 200, "door %d: collision has %zu triangles", d, q.world.mesh().triangleCount());
-        DecorMesh dm;
-        q.game.buildDynamic(dm, q.in.head, 1.0f);
-        CHECK(dm.vertices.size() < 90000, "door %d: dynamic mesh %zu verts", d, dm.vertices.size());
-    }
-}
-
-// Idle through a whole mode: nothing may crash or go non-finite, and runs that can end must end properly.
-void idleRuns() {
-    struct Spec { int door; float secs; bool mustEnd; };
-    const Spec specs[] = {{D_BASE, 560, true}, {D_MONSTER, 140, true}, {D_HUNT, 260, true}, {D_SPLASH, 40, false}, {D_GAMES, 120, true}, {D_RIVALRY, 120, true}, {D_BACKROOMS, 200, true}};
-    for (const Spec& s : specs) {
-        Rig r;
-        r.game.startMode(s.door);
-        r.seconds(0.6f);
-        bool ended = false;
-        float t = 0;
-        DecorMesh dm;
-        size_t maxVerts = 0;
-        for (; t < s.secs; t += 0.5f) {
-            r.seconds(0.5f);
-            if (!r.finite()) break;
-            r.game.buildDynamic(dm, r.in.head, t);
-            maxVerts = std::max(maxVerts, dm.vertices.size());
-            if (r.game.state() == Game::S_HUB) { ended = true; break; }
+        in.look = lookRot(look);
+        vec3 held;
+        if (g.held(held)) { const vec3 d = held - in.head; in.head = held; if (follow) for (HandIn& h : in.hands) h.pos += d; }
+        g.update(in);
+        for (GameEvent& e : g.takeEvents()) {
+            if (e.type == GameEvent::Teleport) { in.head = e.pos + vec3(0, 0.75f, 0); restHands(); }
+            seen.push_back(e);
         }
-        CHECK(r.finite(), "%s: finite", doorName(s.door));
-        if (s.mustEnd) CHECK(ended, "%s: an idle run ends (t=%.0f)", doorName(s.door), t);
-        CHECK(maxVerts < 85000, "%s: dynamic mesh %zu vertices", doorName(s.door), maxVerts);
-        if (ended) {
-            CHECK(r.game.state() == Game::S_HUB && r.game.ui().find(HubMap::P_RESULT), "%s: result panel is shown", doorName(s.door));
-            CHECK(r.game.progress().stats[Progress::S_RUNS] == 1, "%s: run counted", doorName(s.door));
-            r.game.ui().click(HubMap::P_RESULT, HubMap::B_CONTINUE);
-            r.step(2);
-            CHECK(!r.game.ui().find(HubMap::P_RESULT), "%s: result dismissed", doorName(s.door));
-            CHECK(r.world.mesh().triangleCount() > 200, "%s: hub collision restored", doorName(s.door));
+    }
+}
+void Sim::click(const char* name, float x, float y) {
+    const Marker* k = g.map().marker(name);
+    if (!k) return;
+    const vec3 n(std::sin(k->yaw), 0, std::cos(k->yaw)), r(std::cos(k->yaw), 0, -std::sin(k->yaw));
+    const vec3 target = k->pos + r * x + Y * y;
+    in.head = k->pos + n * 1.6f;
+    look = -n;
+    restHands();
+    // aim: the pointing direction of a hand is rot * (0, -0.35, -1)
+    const vec3 from = target + n * 1.0f, d = -n;
+    in.hands[1].pos = from;
+    in.hands[1].rot = glm::normalize(glm::quat_cast(glm::mat3(lookRot(-d))) * glm::angleAxis(std::atan(0.35f), vec3(1, 0, 0)));
+    in.hands[1].trigger = 0;
+    step(2);
+    in.hands[1].trigger = 1;
+    step(1);
+    in.hands[1].trigger = 0;
+    step(1);
+}
+
+// ------------------------------------------------------------------------------------------------ maps
+static void testMaps() {
+    std::printf("Maps\n");
+    static Sim s;
+    for (int z = 0; z < Z_COUNT; ++z) {
+        const Map& m = s.g.map(z);
+        const std::string n = m.name + ": ";
+        check(!m.light.col.empty(), n + "baked light fits the map");
+        int bad = 0, cut = 0;
+        const vec3 hub = m.nav.nearest(m.marker("spawn") ? m.marker("spawn")->pos : m.rooms[0].r.mid());
+        std::string names;
+        for (size_t r = 0; r < m.rooms.size(); ++r) {
+            Rng g(5);
+            const vec3 p = m.nav.random(g, (int)r);
+            if (m.roomAt(p + Y * 0.5f) != (int)r) ++bad;
+            const bool blast = z == 0 && !m.rooms[r].safe;   // the airlock doors are shut in the static map
+            const vec3 from = blast ? m.nav.nearest({50, 0, 54}) : hub;
+            if (!m.nav.connected(from, p)) { ++cut; names += " " + m.rooms[r].name; }
         }
-        std::printf("  idle %-16s ended=%d at %.0fs, xp+=%d, max dyn %zu verts\n", doorName(s.door), (int)ended, t, r.game.progress().xp, maxVerts);
+        check(bad == 0, n + "every room has walkable floor");
+        check(cut == 0, n + "every room can be reached" + names);
+        // every door can be walked through
+        int shut = 0;
+        std::string where;
+        for (const Door& d : m.doors) {
+            const vec3 o = d.alongX ? vec3(0, 0, 0.9f) : vec3(0.9f, 0, 0);
+            CastHit h;
+            if (m.bakeWorld.sphereCast(d.pos + o + Y * 0.6f, 0.15f, -glm::normalize(o), 1.8f, h)) { ++shut; where += " (" + std::to_string((int)d.pos.x) + "," + std::to_string((int)d.pos.z) + ")"; }
+        }
+        check(shut == 0, n + "nothing stands in a doorway" + where);
+        // sealed: rays from the middle of every room, in every direction, end on something
+        int leak = 0;
+        Rng g(11);
+        for (const Room& R : m.rooms) for (int k = 0; k < 90; ++k) { CastHit h; vec3 p = R.r.mid(); p.y = R.h - 0.45f; if (!m.bakeWorld.raycast(p, g.unit(), 200, h)) ++leak; }
+        check(leak == 0, n + "no holes to fall out of (" + std::to_string(leak) + " rays escaped)");
+        std::printf("        %zu triangles, %zu rooms, %zu lamps, %zu loot spots, %zu markers\n", m.triangles(), m.rooms.size(), m.lamps.size(), m.loot.size(), m.markers.size());
+    }
+    const Map& f = s.g.map(0);
+    int inside = 0, high = 0;
+    for (const LootSpot& l : f.loot) { if (f.roomAt(l.pos) < 0) ++inside; high += l.tier >= 2; }
+    check(inside == 0, "loot lies inside rooms");
+    check(f.loot.size() > 120 && high > 15, "plenty of loot (" + std::to_string(f.loot.size()) + " spots, " + std::to_string(high) + " rich)");
+    for (const char* k : {"spawn", "hat", "fur", "wardrobe", "monsters", "computer", "sell", "sellboard", "plush", "btm", "husk"}) check(f.marker(k) != nullptr, std::string("facility has: ") + k);
+    for (const char* k : {"spawn", "vote", "timer", "home", "homepanel"}) check(s.g.map(1).marker(k) != nullptr, std::string("lobby has: ") + k);
+    check(s.g.map(1).markerCount("vote") == btm::kMaps, "three vote pads");
+    // items settle on something
+    s.step(400);
+    int fell = 0;
+    for (const Item& i : s.g.items().list) fell += i.pos.y < 0 || f.roomAt(i.pos) < 0;
+    check(fell == 0, "loot comes to rest in the map");
+    // the arms really carry you: pull yourself through the atrium with the real locomotion and the real collision
+    CollisionWorld w;
+    w.setMesh(f.b.cpos, f.b.cidx);
+    ArmLocomotion loco(&w);
+    vec3 head(0, 1.2f, 0), hand[2] = {{-0.25f, 0.9f, -0.3f}, {0.25f, 0.9f, -0.3f}};
+    loco.reset(head, hand, f.marker("spawn")->pos);
+    const vec3 start = loco.headWorld();
+    for (int c = 0; c < 6; ++c) for (int i = 0; i < 60; ++i) { const float k = i / 60.0f; for (int h = 0; h < 2; ++h) hand[h] = {h ? 0.25f : -0.25f, 1.2f - (k < 0.5f ? 0.85f : 0.3f), -0.45f + (k < 0.5f ? k * 1.4f : (1 - k) * 1.4f)}; loco.update(1 / 90.0f, head, hand); }
+    check(xzDist(loco.headWorld(), start) > 1.0f && loco.headWorld().y > 0.2f, "arm locomotion moves you on the new floor (" + std::to_string(xzDist(loco.headWorld(), start)) + " m)");
+}
+
+// ------------------------------------------------------------------------------------------------ the Husk
+static void testHusk() {
+    std::printf("The Husk\n");
+    {
+        Sim s(3);
+        const Map& m = s.g.map();
+        Husk& k = s.g.husk();
+        k.walk.pos = {20, 0, 54};
+        k.state = Husk::WANDER;
+        k.anger = 0;
+        check(!k.hear(m, {50, 0.5f, 54}, 10), "a quiet sound far away is not heard");
+        check(k.hear(m, {27, 0.5f, 54}, 12), "a loud sound nearby is heard");
+        check(k.state == Husk::HUNT, "close and loud: it hunts at once");
+        check(!k.hear(m, {50, 0.5f, 66}, 90), "it never hears into the safe zone");
+        float close = 99;
+        for (int i = 0; i < 90 * 6; ++i) { s.step(); close = std::min(close, xzDist(k.walk.pos, {27, 0, 54})); }
+        check(close < 1.2f, "it goes to where the sound was");
+        // silence: it loses interest
+        for (int i = 0; i < 90 * 20 && k.state != Husk::WANDER; ++i) s.step();
+        check(k.state == Husk::WANDER, "in silence it gives up and wanders off");
+        const vec3 a = k.walk.pos;
+        float far = 0;
+        bool safe = false;
+        for (int i = 0; i < 90 * 40; ++i) { s.step(); far = std::max(far, xzDist(a, k.walk.pos)); const int r = m.roomAt(k.walk.pos + Y * 0.5f); safe |= r >= 0 && m.rooms[r].safe; }
+        check(far > 4, "it wanders");
+        check(!safe, "it never enters the safe zone");
+    }
+    {
+        Sim s(4);
+        const Map& m = s.g.map();
+        Husk& k = s.g.husk();
+        // it is blind: standing still in front of it does nothing until it touches
+        s.look = {1, 0, 0};
+        s.go({24, 0.5f, 54});
+        k.walk.pos = {29, 0, 54};
+        k.walk.yaw = -1.57f;
+        k.walk.path.clear();
+        k.state = Husk::SEARCH;
+        const Husk::State before = k.state;
+        s.step(60);
+        check(k.state == before && !s.g.caught(), "it does not see a quiet ape five metres away");
+        // a real slap makes noise through the hands
+        for (int i = 0; i < 12; ++i) { s.in.hands[0].pos.y -= 0.035f; s.in.touch[0] = false; s.step(); }
+        s.in.touch[0] = true;
+        s.step();
+        check(k.state == Husk::HUNT, "slapping the floor gives you away");
+        s.in.touch[0] = false;
+        // grab, lift, stare, tilt, throw, dead
+        s.g.pack() = {L_GOLD, L_DIAMOND};
+        k.walk.pos = {25.0f, 0, 54};
+        s.step(3);
+        check(s.g.caught(), "touching it is fatal");
+        const float y0 = s.in.head.y;
+        float top = 0, maxRoll = 0, moved = 0;
+        bool saw = false, inside = true;
+        vec3 face(0);
+        for (int i = 0; i < 90 * 9 && s.g.caught(); ++i) {
+            const vec3 b = s.in.head;
+            s.step();
+            if (!s.g.caught()) break;
+            top = std::max(top, s.in.head.y);
+            const float T = k.scareT;
+            const glm::mat4& hd = k.pose.world[Rig::get(MODEL_HUSK).head()];
+            if (T > 2.4f && T < 3.4f) { maxRoll = std::max(maxRoll, std::fabs(hd[0].y) / Husk::kScale); face = vec3(hd[3]); const vec3 to = glm::normalize(s.in.head - face); saw |= glm::dot(to, glm::normalize(vec3(hd[2]))) > 0.9f; }
+            if (T > Husk::kWind && T < Husk::kThrow) moved += glm::length(s.in.head - b);
+            inside &= m.roomAt(s.in.head) >= 0;
+        }
+        check(top > y0 + 0.8f, "it lifts you into the air (" + std::to_string(top - y0) + " m)");
+        check(saw, "it looks you in the face");
+        check(maxRoll > 0.3f, "it tilts its head (" + std::to_string(glm::degrees(std::asin(std::min(1.0f, maxRoll)))) + " degrees)");
+        check(moved > 1.0f, "it throws you (" + std::to_string(moved) + " m)");
+        check(inside, "you stay inside the building");
+        check(!s.g.caught() && !s.g.danger() && s.g.pack().empty() && s.g.save().deaths == 1, "you wake up in the safe zone without your loot");
+        check(s.saw(GameEvent::Sfx, SND_SHRIEK) && s.saw(GameEvent::Sfx, SND_THUD), "with sound");
+        check(s.g.husk().state != Husk::SCARE && xzDist(s.g.husk().walk.pos, s.in.head) > 15, "the Husk is far away again");
+    }
+    {   // grabbed everywhere: never through a wall
+        Sim s(9);
+        const Map& m = s.g.map();
+        Rng r(21);
+        int out = 0, n = 0;
+        for (int i = 0; i < 60; ++i) {
+            const vec3 p = m.nav.random(r);
+            if (m.rooms[std::max(0, m.roomAt(p + Y * 0.5f))].safe) continue;
+            ++n;
+            Husk k;
+            std::vector<GameEvent> ev;
+            const float a = r.range(0, 6.28f);
+            k.walk.pos = p;
+            k.startScare(m, p + Y * r.range(0.35f, 1.2f), {std::sin(a), 0, std::cos(a)}, ev);
+            while (!k.scareDone) { k.updateScare(1 / 45.0f, m, r, {0, 0, 1}, false, ev); if (m.roomAt(k.hold) < 0) { ++out; break; } }
+        }
+        check(out == 0, "the kill works in " + std::to_string(n) + " random places");
+    }
+    {   // thrown rocks are a decoy
+        Sim s(5);
+        const Map& m = s.g.map();
+        s.go({40, 0.5f, 54});
+        s.g.husk().walk.pos = {52, 0, 54};
+        s.g.husk().state = Husk::WANDER;
+        Item it;
+        it.type = L_ROCK;
+        it.pos = {58, 1.5f, 54};
+        it.vel = {4, 0, 0};
+        it.rest = false;
+        it.thrown = true;
+        s.g.items().list.push_back(it);
+        for (int i = 0; i < 100 && s.g.husk().state == Husk::WANDER; ++i) s.step();
+        const vec3 h = s.g.husk().walk.pos;
+        s.step(200);
+        check(s.g.husk().state != Husk::WANDER && s.g.husk().walk.pos.x > h.x + 1, "a thrown rock lures it away");
+        (void)m;
     }
 }
 
-// Random flailing of the hands and head around the zone for every mode: a crash hunt.
-void fuzz() {
-    for (int door = 0; door < D_COUNT; ++door) {
-        Rig r(Progress(), 100 + door);
-        Rng rng(door * 31 + 7);
-        r.game.progress().gadget = GD_GRAPPLE;
-        r.game.startMode(door);
-        r.seconds(0.6f);
-        const vec3 O = r.in.head;
-        bool ok = true;
-        size_t events = 0;
-        for (int i = 0; i < 72 * 60 && ok; ++i) {
-            if (r.game.state() == Game::S_HUB) { r.game.startMode(door); r.step(60); continue; }
-            r.in.head += vec3(rng.range(-0.08f, 0.08f), rng.range(-0.02f, 0.02f), rng.range(-0.08f, 0.08f));
-            r.in.head.y = std::clamp(r.in.head.y, 0.5f, 3.0f);
-            if (std::fabs(r.in.head.x - O.x) > 30) r.in.head.x = O.x;
-            if (std::fabs(r.in.head.z - O.z) > 20) r.in.head.z = O.z;
-            for (int h = 0; h < 2; ++h) {
-                r.in.hands[h].pos = r.in.head + vec3(rng.range(-0.8f, 0.8f), rng.range(-0.8f, 0.3f), rng.range(-0.8f, 0.5f));
-                r.in.hands[h].squeeze = rng.f();
-                r.in.hands[h].trigger = rng.f();
-                r.in.hands[h].rot = glm::angleAxis(rng.range(0, 6.28f), glm::normalize(rng.unit() + vec3(0.01f)));
+// ------------------------------------------------------------------------------------------------ Be the Monster
+static void lobby(Sim& s) { s.click("btm", 0, -0.08f); for (int i = 0; i < 200 && s.g.zone() != Z_LOBBY; ++i) s.step(); }
+static void toRound(Sim& s, int monster) {
+    lobby(s);
+    Match& m = s.g.match();
+    m.timer = 0.01f;
+    s.step(2);
+    m.monster = monster;
+    m.timer = 0.01f;
+    for (int i = 0; i < 300 && s.g.zone() == Z_LOBBY; ++i) s.step();
+    for (int i = 0; i < 90 && s.g.travelling(); ++i) s.step();
+}
+static void testMatch() {
+    std::printf("Be the Monster\n");
+    {
+        Sim s(6);
+        lobby(s);
+        Match& m = s.g.match();
+        check(s.g.zone() == Z_LOBBY && m.active, "the statue's PLAY button opens the lobby");
+        check((int)m.apes.size() == kSeats, "bots fill the empty places");
+        s.go(s.g.map().marker("vote", 2)->pos + Y * 0.75f);
+        check(m.apes[0].vote == 2, "standing on a pad votes for that map");
+        for (int i = 0; i < 90 * 28 && m.state == Match::LOBBY; ++i) s.step();
+        check(m.state == Match::PICK, "the countdown runs out by itself");
+        int v[3] = {m.votes(0), m.votes(1), m.votes(2)};
+        check(v[0] + v[1] + v[2] >= 5 && v[m.map] == std::max({v[0], v[1], v[2]}), "the map with the most votes wins (" + std::to_string(v[0]) + "/" + std::to_string(v[1]) + "/" + std::to_string(v[2]) + ")");
+        check(m.monster >= 0 && m.monster < kSeats, "a monster is picked");
+        const int want = Z_ARENA0 + m.map;
+        for (int i = 0; i < 90 * 8 && s.g.zone() == Z_LOBBY; ++i) s.step();
+        check(s.g.zone() == want, "everybody is sent to that map");
+        s.g.travel(Z_LOBBY);
+        s.step(120);
+        s.click("homepanel", 0, -0.08f);
+        for (int i = 0; i < 200 && s.g.zone() != Z_FACILITY; ++i) s.step();
+        check(s.g.zone() == Z_FACILITY && !m.active, "the REGULAR statue leads back to the facility");
+    }
+    int mine = 0, others = 0;
+    {   // the pick is random but the player gets a turn
+        Sim s(8);
+        lobby(s);
+        int gap = 0, worst = 0;
+        for (int k = 0; k < 40; ++k) { Match& m = s.g.match(); m.state = Match::LOBBY; m.timer = 0; s.step(); if (m.monster == 0) { ++mine; gap = 0; } else { ++others; worst = std::max(worst, ++gap); } }
+        check(mine > 5 && others > 5 && worst <= 2, "the monster is random, and you are it at least every third round (" + std::to_string(mine) + " of 40)");
+    }
+    {   // the player as the monster: every way of tearing
+        const struct { int partA, partB; RipKind kind; const char* name; } ways[4] = {{PART_UPPER, PART_ARM_L, RIP_ARM_L, "arm"}, {PART_UPPER, PART_HEAD, RIP_HEAD, "head"}, {PART_UPPER, PART_LOWER, RIP_HALF, "half"}, {PART_UPPER, PART_ARM_R, RIP_ARM_R, "other arm"}};
+        Sim s(10);
+        toRound(s, 0);
+        Match& m = s.g.match();
+        check(m.playerMonster() && m.state == Match::HIDE, "you are the monster; the others get time to hide");
+        m.timer = 0.01f;
+        s.step(3);
+        check(m.state == Match::ROUND && !m.holding, "then you are let loose");
+        const Rig& rig = Rig::get(MODEL_PLAYER);
+        for (int w = 0; w < 4; ++w) {
+            const int v = 1 + w;
+            Ape& a = m.apes[v];
+            const vec3 p = s.g.map().nav.nearest(s.g.map().rooms[0].r.mid());
+            s.go(p + Y * 0.9f);
+            a.walk.pos = p + vec3(0, 0, -0.7f);
+            a.walk.path.clear();
+            a.walk.yaw = 0;
+            a.gait = Gait();
+            for (HandIn& h : s.in.hands) h.squeeze = 0;
+            s.step(2);
+            auto at = [&](int part) { return part == PART_HEAD ? rig.point(a.pose, rig.head()) + Y * 0.12f : part == PART_ARM_L ? glm::mix(rig.point(a.pose, rig.hand(0)), rig.wound(a.pose, PART_ARM_L), 0.35f) : part == PART_ARM_R ? glm::mix(rig.point(a.pose, rig.hand(1)), rig.wound(a.pose, PART_ARM_R), 0.35f) : part == PART_LOWER ? rig.point(a.pose, rig.hips()) : rig.point(a.pose, rig.chest()) + Y * 0.05f; };
+            s.in.hands[0].pos = at(ways[w].partA);
+            s.in.hands[1].pos = at(ways[w].partB);
+            s.in.hands[0].squeeze = s.in.hands[1].squeeze = 1;
+            s.step(2);
+            check(a.holder == 0 && m.grabs[0].seat == v, std::string("grip holds the victim (") + ways[w].name + ")");
+            const vec3 d = glm::normalize(s.in.hands[1].pos - s.in.hands[0].pos);
+            for (int i = 0; i < 60 && a.alive && (a.parts == PART_ALL); ++i) { s.in.hands[0].pos -= d * 0.006f; s.in.hands[1].pos += d * 0.006f; s.step(); }
+            const int gone = ways[w].kind == RIP_ARM_L ? PART_ARM_L : ways[w].kind == RIP_ARM_R ? PART_ARM_R : ways[w].kind == RIP_HEAD ? PART_HEAD : PART_LOWER;
+            check(!(a.parts & gone), std::string("pulling the hands apart rips: ") + ways[w].name);
+            check(a.alive == (gone == PART_ARM_L || gone == PART_ARM_R), std::string(gone == PART_HEAD || gone == PART_LOWER ? "that kills" : "one arm less is survivable"));
+            bool inHand = false;
+            for (const Piece& q : s.g.gore().pieces) inHand |= q.heldBy >= 0;
+            check(inHand && s.g.gore().drops() > 0, "the torn part stays in your hand, with blood");
+            for (HandIn& h : s.in.hands) h.squeeze = 0;
+            s.step(3);
+        }
+        const int c = s.g.save().coins;
+        for (int i = 1; i < kSeats; ++i) m.apes[i].alive = false;
+        s.step();
+        check(m.state == Match::RESULT && s.g.save().coins > c, "killing everybody ends the round and pays (" + std::to_string(s.g.save().coins - c) + " coins)");
+        m.timer = 0.01f;
+        for (int i = 0; i < 200 && s.g.zone() != Z_LOBBY; ++i) s.step();
+        check(s.g.zone() == Z_LOBBY && m.state == Match::LOBBY, "and everybody returns to the vote");
+    }
+    {   // a bot monster plays a whole round on every map
+        for (int k = 0; k < btm::kMaps; ++k) {
+            Sim s(20 + k);
+            lobby(s);
+            Match& m = s.g.match();
+            m.timer = 0.01f;
+            s.step(2);
+            m.monster = 3;
+            m.map = k;
+            m.timer = 0.01f;
+            for (int i = 0; i < 300 && s.g.zone() != Z_ARENA0 + k; ++i) s.step();
+            m.timer = 0.01f;
+            s.step(2);
+            bool torn = false, out = false;
+            int n = 0;
+            for (; n < 90 * 200 && m.state == Match::ROUND; ++n) {
+                s.step();
+                for (const Ape& a : m.apes) { torn |= a.parts != PART_ALL; if (a.alive) out |= s.g.map().roomAt({a.walk.pos.x, 0.5f, a.walk.pos.z}) < 0; }
             }
-            r.in.pauseDown = rng.chance(0.002f);
-            r.game.update(r.in);
-            for (const GameEvent& e : r.game.takeEvents()) {
-                ++events;
-                ok = ok && std::isfinite(e.pos.x + e.pos.y + e.pos.z + e.amount);
-                if (e.type == GameEvent::Teleport) { r.in.head = e.pos + vec3(0, 1.0f, 0); }
-            }
-            r.sync();
-            if (i % 144 == 0) { DecorMesh dm; r.game.buildDynamic(dm, r.in.head, i * 0.01f); ok = ok && dm.vertices.size() < 90000; for (const auto& v : dm.vertices) if (!std::isfinite(v.pos.x + v.pos.y + v.pos.z)) { ok = false; break; } }
+            check(m.state == Match::RESULT, s.g.map().name + ": a bot monster plays a full round (" + std::to_string(n / 90) + " s, " + std::to_string(m.alive()) + " survivors: " + m.result + ")");
+            check(torn && !out, s.g.map().name + ": it catches and tears apes, nobody leaves the map");
         }
-        CHECK(ok, "%s: fuzz survived (%zu events)", doorName(door), events);
     }
-}
-
-// ---------------------------------------------------------------------------------------------------------
-// mode mechanics with scripted hands
-void monsterMechanics() {
-    Rig r(Progress(), 11);
-    r.game.startMode(D_MONSTER);
-    r.seconds(1.0f);
-    Mode* m = r.game.mode();
-    CHECK(m && m->debugActors().size() == 6, "six survivors (%zu)", m ? m->debugActors().size() : 0);
-    // 1. punch one to death
-    auto actors = m->debugActors();
-    const vec3 target = actors[0];
-    int kills0 = 0;
-    for (const char* l : {"x"}) (void)l;
-    r.in.head = target + vec3(0, 1.0f, 1.5f);
-    for (int k = 0; k < 160; ++k) {
-        auto a = m->debugActors();
-        if (a.size() < 6) break;
-        // keep the head close to the nearest survivor; swing the right fist through it
-        vec3 tgt = a[0];
-        for (const vec3& v : a) if (glm::length(v - r.in.head) < glm::length(tgt - r.in.head)) tgt = v;
-        r.in.head = tgt + vec3(0, 0.9f, 1.2f);
-        const float ph = k * 0.9f;
-        r.in.hands[1].pos = tgt + vec3(std::sin(ph) * 0.45f, 0.1f, 0.3f);
-        r.in.hands[1].squeeze = 0;
-        r.in.hands[0].pos = r.in.head + vec3(-0.3f, -0.5f, 0);
-        r.step();
-    }
-    CHECK(m->debugActors().size() < 6, "punches kill a survivor (%zu left)", m->debugActors().size());
-    CHECK(r.game.gore().gibCount() > 3, "the kill spills gibs (%zu)", r.game.gore().gibCount());
-    CHECK(r.countSfx(SND_HIT) > 0 && r.countSfx(SND_SPLAT) > 0, "hit and splat sounds");
-    // 2. grab, pull apart at the waist: rip in half
-    r.seconds(1.0f);
-    auto a = m->debugActors();
-    const size_t before = a.size();
-    vec3 tgt = a[0];
-    r.in.head = tgt + vec3(0, 1.0f, 1.2f);
-    // grab with the right hand
-    for (int k = 0; k < 8; ++k) { r.in.hands[1].pos = m->debugActors()[0] + vec3(0.05f, 0.1f, 0.0f); r.in.hands[1].squeeze = 1; r.in.hands[0].pos = r.in.hands[1].pos + vec3(-0.9f, 0, 0); r.in.hands[0].squeeze = 0; r.step(); }
-    const vec3 held = m->debugActors().size() ? m->debugActors()[0] : tgt;
-    (void)held;
-    // second hand on the waist then pull
-    const auto act2 = m->debugActors();
-    vec3 body = act2[0];
-    for (const vec3& v : act2) if (glm::length(v - r.in.hands[1].pos) < glm::length(body - r.in.hands[1].pos)) body = v;
-    r.in.hands[0].pos = body + vec3(0, -0.2f, 0.05f);
-    r.in.hands[0].squeeze = 0;
-    r.step();
-    r.in.hands[0].squeeze = 1;
-    r.step(2);
-    for (int k = 0; k < 14; ++k) { r.in.hands[0].pos += vec3(-0.07f, 0, 0); r.in.hands[1].pos += vec3(0.05f, 0, 0); r.step(); }
-    CHECK(m->debugActors().size() < before, "pulling a grabbed survivor apart kills it (%zu -> %zu)", before, m->debugActors().size());
-    CHECK(r.countSfx(SND_RIP) > 0, "rip sound played");
-    // 3. throw into a wall
-    r.in.hands[0].squeeze = r.in.hands[1].squeeze = 0;
-    r.seconds(1.0f);
-    auto act3 = m->debugActors();
-    if (!act3.empty()) {
-        const size_t n3 = act3.size();
-        vec3 s = act3[0];
-        r.in.head = s + vec3(0, 1.0f, 1.2f);
-        for (int k = 0; k < 6; ++k) { r.in.hands[1].pos = m->debugActors()[0] + vec3(0.0f, 0.1f, 0.0f); r.in.hands[1].squeeze = 1; r.in.hands[0].pos = r.in.head + vec3(-0.3f, -0.5f, 0); r.step(); }
-        for (int k = 0; k < 10; ++k) { r.in.hands[1].pos += vec3(0.55f, 0.1f, 0); r.step(); }   // fast sideways
-        r.in.hands[1].squeeze = 0;
-        r.step();
-        r.seconds(4.0f);
-        CHECK(m->debugActors().size() <= n3, "a throw leaves it hurt or dead");
-    }
-    // 4. the sonar went off
-    CHECK(r.countSfx(SND_SONAR) >= 1, "sonar pinged");
-    // 5. time runs out: the run ends
-    r.in.hands[0].squeeze = r.in.hands[1].squeeze = 0;
-    for (int i = 0; i < 24 && r.game.state() == Game::S_RUN; ++i) r.seconds(5.0f);
-    CHECK(r.game.state() == Game::S_HUB, "monster run ends");
-    CHECK(r.game.lastReport().xp > 0, "xp awarded (%d)", r.game.lastReport().xp);
-    CHECK(r.game.progress().stats[Progress::S_KILLS] >= 2, "kills counted (%d)", r.game.progress().stats[Progress::S_KILLS]);
-    (void)kills0;
-}
-
-void huntMechanics() {
-    WarehouseInfo info;
-    MapData mm;
-    buildWarehouse(mm, info);
-    Rig r(Progress(), 21);
-    r.game.startMode(D_HUNT);
-    r.seconds(1.0f);
-    // crank every generator with a circling right hand; the hunter is stunned by being very far away? just run until it comes: keep cranking
-    bool escaped = false;
-    for (int g = 0; g < 3 && r.game.state() == Game::S_RUN; ++g) {
-        const vec3 hub = info.generators[g] + vec3(0, 1.25f, 0.7f);
-        r.in.head = hub + vec3(0, 0.1f, 1.0f);
-        for (int k = 0; k < 72 * 40 && r.game.state() == Game::S_RUN; ++k) {
-            const float a = k * 0.25f;
-            r.in.hands[1].pos = hub + vec3(std::cos(a) * 0.25f, std::sin(a) * 0.25f, 0.05f);
-            r.in.hands[1].squeeze = 1;
-            r.in.hands[0].pos = r.in.head + vec3(-0.3f, -0.5f, 0);
-            r.step();
-            auto h = r.game.mode()->hud(r.in.head);
-            if (h.size() > g + 1 && h[g + 1].find("ON") != std::string::npos) break;
+    {   // the player is caught by the bot
+        int arms = 0, kills = 0;
+        bool lifted = true, back = true;
+        for (int seed = 0; seed < 8; ++seed) {
+            Sim s(40 + seed);
+            toRound(s, 2);
+            Match& m = s.g.match();
+            m.timer = 0.01f;
+            s.step(2);
+            const vec3 p = s.g.map().nav.nearest(s.g.map().rooms[0].r.mid());
+            s.go(p + Y * 0.4f);
+            for (int i = 1; i < kSeats; ++i) if (i != 2) { m.apes[i].stun = 100; m.apes[i].walk.pos = p + vec3(0, 0, 60); }
+            m.apes[2].walk.pos = p + vec3(0.4f, 0, 0.5f);
+            m.apes[2].stun = 0;
+            float top = 0;
+            for (int i = 0; i < 90 * 5 && m.playerAlive() && m.playerParts() == PART_ALL; ++i) { s.step(); top = std::max(top, s.in.head.y); }
+            lifted &= top > 1.0f;
+            if (m.playerAlive()) { ++arms; check(s.g.handMissing(0) || s.g.handMissing(1), "you lose an arm but live"); }
+            else ++kills;
+            s.step(200);
+            back &= !m.holding && m.black < 0.01f;
         }
-        const auto h = r.game.state() == Game::S_RUN ? r.game.mode()->hud(r.in.head) : std::vector<std::string>();
-        if (r.game.state() == Game::S_RUN) CHECK(h.size() > (size_t)g + 1 && h[g + 1].find("ON") != std::string::npos, "generator %d starts: %s", g + 1, h.size() > (size_t)g + 1 ? h[g + 1].c_str() : "?");
+        check(lifted, "the monster lifts you");
+        check(arms > 0 && kills > 0, "it tears off arms, heads and halves (" + std::to_string(arms) + " arms, " + std::to_string(kills) + " kills)");
+        check(back, "afterwards you can move and see again");
     }
-    // whether the hunter got us first or not, the run must end sensibly: walk out of the shutter if we survived
-    if (r.game.state() == Game::S_RUN) {
-        r.in.head = info.exitDoor + vec3(0, 1.0f, 4.0f);
-        r.in.hands[1].squeeze = 0;
-        r.step(2);
-        for (int k = 0; k < 72 * 8 && r.game.state() == Game::S_RUN; ++k) { r.in.head.z -= 0.04f; r.placeHands(); r.step(); }
-        escaped = r.game.state() != Game::S_RUN && r.game.lastReport().won;
-    }
-    CHECK(r.game.state() == Game::S_HUB, "the hunt ends");
-    std::printf("  hunt: escaped=%d (%s)\n", (int)escaped, r.game.lastReport().lines[1].c_str());
-    CHECK(r.countSfx(SND_GEN) >= 1 || r.game.lastReport().xp > 0, "generator started or progress paid out");
 }
 
-void baseMechanics() {
-    Rig r(Progress(), 31);
-    r.game.startMode(D_BASE);
-    r.seconds(1.0f);
-    const vec3 O = zoneOrigin(Z_BASE);
-    // sell: a gold bar thrown into the hopper
-    auto& items = r.game.items();
-    items.spawn(I_GOLD, O + vec3(0, 1.7f, -6.2f));
-    items.spawn(I_DIAMOND, O + vec3(0.1f, 1.8f, -6.2f));
-    r.in.head = O + vec3(0, 1.0f, 3);
-    r.placeHands();
-    r.seconds(0.5f);
-    auto hud = r.game.mode()->hud(r.in.head);
-    CHECK(hud[1].find("SOLD 240") != std::string::npos, "recycler sells 90+150: %s", hud[1].c_str());
-    CHECK(r.countSfx(SND_COIN) >= 1, "coin sound");
-    // fuses into the sockets open the vault
-    items.spawn(I_FUSE, O + vec3(-40.0f, 1.3f, 21.4f));
-    items.spawn(I_FUSE, O + vec3(-39.0f, 1.3f, 21.4f));
-    r.in.head = O + vec3(-39.5f, 1.0f, 19);
-    r.placeHands();
-    r.seconds(0.5f);
-    hud = r.game.mode()->hud(r.in.head);
-    CHECK(hud[4].find("OPEN") != std::string::npos && hud[4].find("SEALED") == std::string::npos, "vault opens with two fuses: %s", hud[4].c_str());
-    // the keycard at the reader opens the mines
-    items.spawn(I_KEY_BLUE, O + vec3(8.2f, 1.2f, 1.9f));
-    r.seconds(0.5f);
-    hud = r.game.mode()->hud(r.in.head);
-    CHECK(hud[3].find("OPEN") != std::string::npos && hud[3].find("LOCKED") == std::string::npos, "mines unlock with the keycard: %s", hud[3].c_str());
-    // the mines door left the collision
-    r.seconds(0.2f);
-    // mining: a held pickaxe swung at an ore node
-    int pick = -1;
-    for (const Item& it : items.items()) if (it.kind == I_PICKAXE && !it.gone) pick = it.id;
-    CHECK(pick >= 0, "a pickaxe is lying in the safe room");
-    // standing in the lift for a while ends the shift
-    r.in.head = O + vec3(6, 1.0f, 6);
-    r.placeHands();
-    r.seconds(7.0f);
-    CHECK(r.game.state() == Game::S_HUB, "the lift leaves");
-    CHECK(r.game.lastReport().scraps >= 240, "sold scraps paid out (%d)", r.game.lastReport().scraps);
-    CHECK(r.game.progress().stats[Progress::S_SOLD] >= 240, "sold stat");
-}
-
-void rivalryMechanics() {
-    Rig r(Progress(), 41);
-    r.game.startMode(D_RIVALRY);
-    r.seconds(1.0f);
-    const vec3 O = zoneOrigin(Z_RIVALRY);
-    // take the pistol off the rack
-    int gun = -1;
-    for (const Item& it : r.game.items().items()) if (it.kind == I_PISTOL) gun = it.id;
-    CHECK(gun >= 0, "a pistol on the rack");
-    r.in.head = O + vec3(0, 1.0f, 16);
-    r.placeHands();
-    r.seconds(1.5f);   // items settle
-    const vec3 gp = r.game.items().find(gun)->pos;
-    r.in.hands[1].pos = gp + vec3(0, 0.05f, 0);
-    r.in.hands[1].squeeze = 1;
-    r.step(2);
-    CHECK(r.game.items().held(1) && r.game.items().held(1)->kind == I_PISTOL, "pistol in hand");
-    // shoot at a rival: aim from the hand to the nearest one
-    int kills = 0;
-    for (int k = 0; k < 72 * 30 && r.game.state() == Game::S_RUN; ++k) {
-        auto act = r.game.mode()->debugActors();
-        if (act.empty()) { r.step(); continue; }
-        vec3 t = act[0];
-        for (const vec3& v : act) if (glm::length(v - r.in.head) < glm::length(t - r.in.head)) t = v;
-        const vec3 head = t + vec3(0, 0.55f, 0);
-        r.in.hands[1].pos = r.in.head + vec3(0.3f, -0.3f, -0.3f);
-        const vec3 d = glm::normalize(head - r.in.hands[1].pos);
-        r.in.hands[1].rot = glm::quatLookAt(d, vec3(0, 1, 0));
-        r.in.hands[1].squeeze = 1;
-        r.in.hands[1].trigger = (k % 10 < 3) ? 1.0f : 0.0f;
-        r.step();
-        kills = r.game.progress().stats[Progress::S_KILLS];
-    }
-    CHECK(r.countSfx(SND_SHOT) >= 5, "shots fired (%d)", r.countSfx(SND_SHOT));
-    std::printf("  rivalry: kills=%d state=%d\n", kills, (int)r.game.state());
-    CHECK(kills >= 1 || r.game.state() == Game::S_HUB, "the gun kills or the run ended");
-}
-
-void splashMechanics() {
-    Rig r(Progress(), 51);
-    r.game.startMode(D_SPLASH);
-    r.seconds(1.0f);
-    const vec3 O = zoneOrigin(Z_SPLASH);
-    CHECK(r.world.extraMesh().triangleCount() > 100, "platform collision loaded (%zu)", r.world.extraMesh().triangleCount());
-    // stand on the first platform: it sinks and the Mako comes
-    const vec3 plat = O + vec3(0, 0, 16);
-    r.in.head = plat + vec3(0, 1.0f, 0);
-    r.placeHands();
-    r.seconds(1.0f);
-    const size_t tris0 = r.world.extraMesh().triangleCount();
-    r.seconds(5.0f);
-    CHECK(r.world.extraMesh().triangleCount() < tris0 || r.game.state() == Game::S_HUB, "a platform you stand on goes away (%zu -> %zu)", tris0, r.world.extraMesh().triangleCount());
-    r.in.head.y = -0.1f;   // ...and you drop into the water
-    r.placeHands();
-    r.seconds(10.0f);
-    CHECK(r.game.state() == Game::S_HUB, "standing still gets you eaten");
-    CHECK(r.countSfx(SND_ROAR) >= 1 || r.countSfx(SND_SPLASH) >= 1, "the Mako made noise");
-    // crossing: teleport the player along the platforms to the exit deck, round 2 begins
-    Rig q(Progress(), 52);
-    q.game.startMode(D_SPLASH);
-    q.seconds(1.0f);
-    q.in.head = O + vec3(0, 1.0f, -22);
-    q.placeHands();
-    q.seconds(0.5f);
-    auto h = q.game.mode()->hud(q.in.head);
-    CHECK(h[1].find("ROUND 2") != std::string::npos, "reaching the exit starts round 2: %s", h[1].c_str());
-}
-
-void gamesMechanics() {
-    Rig r(Progress(), 61);
-    r.game.startMode(D_GAMES);
-    r.seconds(1.0f);
-    const vec3 O0 = zoneOrigin(Z_GAMES) + vec3(-160, 0, 0);
-    // round 1: moving on red gets you shot
-    bool shot = false;
-    for (int k = 0; k < 72 * 70 && r.game.state() == Game::S_RUN; ++k) {
-        r.in.head.z -= 0.02f;   // keep walking at 1.4 m/s
-        r.placeHands();
-        r.step();
-        if (r.game.mode()->phase() != Mode::P_PLAY) { shot = true; break; }
-    }
-    CHECK(shot, "walking through a red light eliminates you");
-    r.seconds(5.0f);
-    CHECK(r.game.state() == Game::S_HUB && !r.game.lastReport().won, "eliminated run ends");
-    // round 1: reaching the line advances
-    Rig q(Progress(), 62);
-    q.game.startMode(D_GAMES);
-    q.seconds(1.0f);
-    q.in.head = O0 + vec3(0, 1.0f, -19.5f);
-    q.placeHands();
-    q.seconds(0.3f);
-    auto hud = q.game.mode()->hud(q.in.head);
-    CHECK(hud[1].find("ROUND 2") != std::string::npos, "crossing the finish line: %s", hud[1].c_str());
-    // the later rounds: jump straight to each finish and check the round counter moves on
-    auto hudOf = [&](Rig& g) { return g.game.mode() ? g.game.mode()->hud(g.in.head) : std::vector<std::string>(); };
-    auto expectRound = [&](Rig& g, int n) { const auto h = hudOf(g); CHECK(h.size() > 1 && h[1].find("ROUND " + std::to_string(n)) != std::string::npos, "round %d reached: %s", n, h.size() > 1 ? h[1].c_str() : "(ended)"); };
-    // round 2 (jump rope): staying high enough for twelve passes
+// ------------------------------------------------------------------------------------------------ everything else
+static void testMisc() {
+    std::printf("Loot, shops, computer, save file\n");
     {
-        const vec3 O = zoneOrigin(Z_GAMES) + vec3(-80, 0, 0);
-        for (int i = 0; i < 72 * 60 && q.game.state() == Game::S_RUN; ++i) {
-            q.in.head = O + vec3(4, 2.0f, 0);
-            q.placeHands();
-            q.step();
-            const auto h = hudOf(q);
-            if (h.size() > 1 && h[1].find("ROUND 3") != std::string::npos) break;
+        Sim s(12);
+        check(s.g.zone() == Z_FACILITY && !s.g.danger(), "you start in the safe zone");
+        check(s.saw(GameEvent::Music, MUS_HUB), "with music");
+        // pick up, stash, take out, sell
+        Item it;
+        it.type = L_GOLD;
+        it.pos = s.in.hands[1].pos;
+        s.g.items().list.push_back(it);
+        s.in.hands[1].squeeze = 1;
+        s.step(2);
+        check(s.g.handItem(1) >= 0, "grip picks things up");
+        s.in.hands[1].pos = s.in.head + vec3(0.2f, 0.0f, 0.15f);   // over the shoulder (looking at -z)
+        s.step(2);
+        s.in.hands[1].squeeze = 0;
+        s.step(2);
+        check(s.g.pack().size() == 1 && s.g.handItem(1) < 0, "letting go over the shoulder puts it in the pack");
+        s.in.hands[1].squeeze = 1;
+        s.step(2);
+        check(s.g.pack().empty() && s.g.handItem(1) >= 0, "and reaching back takes it out");
+        const int c = s.g.save().coins;
+        const Marker* bowl = s.g.map().marker("sell");
+        s.in.head = bowl->pos + vec3(0, 0.2f, 0.8f);
+        s.in.hands[1].pos = bowl->pos + Y * 0.2f;
+        s.step(2);
+        s.in.hands[1].squeeze = 0;
+        s.step(40);
+        check(s.g.save().coins == c + kLoot[L_GOLD].value, "the bowl in the trade depot pays");
+        s.g.pack() = {L_DIAMOND, L_ROCK};
+        s.click("sellboard", 0, -0.40f);
+        check(s.g.pack().empty() && s.g.save().coins == c + 40 + 121, "SELL EVERYTHING empties the pack");
+        check(s.g.takeSave(), "coins are saved");
+        // shops
+        s.g.save().coins = 100;
+        s.click("wardrobe", -0.53f, 0.42f);
+        check(s.g.save().hat == 1 && s.g.save().coins == 60, "a hat costs coins and is worn at once");
+        s.click("wardrobe", 0.53f, 0.42f - 0.34f);
+        check(s.g.save().hat == 1 && s.g.save().coins == 60, "too expensive: nothing happens");
+        s.click("wardrobe", -1.06f, 0.42f);
+        s.click("wardrobe", -0.53f, 0.42f);
+        check(s.g.save().hat == 1 && s.g.save().coins == 60, "things you own are free to change");
+        s.g.save().coins = 1000;
+        s.click("wardrobe", 0.8f, -0.43f);
+        check(s.g.save().fur == 2, "fur can be bought");
+        s.click("monsters", 0.42f, 0.28f);
+        check(s.g.save().monster == 3 && s.g.save().coins == 250, "The Husk can be bought as your monster");
+        s.click("computer", -0.33f, 0.50f);
+        s.click("computer", -1.0f, 0.10f);
+        check(s.g.save().name == "Q", "the computer takes a name");
+        s.click("computer", 0.33f, 0.50f);
+        const float mv = s.g.save().music;
+        s.click("computer", -0.42f, 0.25f);
+        check(s.g.save().music < mv, "and changes the volume");
+        // hats on the stands
+        const Marker* hat = s.g.map().marker("hat", 1);
+        s.g.save().coins = 500;
+        s.in.head = hat->pos + vec3(0, 0.3f, 0.8f);
+        s.restHands();
+        s.in.hands[0].pos = hat->pos + Y * 0.1f;
+        s.step();
+        s.in.hands[0].squeeze = 1;
+        s.step(2);
+        check(s.g.save().hat == 5, "grabbing a hat from its stand buys it");
+    }
+    {   // the airlock
+        Sim s(13);
+        bool both = false;
+        float inner = 0, outer = 0;
+        for (float z = 66; z > 51; z -= 0.02f) {
+            s.in.head = {50, 0.6f, z};
+            s.restHands();
+            s.step();
+            float a = 0, b = 0;
+            for (const Door& d : s.g.map().doors) if (d.kind == DOOR_BLAST) (d.pos.z > 60 ? a : b) = d.open;
+            both |= a > 0.05f && b > 0.05f;
+            inner = std::max(inner, a);
+            outer = std::max(outer, b);
         }
-        if (q.game.state() != Game::S_RUN) std::printf("  rope ended: %s\n", q.game.lastReport().lines[1].c_str());
-        expectRound(q, 3);
+        check(inner > 0.95f && outer > 0.95f && !both, "the airlock opens one door at a time");
+        check(s.g.danger(), "and behind it is the danger zone");
+        check(s.g.restHeight() < 0.5f, "where you are back on your knuckles");
     }
-    // round 3 (glass bridge): the far end
     {
-        const vec3 O = zoneOrigin(Z_GAMES) + vec3(0, 0, 0);
-        q.in.head = O + vec3(0, 1.0f, -15.5f);
-        q.placeHands();
-        q.seconds(0.4f);
-        expectRound(q, 4);
+        const char* f = "/tmp/oodie_test.sav";
+        Save a;
+        a.coins = 777; a.hats = 0b1001; a.hat = 3; a.name = "TESTER"; a.comfort = true; a.soldValue = 9;
+        Save b;
+        check(storeSave(f, a) && loadSave(f, b) && b.coins == 777 && b.hat == 3 && b.name == "TESTER" && b.comfort && b.soldValue == 9, "the save file round-trips");
+        FILE* o = std::fopen(f, "w");
+        std::fputs("FACILITY1\ncoins -5\nhat 99\nmusic 7\nname <<<\nmonster 4\n", o);
+        std::fclose(o);
+        Save c;
+        check(loadSave(f, c) && c.coins == 0 && c.hat == 0 && c.monster == 0 && c.music <= 1 && c.name == "APE", "a damaged save file is repaired");
+        std::remove(f);
+        check(!loadSave(f, c), "no save file is no problem");
     }
-    // round 4 (hide and seek): hide still for the timer in a far corner
-    {
-        const vec3 O = zoneOrigin(Z_GAMES) + vec3(80, 0, 0);
-        q.in.head = O + vec3(0, 1.0f, 17.0f);
-        for (int i = 0; i < 72 * 60 && q.game.state() == Game::S_RUN; ++i) {
-            q.placeHands();
-            q.step();
-            const auto h = hudOf(q);
-            if (h.size() > 1 && h[1].find("ROUND 5") != std::string::npos) break;
+    {   // rigs
+        for (int k = 0; k < MODEL_COUNT; ++k) {
+            const Rig& r = Rig::get(k);
+            RigInput in;
+            in.eye = {3, 1.0f, 2};
+            in.hand[0] = {3.4f, 0.6f, 2.4f};
+            in.hand[1] = {2.0f, 1.9f, 3.0f};
+            RigPose p;
+            r.pose(in, p);
+            check(glm::length(r.point(p, r.hand(0)) - in.hand[0]) < 1e-3f && glm::length(r.point(p, r.hand(1)) - in.hand[1]) < 1e-3f, std::string(kModelNames[k]) + ": the hands are exactly where they should be");
+            CharDraw d;
+            r.skin(p, d, PART_ALL & ~PART_HEAD);
+            bool ok = true;
+            for (const glm::mat4& m : d.joints) for (int c = 0; c < 4; ++c) for (int e = 0; e < 4; ++e) ok &= std::isfinite(m[c][e]);
+            check(ok, std::string(kModelNames[k]) + ": the pose is sound");
         }
-        std::printf("  hide and seek: %s\n", hudOf(q).size() > 1 ? hudOf(q)[1].c_str() : "(ended)");
     }
-    std::printf("  games: state=%d\n", (int)q.game.state());
+    {   // sound
+        for (int i = 0; i < SND_COUNT; ++i) if (makeSfx(i).pcm.empty()) check(false, "sound " + std::to_string(i) + " is empty");
+        check(true, "every sound can be made");
+    }
 }
 
-void backroomsMechanics() {
-    Rig r(Progress(), 71);
-    r.game.startMode(D_BACKROOMS);
-    r.seconds(1.0f);
-    const vec3 O = zoneOrigin(Z_BACKROOMS);
-    // the exit of level 1 is in the far corner
-    r.in.head = O + vec3(14 * 4.5f - 2.0f, 1.0f, 14 * 4.5f - 2.0f) + vec3(0, 0, 0);
-    r.placeHands();
-    r.seconds(0.3f);
-    auto hud = r.game.mode()->hud(r.in.head);
-    CHECK(hud[1].find("LEVEL 2") != std::string::npos || r.game.state() == Game::S_HUB, "stepping into the exit moves to level 2: %s", hud.size() > 1 ? hud[1].c_str() : "?");
-}
-}  // namespace
-
-int runGameTest() {
-    debugRun();
-    if (std::getenv("OODIE_DBG")) return 0;
-    std::printf("-- progress\n"); progressTests();
-    std::printf("-- gore and items\n"); goreAndItems();
-    std::printf("-- navigation\n"); navTests();
-    std::printf("-- the outpost\n"); desertTests();
-    std::printf("-- the road\n"); roadTests();
-    std::printf("-- the lobby\n"); lobbyTests();
-    std::printf("-- hub\n"); hubCost(); hubTests();
-    std::printf("-- be the monster\n"); monsterMechanics();
-    std::printf("-- hunt\n"); huntMechanics();
-    std::printf("-- the base\n"); baseMechanics();
-    std::printf("-- action rivalry\n"); rivalryMechanics();
-    std::printf("-- don't splash\n"); splashMechanics();
-    std::printf("-- ape games\n"); gamesMechanics();
-    std::printf("-- backrooms\n"); backroomsMechanics();
-    std::printf("-- idle runs\n"); idleRuns();
-    std::printf("-- fuzz\n"); fuzz();
-    std::printf("\n%d checks passed, %d failed\n", g_pass, g_fail);
+int runGameTest(const char* group) {
+    const std::string g = group;
+    if (g.empty() || g == "maps") testMaps();
+    if (g.empty() || g == "husk") testHusk();
+    if (g.empty() || g == "match") testMatch();
+    if (g.empty() || g == "misc") testMisc();
+    std::printf("%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
