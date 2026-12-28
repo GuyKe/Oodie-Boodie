@@ -12,6 +12,10 @@ extern const ShopItem kMonsterShop[kMonsters];
 int monsterModel(int m);                      // MODEL_PLUSH or MODEL_HUSK
 int monsterSkin(int m);
 
+struct Contract { int loot, count, reward; const char* text; };
+constexpr int kContracts = 10;
+extern const Contract kContract[kContracts];
+
 struct Save {
     int coins = 0;
     uint32_t hats = 1, furs = 1, monsters = 1;   // owned (bits)
@@ -20,6 +24,7 @@ struct Save {
     bool comfort = false;                        // no camera shake, shorter grabs
     std::string name = "APE";
     int deaths = 0, soldValue = 0, kills = 0, wins = 0, rounds = 0, bestHaul = 0;
+    int contract = 0, progress = 0, contracts = 0;   // the order on the depot's board, how much of it is done, orders finished
     void clean();                                // repairs anything out of range
 };
 bool loadSave(const std::string& file, Save& s);

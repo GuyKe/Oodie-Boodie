@@ -27,7 +27,7 @@ struct Ubo {
     glm::mat4 viewProj[2];
     vec4 eye[2], fog, misc, volMin, volInv, mirC, mirR, mirU, mirN, lightPos[kDynLights], lightCol[kDynLights], lightCone[kDynLights];
 };
-struct Push { vec4 tint, params; };
+struct Push { vec4 tint, params, wound; };
 #define VKT(x) do { const VkResult r_ = (x); if (r_ != VK_SUCCESS) { LOGE("%s failed (%d)", #x, (int)r_); return false; } } while (0)
 
 bool outside(const glm::mat4 vp[2], const vec3& lo, const vec3& hi) {   // true when both eyes miss the box
@@ -522,6 +522,7 @@ void Renderer::drawScene(const SceneFrame& s, bool mirror) {
             if (outside(s.viewProj, c.lo, c.hi)) continue;
         }
         const vec3 q = glm::clamp(s.eye[0], c.lo, c.hi) - s.eye[0];
+        if (c.fine && glm::dot(q, q) > kFineDist * kFineDist) continue;
         vis.push_back({glm::dot(q, q), &c});
     }
     std::sort(vis.begin(), vis.end(), [](const V& a, const V& b) { return a.d < b.d; });
@@ -540,7 +541,7 @@ void Renderer::drawScene(const SceneFrame& s, bool mirror) {
         const Model& m = models_[c.model];
         const VkDescriptorSet sets[2] = {z.set, m.sets[std::clamp(c.skin, 0, kSkinsPerModel - 1)]};
         vkCmdBindDescriptorSets(cmd_, G, layout_, 0, 2, sets, 1, &off);
-        const Push pc{vec4(c.tint, c.glow), vec4(c.fuzz, c.blood, c.wet, c.scale)};
+        const Push pc{vec4(c.tint, c.glow), vec4(c.fuzz, c.blood, c.wet, c.scale), c.wound};
         vkCmdPushConstants(cmd_, layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof pc, &pc);
         vkCmdBindVertexBuffers(cmd_, 0, 1, &m.vb.buffer, &zero);
         vkCmdBindIndexBuffer(cmd_, m.ib.buffer, 0, VK_INDEX_TYPE_UINT32);

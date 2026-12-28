@@ -76,4 +76,11 @@ void rails(Builder& b, float len);
 void web(Builder& b, float s);                  // corner cobweb; origin = the corner under the ceiling
 void toolbox(Builder& b);
 void lantern(Builder& b);
+void bodyBag(Builder& b, Rng& r);
+void drain(Builder& b);
+void litter(Builder& b, Rng& r);                // one small thing on the floor
+void fixture(Builder& b, int kind, Rng& r);     // something screwed to a wall; the origin is its middle
+void hooks(Builder& b, float drop, Rng& r);     // origin = ceiling
+void altar(Builder& b, Rng& r);                 // where the heart lies
+constexpr int kFixtures = 11;
 }  // namespace prop

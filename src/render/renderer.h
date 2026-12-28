@@ -17,6 +17,7 @@ struct CharDraw {
     int model = MODEL_PLAYER, skin = 0;
     glm::mat4 joints[kMaxJoints];
     float scale = 1;           // how large the joints draw the model
+    glm::vec4 wound{0};        // where it is torn open (world) and how far the blood soaks around it
     glm::vec3 center{0};
     float radius = 1.6f;
     glm::vec3 tint{1};
@@ -39,7 +40,8 @@ struct LightVolume {
     float step = 0.5f;
     std::vector<uint8_t> col, dir;   // RGBA8 each
 };
-struct Chunk { int roomA = -1, roomB = -1; glm::vec3 lo{0}, hi{0}; uint32_t solidFirst = 0, solidCount = 0, blendFirst = 0, blendCount = 0; };
+struct Chunk { int roomA = -1, roomB = -1; glm::vec3 lo{0}, hi{0}; uint32_t solidFirst = 0, solidCount = 0, blendFirst = 0, blendCount = 0; bool fine = false; };
+constexpr float kFineDist = 15.0f;   // small things are skipped beyond this
 struct ZoneMesh { MeshData mesh; std::vector<Chunk> chunks; const LightVolume* light = nullptr; };
 
 struct SceneFrame {

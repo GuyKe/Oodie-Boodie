@@ -4,11 +4,14 @@
 #include <fstream>
 #include <sstream>
 
+#include "game/things.h"
 #include "render/renderer.h"
 
 const ShopItem kHatShop[kHats] = {{"NO HAT", 0}, {"HARD HAT", 40}, {"PARTY CONE", 60}, {"HEADPHONES", 90}, {"CHEF HAT", 120}, {"TOP HAT", 180}, {"MINER LAMP", 220}, {"HALO", 350}, {"CROWN", 600}, {"PLUSH EARS", 260}};
 const ShopItem kFurShop[kFurs] = {{"BROWN", 0}, {"CHARCOAL", 80}, {"BLUE", 150}};
 const ShopItem kMonsterShop[kMonsters] = {{"PLUSH", 0}, {"BLACK PLUSH", 250}, {"MOULD PLUSH", 400}, {"THE HUSK", 600}, {"MOSS HUSK", 750}, {"ASH HUSK", 900}};
+const Contract kContract[kContracts] = {{L_ROCK, 4, 40, "The garden needs rocks. Do not ask."}, {L_BATTERY, 3, 70, "The lamps eat batteries."}, {L_GOLD, 2, 120, "Gold for the director."}, {L_BONE, 4, 90, "Bones. The lab pays, we do not look."}, {L_JAR, 3, 130, "Jars. Keep the lids ON."},
+    {L_RUBY, 2, 160, "Something red for the display."}, {L_TOY, 4, 110, "Toys for the children of staff."}, {L_EMERALD, 2, 180, "Green stones, no questions."}, {L_DIAMOND, 1, 200, "One diamond. A clean one."}, {L_HEART, 1, 500, "It still beats. Bring it to us."}};
 int monsterModel(int m) { return m < 3 ? MODEL_PLUSH : MODEL_HUSK; }
 int monsterSkin(int m) { return ((m % 3) + 3) % 3; }
 
@@ -24,10 +27,12 @@ void Save::clean() {
     auto vol = [](float& v, float d) { v = v >= 0 && v <= 1 ? v : d; };
     vol(music, 0.7f);
     vol(sfx, 1.0f);
+    contract %= kContracts;
+    progress = std::min(progress, kContract[contract].count - 1);
     std::string n;
     for (char c : name) if (((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) && n.size() < 10) n += c;
     name = n.empty() ? "APE" : n;
-    for (int* v : {&deaths, &soldValue, &kills, &wins, &rounds, &bestHaul}) *v = std::max(0, *v);
+    for (int* v : {&deaths, &soldValue, &kills, &wins, &rounds, &bestHaul, &contract, &progress, &contracts}) *v = std::max(0, *v);
 }
 bool loadSave(const std::string& file, Save& s) {
     std::ifstream f(file);
@@ -41,6 +46,7 @@ bool loadSave(const std::string& file, Save& s) {
         else if (k == "hat") i >> s.hat; else if (k == "fur") i >> s.fur; else if (k == "monster") i >> s.monster; else if (k == "music") i >> s.music;
         else if (k == "sfx") i >> s.sfx; else if (k == "comfort") i >> s.comfort; else if (k == "name") i >> s.name; else if (k == "deaths") i >> s.deaths;
         else if (k == "sold") i >> s.soldValue; else if (k == "kills") i >> s.kills; else if (k == "wins") i >> s.wins; else if (k == "rounds") i >> s.rounds; else if (k == "haul") i >> s.bestHaul;
+        else if (k == "contract") i >> s.contract; else if (k == "progress") i >> s.progress; else if (k == "contracts") i >> s.contracts;
     }
     s.clean();
     return true;
@@ -51,7 +57,7 @@ bool storeSave(const std::string& file, const Save& s) {
         std::ofstream f(tmp, std::ios::trunc);
         f << "FACILITY1\ncoins " << s.coins << "\nhats " << s.hats << "\nfurs " << s.furs << "\nmonsters " << s.monsters << "\nhat " << s.hat << "\nfur " << s.fur << "\nmonster " << s.monster
           << "\nmusic " << s.music << "\nsfx " << s.sfx << "\ncomfort " << s.comfort << "\nname " << s.name << "\ndeaths " << s.deaths << "\nsold " << s.soldValue << "\nkills " << s.kills
-          << "\nwins " << s.wins << "\nrounds " << s.rounds << "\nhaul " << s.bestHaul << "\n";
+          << "\nwins " << s.wins << "\nrounds " << s.rounds << "\nhaul " << s.bestHaul << "\ncontract " << s.contract << "\nprogress " << s.progress << "\ncontracts " << s.contracts << "\n";
         f.flush();
         if (!f) return false;
     }

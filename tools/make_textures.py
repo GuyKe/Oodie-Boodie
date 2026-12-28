@@ -174,8 +174,8 @@ def blobs(seed, n, spread, big):
     for i in range(n):
         an = r.random() * 6.283; q = r.random() ** .6 * spread; rad = big * (1 - q / spread * .85) * (.3 + r.random() * .7); cx, cy = .5 + math.cos(an) * q, .5 + math.sin(an) * q
         u = (X - cx) * math.cos(an) + (Y - cy) * math.sin(an); v = -(X - cx) * math.sin(an) + (Y - cy) * math.cos(an); d = np.maximum(d, 1 - np.hypot(u / (rad * (1 + q * 3)), v / rad))
-    return d + (fbm(seed + 1, 1.3) - .5) * .25
-def blood(d): t = ss(.0, .06, d); return rgba(lerp(rgb(.26, .008, .01), rgb(.46, .015, .015), ss(.05, .5, d)), t * .96)
+    return np.where(R > .97, -1, d + (fbm(seed + 1, 1.3) - .5) * .25 * ss(1, .8, R)) - ss(.72, .97, R) * .5
+def blood(d): t = ss(.0, .06, d); return rgba(lerp(rgb(.33, .008, .01), rgb(.46, .015, .015), ss(.05, .5, d)), t)
 def d_blood(): return blood(blobs(103, 90, .46, .15))
 def d_smear(): a = streak(104, 40, 1.2); m = ss(.30, .55, a) * ss(.06, .22, X) * ss(.94, .78, X) * ss(.98, .4, Y) * ss(0, .05, Y); return rgba((.33, .012, .012), m * .92)
 def d_hand():
@@ -246,7 +246,30 @@ def d_paper():
 def d_glass(): a = streak(110, 5, 5, 1.0); g = ss(.46, .5, (X * .8 + Y) % 1) * ss(.62, .58, (X * .8 + Y) % 1); return rgba((.75, .9, .92), .10 + .10 * g + .10 * ss(.6, .9, a))
 def d_moss(): a = fbm(111, 1.4); return rgba(lerp(rgb(.10, .16, .05), rgb(.24, .32, .10), fbm(112, 1.0, 5)), ss(.45, .62, a) * ss(1, .5, R) * .9)
 def d_spark(): return rgba((1, 1, 1), np.clip(1 - R, 0, 1) ** 6 + np.clip(1 - abs(X - .5) * 40, 0, 1) * np.clip(1 - R, 0, 1) ** 2 * .6 + np.clip(1 - abs(Y - .5) * 40, 0, 1) * np.clip(1 - R, 0, 1) ** 2 * .6)
-DECS = [d_soft, d_cone, d_grime, d_stain, d_rust, d_blood, d_smear, d_hand, d_claw, d_crack, d_scorch, d_puddle, d_edge, d_shadow, d_web, d_paper, d_glass, d_moss, d_spark] + [(lambda q, i: (lambda: poster(q[0], q[1], q[2], q[3], q[4], 200 + i * 2, q[5])))(q, i) for i, q in enumerate(POST)]
+def d_pool():
+    q = R + (fbm(120, 2.4) - .5) * .5; k = ss(.80, .75, q); d = np.clip((.80 - q) * 1.8, 0, 1); a = np.maximum(k, ss(.16, .22, blobs(121, 30, .46, .035)) * ss(.98, .93, R))
+    return rgba(lerp(rgb(.30, .008, .01), rgb(.15, .004, .006), np.sqrt(d)), a)
+def d_spray():   # flung from the bottom edge upwards: long thin drops that get smaller
+    r = np.random.default_rng(122); d = np.zeros((N, N))
+    for i in range(420):
+        q = r.random() ** 1.2; an = (r.random() - .5) * 1.25; cx, cy = .5 + math.sin(an) * q * .92, 1 - math.cos(an) * q * .95; rad = .017 * (1 - q * .72) * (.25 + r.random())
+        u = (X - cx) * math.sin(an) - (Y - cy) * math.cos(an); v = (X - cx) * math.cos(an) + (Y - cy) * math.sin(an); d = np.maximum(d, 1 - np.hypot(u / (rad * (1.4 + q * 4.5)), v / rad))
+    e = np.minimum(np.minimum(X, 1 - X), np.minimum(Y, 1 - Y)); return blood(np.where(e < .012, 0, d))
+def d_drip():   # a wet patch at the top that runs down the wall
+    r = np.random.default_rng(123); d = np.zeros((N, N)); n = fbm(124, 1.6)
+    d = np.maximum(d, ss(.17, .09, Y + (n - .5) * .22) * ss(.03, .16, X) * ss(.97, .84, X) * .6)
+    for i in range(17):
+        x = .10 + .8 * r.random(); l = .22 + .74 * r.random() ** 1.4; w = .006 + .011 * r.random(); wx = x + .006 * np.sin(Y * 23 + i)
+        d = np.maximum(d, (1 - np.abs(X - wx) / (w * (1.25 - .5 * Y / l))) * (Y < l) * (Y > .05)); d = np.maximum(d, 1 - np.hypot((X - wx) / (w * 1.35), (Y - l) / (w * 2.2)))
+    return blood(np.where(Y < .02 + .07 * n + .10 * np.abs(X - .5), 0, np.clip(d, 0, 1)))
+def d_speck():   # mist
+    r = np.random.default_rng(125); d = np.zeros((N, N))
+    for i in range(420):
+        an = r.random() * 6.283; q = r.random() ** .8 * .47; rad = .0016 + .008 * r.random() ** 3; d = np.maximum(d, 1 - np.hypot(X - .5 - math.cos(an) * q, Y - .5 - math.sin(an) * q) / rad)
+    return blood(np.clip(d, 0, 1))
+def d_trail():   # something was dragged along here (tiles top to bottom)
+    a = streak(129, 60, .8); edge = .30 + .05 * np.sin(Y * 6.283 * 2) ; m = ss(edge, edge - .10, np.abs(X - .5)); return rgba(lerp(rgb(.34, .01, .012), rgb(.20, .006, .008), fbm(127, 1.6)), m * (.45 + .55 * ss(.2, .55, a)) * .9)
+DECS = [d_soft, d_cone, d_grime, d_stain, d_rust, d_blood, d_smear, d_hand, d_claw, d_crack, d_scorch, d_puddle, d_edge, d_shadow, d_web, d_paper, d_glass, d_moss, d_spark] + [(lambda q, i: (lambda: poster(q[0], q[1], q[2], q[3], q[4], 200 + i * 2, q[5])))(q, i) for i, q in enumerate(POST)] + [d_pool, d_spray, d_drip, d_speck, d_trail]
 def do_dec(i):
     o = DECS[i](); im = Image.fromarray((np.clip(o, 0, 1) * 255).astype(np.uint8), "RGBA")
     im.save(f"{OUT}/dec_{i:02d}.png", optimize=True)

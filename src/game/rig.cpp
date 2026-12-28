@@ -134,6 +134,14 @@ vec3 Rig::wound(const RigPose& p, int part) const {
     default: return vec3(p.world[spine_][3]);
     }
 }
+void Rig::droop(RigPose& p, const vec3& down, float k) const {
+    const vec3 n = point(p, neck_), up = unit(point(p, head_) + vec3(p.world[head_][1]) * 0.1f - n), ax = glm::cross(up, down);
+    const float s = glm::length(ax);
+    if (s < 1e-3f) return;
+    const mat4 r = glm::translate(mat4(1), n) * glm::mat4_cast(glm::angleAxis(std::min(0.9f, std::asin(std::min(1.0f, s))) * k, ax / s)) * glm::translate(mat4(1), -n);
+    for (int b : {head_, eyes_, jaw_}) if (b >= 0) p.world[b] = r * p.world[b];
+}
+void Rig::pull(RigPose& p, int part, const vec3& d) const { for (int i = 0; i < bones(); ++i) if (part_[i] & part) p.world[i][3] += glm::vec4(d, 0); }
 vec3 Rig::headTop(const RigPose& p) const { return vec3(hatFrame(p)[3]); }
 mat4 Rig::hatFrame(const RigPose& p) const { return p.world[head_] * glm::translate(mat4(1), vec3(0, crown_, 0.0f) - vec3(0, m_.bones[head_].head.y, 0)); }
 
@@ -148,7 +156,8 @@ void Rig::skin(const RigPose& p, CharDraw& d, int keep, const mat4& move) const 
         }
         // hidden: everything on this bone lands on the wound that borders what is drawn
         int cut = part_[i];
-        if (cut == PART_UPPER) cut = (keep & PART_LOWER) ? PART_LOWER : keep & PART_ALL;
+        if (!(keep & PART_UPPER)) cut = keep;   // a piece that came off has only one wound
+        else if (cut == PART_UPPER) cut = (keep & PART_LOWER) ? PART_LOWER : keep & PART_ALL;
         const vec3 w = vec3(move * glm::vec4(wound(p, cut), 1));
         mat4 z(0.0f);
         z[3] = glm::vec4(w, 1);

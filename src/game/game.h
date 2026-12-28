@@ -1,4 +1,5 @@
 #pragma once
+#include "game/ambient.h"
 #include "game/husk.h"
 #include "game/map.h"
 #include "game/match.h"
@@ -46,6 +47,7 @@ public:
     Match& match() { return match_; }
     Items& items() { return items_; }
     Gore& gore() { return gore_; }
+    Ambient& ambient() { return ambient_; }
     std::vector<int>& pack() { return pack_; }
     int handItem(int h) const { return hand_[h]; }
     void travel(int zone);                                   // fades out, moves, fades in
@@ -63,7 +65,11 @@ private:
     void panels();
     void arrive();
     void die();
+    void placeHeart();
     void body();
+    void bloodyHands(float dt);
+    void lens(float amount);                                 // blood on the glass
+    void ownBody(const glm::vec3& at, const glm::vec3& normal);   // what is left of the player
     void say(const std::string& s, float seconds = 3.5f) { say_ = s; sayT_ = seconds; }
     void sell(int type, const glm::vec3& p);
     void buy(uint32_t& owned, int& worn, int k, const ShopItem& it, const glm::vec3& p);
@@ -78,6 +84,12 @@ private:
     std::vector<GameEvent> ev_;
     Items items_;
     Gore gore_;
+    Ambient ambient_;
+    struct Splat { float x, y, size, age; int layer; };
+    std::vector<Splat> lens_;
+    float bloody_[2] = {0, 0}, pulse_ = 0;
+    int kills_ = 0;
+    RigInput meIn_;
     Husk husk_;
     Match match_;
     Ui ui_;

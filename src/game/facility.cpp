@@ -232,6 +232,7 @@ static void depot(Map& m, int id) {
         { auto s = b.at({1.3f, 0.94f, 0}); prop::lantern(b); }
     });
     m.mark("sell", {c.x, 1.02f, c.z}, 0);
+    m.mark("contracts", {r.x0 + kWall + 0.16f, 1.75f, r.mid().z - 2.6f}, 1.5707963f);
     m.mark("sellboard", {r.x0 + 3.0f, 1.8f, r.z0 + kWall + 0.16f}, 0);
     m.lampAt({c.x + 1.3f, 1.4f, c.z + 0.3f}, {1.0f, 0.65f, 0.3f}, 1.0f, 6);
     m.lampAt({c.x, 1.7f, c.z + 0.3f}, {0.45f, 1.0f, 0.6f}, 0.7f, 4);
@@ -410,7 +411,14 @@ void facility::build(Map& m) {
         d.poster(N_, 1.3f, 1.8f, D_POSTER_QUIET, 1.0f);
         for (float x : {47.2f, 52.8f}) { auto s = m.b.at({x, 3.5f, 59}); prop::beacon(m.b, {1, 0.4f, 0.1f}); }
     }
-    auto go = [&](int id, void (*f)(Dresser&), int tier) { Dresser d(m, id); d.tier = tier; f(d); };
+    auto go = [&](int id, void (*f)(Dresser&), int tier) {
+        Dresser d(m, id);
+        d.tier = tier;
+        f(d);
+        const Room& R = m.rooms[id];
+        const float area = R.r.w() * R.r.d();
+        d.details(id == rNe ? 3 : id == rMa ? 3 : area > 180 ? 2 : 1, id == rKi || id == rCn || id == rNe || id == rMe);
+    };
     go(rMa, dress::corridor, 0);
     go(rSp, dress::corridor, 0);
     go(rCa, dress::cafeteria, 0);
@@ -429,6 +437,11 @@ void facility::build(Map& m) {
     go(rNe, dress::lair, 2);
     go(rMe, dress::medbay, 1);
     go(rQu, dress::quarters, 1);
+    {   // whatever it caught in the main hall, it dragged home
+        Dresser d(m, rMa);
+        d.trail({{66, 0, 54.6f}, {60, 0, 53.8f}, {53.5f, 0, 54.2f}, {50.6f, 0, 52.4f}, {50.2f, 0, 46}, {49.6f, 0, 38}, {50.3f, 0, 31}});
+        d.trail({{24, 0, 53.4f}, {30, 0, 54.5f}, {37.5f, 0, 53.8f}, {39.5f, 0, 51.4f}});
+    }
     // where the Husk may start
     m.mark("husk", {20, 0, 18}, 0);
     m.mark("husk", {64, 0, 12}, 0);

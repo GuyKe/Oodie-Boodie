@@ -23,6 +23,10 @@ struct Ape {
     int holder = -1;
     glm::vec3 eye{0};
     float heldT = 0;
+    glm::vec3 pull{0};            // how far the grip has already moved a part of it
+    int pullPart = 0;
+    float bleedT = 0, wet = 0;    // since it was wounded; blood on its palms
+    glm::vec3 trail{0};
     float eyeY() const { return pose.world[4][3].y; }
 };
 
@@ -31,6 +35,7 @@ struct PlayerView {              // what the match needs to know about the perso
     glm::quat look{1, 0, 0, 0};
     const HandIn* hands = nullptr;
     const RigPose* body = nullptr;
+    const RigInput* limbs = nullptr;
 };
 
 class Match {
@@ -58,7 +63,8 @@ public:
     int playerParts() const { return !active || apes.empty() ? (int)PART_ALL : apes[0].parts; }
     void noise(const glm::vec3& p, float loud);
     void setMonster(int seat);                     // tests
-    void rip(int victim, RipKind k, const glm::vec3& pull, Gore& gore, Rng& r, std::vector<GameEvent>& ev, int by, int hand = -1);
+    void rip(int victim, RipKind k, const glm::vec3& pull, Gore& gore, Rng& r, std::vector<GameEvent>& ev, int by, int hand = -1, bool eaten = false);
+    void smash(int victim, const glm::vec3& p, const glm::vec3& n, Gore& gore, const CollisionWorld& w, Rng& r, std::vector<GameEvent>& ev, int by);   // thrown against something so hard that nothing holds
 
     // the player is being held (by a bot monster)
     bool holding = false;
@@ -74,6 +80,7 @@ private:
     void moveBot(int i, float dt, const Map& m, Rng& r, std::vector<GameEvent>& ev);
     void moveMonster(float dt, const Map& m, Gore& gore, Rng& r, const PlayerView& p, std::vector<GameEvent>& ev);
     void playerHands(float dt, const Map& m, Gore& gore, Rng& r, const PlayerView& p, std::vector<GameEvent>& ev);
+    void wounded(int i, float dt, Gore& gore, Rng& r);
     void poseHeld(int i, float dt, const glm::vec3& eye, float yaw);
     void finish(const std::string& s, bool monsterWon, Save& save, std::vector<GameEvent>& ev);
     bool sees(const Map& m, int a, int b) const;
@@ -81,6 +88,6 @@ private:
     int target_ = -1, victim_ = -1, sinceMonster_ = 0, lastSec_ = -1;
     RipKind plan_ = RIP_HEAD;
     float killT_ = 0, lost_ = 0, hint_ = 0, step_ = 0;
-    bool ripped_ = false;
-    glm::vec3 lastSeen_{0}, killFace_{0, 0, 1}, killEye_{0}, prevHand_[2]{}, camFrom_{0};
+    bool ripped_ = false, bite_ = false;
+    glm::vec3 lastSeen_{0}, killFace_{0, 0, 1}, killEye_{0}, prevHand_[2]{}, camFrom_{0}, heldEye_{0};
 };

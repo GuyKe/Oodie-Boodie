@@ -2,16 +2,18 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include "audio/audio.h"
+#include "game/husk.h"
 #include "game/props.h"
 
 using glm::vec3;
 static const vec3 X(1, 0, 0), Y(0, 1, 0), Z(0, 0, 1);
 
 const LootDef kLoot[L_COUNT] = {{"ROCK", 1, 0.075f, 1.0f, 15}, {"BONE", 4, 0.07f, 0.6f, 9}, {"SCRAP GEAR", 9, 0.10f, 1.2f, 18}, {"BATTERY", 14, 0.08f, 0.9f, 13}, {"STUFFED TOY", 12, 0.11f, 0.3f, 3}, {"COIN BAG", 25, 0.09f, 0.8f, 14}, {"SPECIMEN JAR", 34, 0.09f, 0.7f, 17},
-                                {"GOLD BAR", 40, 0.09f, 1.8f, 16}, {"RUBY", 60, 0.06f, 0.4f, 9}, {"EMERALD", 80, 0.06f, 0.4f, 9}, {"DIAMOND", 120, 0.065f, 0.4f, 9}, {"GOLDEN APE", 220, 0.12f, 2.2f, 19}};
+                                {"GOLD BAR", 40, 0.09f, 1.8f, 16}, {"RUBY", 60, 0.06f, 0.4f, 9}, {"EMERALD", 80, 0.06f, 0.4f, 9}, {"DIAMOND", 120, 0.065f, 0.4f, 9}, {"GOLDEN APE", 220, 0.12f, 2.2f, 19}, {"ALARM CLOCK", 16, 0.08f, 0.6f, 12}, {"BEATING HEART", 300, 0.11f, 1.4f, 5}};
 
 int rollLoot(int tier, Rng& r) {
-    static const float w[4][L_COUNT] = {{30, 10, 18, 14, 14, 9, 3, 2, 0, 0, 0, 0}, {14, 5, 14, 12, 8, 14, 12, 13, 5, 3, 0, 0}, {5, 3, 4, 4, 3, 10, 10, 30, 14, 10, 7, 0}, {0, 0, 0, 0, 0, 5, 3, 34, 18, 16, 20, 4}};
+    static const float w[4][L_COUNT] = {{30, 10, 18, 14, 14, 9, 3, 2, 0, 0, 0, 0, 9, 0}, {14, 5, 14, 12, 8, 14, 12, 13, 5, 3, 0, 0, 8, 0}, {5, 3, 4, 4, 3, 10, 10, 30, 14, 10, 7, 0, 5, 0}, {0, 0, 0, 0, 0, 5, 3, 34, 18, 16, 20, 4, 0, 0}};
     const float* q = w[std::clamp(tier, 0, 3)];
     float s = 0;
     for (int i = 0; i < L_COUNT; ++i) s += q[i];
@@ -70,6 +72,31 @@ void drawLoot(Builder& b, int type, float t, uint32_t seed) {
     case L_RUBY: gem({1.0f, 0.12f, 0.18f}, 0.95f); break;
     case L_EMERALD: gem({0.15f, 0.95f, 0.35f}, 1.0f); break;
     case L_DIAMOND: gem({0.6f, 0.92f, 1.0f}, 1.15f); break;
+    case L_ALARM: {
+        const Mat red(M_PLAIN, {0.75f, 0.1f, 0.08f}, 0.25f);
+        b.cyl({0, 0, -0.028f}, {0, 0, 0.028f}, 0.062f, 0.062f, 20, red);
+        b.torus({0, 0, 0.028f}, Z, 0.058f, 0.007f, 20, 5, steel);
+        b.cyl({0, 0, 0.028f}, {0, 0, 0.0295f}, 0.054f, 0.054f, 20, Mat(M_PLAIN, vec3(0.92f, 0.9f, 0.8f)));
+        for (int i = 0; i < 12; ++i) { const float a = i * 0.5236f; b.box(vec3(std::sin(a) * 0.045f, std::cos(a) * 0.045f, 0.0305f), {0.0022f, 0.0022f, 0.001f}, Mat(M_PLAIN, vec3(0.05f)), 0); }
+        for (int i = 0; i < 2; ++i) { const float a = i ? t * 0.8f : t * 0.07f + 2, l = i ? 0.042f : 0.028f; b.tube({{0, 0, 0.032f}, {std::sin(a) * l, std::cos(a) * l, 0.032f}}, 0.0022f, 4, Mat(M_PLAIN, vec3(0.05f))); }
+        for (int i = -1; i <= 1; i += 2) { b.sphere({i * 0.036f, 0.066f, 0}, {0.026f, 0.022f, 0.026f}, steel, 6, 10); b.cyl({i * 0.036f, -0.05f, 0}, {i * 0.05f, -0.078f, 0}, 0.007f, 0.009f, 6, steel); }
+        b.tube({{-0.03f, 0.085f, 0}, {0, 0.108f, 0}, {0.03f, 0.085f, 0}}, 0.004f, 5, steel);
+        b.cyl({0, 0.06f, 0}, {0, 0.082f, 0}, 0.004f, 0.008f, 6, steel);
+        break;
+    }
+    case L_HEART: {   // it never stopped
+        const float k = std::fmod(t, 0.95f), p = 1 + 0.09f * std::exp(-k * 9) + 0.06f * std::exp(-std::fabs(k - 0.24f) * 14);
+        const Mat f(M_FLESH, vec3(0.85f, 0.35f, 0.35f), 0, 0.2f), v(M_FLESH, vec3(0.4f, 0.3f, 0.5f), 0, 0.12f), art(M_FLESH, vec3(1, 0.55f, 0.45f), 0, 0.12f);
+        b.sphere({0, 0, 0}, vec3(0.078f, 0.088f, 0.066f) * p, f, 10, 14);
+        b.sphere({0.022f, -0.05f, 0.012f}, vec3(0.05f, 0.056f, 0.046f) * p, f, 8, 12);
+        for (int i = -1; i <= 1; i += 2) b.sphere({i * 0.042f, 0.058f, 0}, vec3(0.04f, 0.034f, 0.036f) * p, v, 7, 10);
+        b.tube({{0, 0.06f, 0}, {0.004f, 0.12f, 0}, {0.04f, 0.145f, 0}, {0.075f, 0.12f, -0.01f}}, 0.018f, 8, art);
+        b.tube({{-0.03f, 0.07f, 0.01f}, {-0.045f, 0.12f, 0.015f}, {-0.075f, 0.14f, 0.02f}}, 0.013f, 7, v);
+        for (int i = 0; i < 6; ++i) { const float a = i * 1.047f; std::vector<vec3> c; for (int j = 0; j <= 5; ++j) { const float u = j / 5.0f, w = a + 0.5f * std::sin(u * 4 + i); c.push_back(vec3(std::cos(w) * 0.081f * std::sin(0.5f + u * 1.9f), 0.075f - u * 0.13f, std::sin(w) * 0.07f * std::sin(0.5f + u * 1.9f)) * p); } b.tube(c, 0.0035f, 4, i % 2 ? v : art); }
+        b.decal({0, 0, 0}, Y, Z, 0.55f, 0.55f, D_SOFT, {1, 0.12f, 0.08f}, 0.35f * (p - 0.95f) * 5, 1);
+        b.decal({0, 0, 0}, X, Y, 0.55f, 0.55f, D_SOFT, {1, 0.12f, 0.08f}, 0.35f * (p - 0.95f) * 5, 1);
+        break;
+    }
     default:   // a small golden ape on a block
         b.box({0, -0.105f, 0}, {0.07f, 0.02f, 0.06f}, Mat(M_WOOD, vec3(0.4f), 0, 0.3f), 0.006f);
         b.sphere({0, 0, 0}, {0.05f, 0.065f, 0.04f}, gold, 8, 12);
@@ -141,32 +168,19 @@ void Items::fill(const Map& m, Rng& r) {
         list.push_back(it);
     }
 }
-// one step of a ball that bounces and rolls; returns the speed it hit something with (0 = it did not)
-static float ballStep(float dt, const CollisionWorld& w, vec3& pos, vec3& vel, float r, float bounce, bool& rest) {
-    vel.y -= 9.8f * dt;
-    float hitSpeed = 0;
-    vec3 move = vel * dt;
-    for (int i = 0; i < 3; ++i) {
-        const float l = glm::length(move);
-        if (l < 1e-6f) break;
-        CastHit h;
-        if (!w.sphereCast(pos, r, move / l, l, h)) { pos += move; break; }
-        pos += move / l * std::max(0.0f, h.distance - 0.002f);
-        const float vn = glm::dot(vel, h.normal);
-        hitSpeed = std::max(hitSpeed, -vn);
-        vel -= h.normal * vn * (1 + (vn < -0.8f ? bounce : 0.0f));
-        vel -= (vel - h.normal * glm::dot(vel, h.normal)) * std::min(1.0f, 0.10f + dt * 6);
-        move = move * (1 - h.distance / l);
-        move -= h.normal * glm::dot(move, h.normal);
-        if (h.normal.y > 0.6f && glm::length(vel) < 0.25f) { rest = true; vel = vec3(0); break; }
-    }
-    vec3 push;
-    if (w.depenetrate(pos, r * 0.95f, push)) pos += push;
-    return hitSpeed;
-}
-void Items::update(float dt, const CollisionWorld& w, const Map& m, std::vector<Bang>& bangs) {
+void Items::update(float dt, const CollisionWorld& w, const Map& m, std::vector<Bang>& bangs, std::vector<GameEvent>* ev) {
     for (size_t i = 0; i < list.size(); ++i) {
         Item& it = list[i];
+        if (it.ring > 0) {   // wound up
+            const float was = it.ring;
+            it.ring = std::max(0.0f, it.ring - dt);
+            const bool loud = it.ring < kRing;
+            if (std::floor(was / 0.45f) != std::floor(it.ring / 0.45f)) {
+                if (loud) bangs.push_back({it.pos, 30, true});
+                if (ev) sfx(*ev, loud ? SND_BELL : SND_CLICK, it.pos, loud ? 0.9f : 0.35f, loud ? 2.1f : 1.8f);
+            }
+        }
+        if (it.type == L_ALARM && it.ring <= 0 && it.spent) it.type = L_SCRAP;   // it rang itself to pieces
         if (it.held >= 0 || it.rest) continue;
         const float hit = ballStep(dt, w, it.pos, it.vel, kLoot[it.type].radius, 0.35f, it.rest);
         if (hit > 1.0f && it.thrown) bangs.push_back({it.pos, kLoot[it.type].noise * std::min(1.4f, 0.35f + hit * 0.16f)});
@@ -198,93 +212,5 @@ void Items::draw(Builder& b, const std::vector<uint8_t>& vis, const vec3& eye, f
             const float k = std::pow(std::max(0.0f, std::sin(t * 1.7f + it.seed % 23)), 14.0f);
             if (k > 0.02f) { auto q = b.with(glm::inverse(b.xf)); b.billboard(it.pos + vec3(0, 0.05f, 0), eye, 0.16f * k, D_SPARK, {1, 0.95f, 0.8f}, 0.9f, 1); }
         }
-    }
-}
-
-// ---------------------------------------------------------------------------------------------- gore
-glm::mat4 Piece::move() const { return glm::translate(glm::mat4(1), pos) * glm::rotate(glm::mat4(1), angle, axis) * glm::translate(glm::mat4(1), -origin); }
-
-void Gore::burst(const vec3& p, const vec3& dir, int n, float speed, Rng& r) {
-    for (int i = 0; i < n && drops_.size() < 420; ++i) drops_.push_back({p + r.unit() * 0.05f, dir * speed * r.range(0.4f, 1.1f) + r.unit() * speed * 0.45f, r.range(0.004f, 0.014f), r.range(0.9f, 2.2f)});
-}
-void Gore::stain(const vec3& p, const vec3& n, float size, int layer, Rng& r) {
-    vec3 up = r.unit();
-    up -= n * glm::dot(up, n);
-    if (glm::length(up) < 0.1f) up = std::fabs(n.y) > 0.9f ? Z : Y;
-    if (stains_.size() >= 140) stains_.erase(stains_.begin());
-    stains_.push_back({p + n * (0.006f + 0.004f * r.f()), n, glm::normalize(up), size, 0, layer});
-}
-void Gore::update(float dt, const CollisionWorld& w, Rng& r) {
-    for (size_t i = 0; i < drops_.size();) {
-        Drop& d = drops_[i];
-        d.vel.y -= 9.8f * dt;
-        d.life -= dt;
-        const vec3 mv = d.vel * dt;
-        const float l = glm::length(mv);
-        CastHit h;
-        if (l > 1e-5f && w.raycast(d.pos, mv / l, l + 0.01f, h)) { if (r.chance(0.35f)) stain(h.point, h.normal, d.size * r.range(6, 16), D_BLOOD, r); d.life = 0; }
-        d.pos += mv;
-        if (d.life <= 0) { drops_[i] = drops_.back(); drops_.pop_back(); } else ++i;
-    }
-    for (Stain& s : stains_) s.age += dt;
-    for (size_t i = 0; i < pieces.size();) {
-        Piece& p = pieces[i];
-        p.age += dt;
-        if (p.heldBy < 0) {
-            bool rest = false;
-            const float hit = ballStep(dt, w, p.pos, p.vel, p.radius, 0.2f, rest);
-            p.angle += p.spin * dt;
-            p.spin *= hit > 0 ? 0.82f : 0.998f;
-            if (rest) p.spin = 0;
-            if (hit > 1.4f) { burst(p.pos, Y, 5, 1.2f, r); stain(p.pos - vec3(0, p.radius - 0.01f, 0), Y, r.range(0.35f, 0.7f), D_BLOOD, r); }
-        }
-        if (p.age < 5 && r.chance(dt * 14)) burst(vec3(p.move() * glm::vec4(p.origin, 1)), -Y, 1, 0.5f, r);
-        if (p.age > p.life || p.pos.y < -4) pieces.erase(pieces.begin() + (long)i); else ++i;
-    }
-}
-void Gore::stump(Builder& b, const vec3& p, const vec3& dir, float s) {
-    const vec3 up = std::fabs(dir.y) > 0.95f ? X : Y;
-    const vec3 z = glm::normalize(dir), x = glm::normalize(glm::cross(up, z)), y = glm::cross(z, x);
-    auto sc = b.with(glm::mat4(glm::vec4(x, 0), glm::vec4(y, 0), glm::vec4(z, 0), glm::vec4(p, 1)));
-    const Mat flesh(M_FLESH, vec3(0.9f), 0, 0.25f);
-    b.sphere({0, 0, 0}, vec3(0.085f, 0.085f, 0.04f) * s, flesh, 6, 10);
-    for (int i = 0; i < 6; ++i) { const float a = i * 1.047f; b.tube({vec3(std::cos(a), std::sin(a), 0) * 0.06f * s, vec3(std::cos(a + 0.3f) * 0.07f, std::sin(a + 0.3f) * 0.07f, 0.05f) * s, vec3(std::cos(a + 0.5f) * 0.055f, std::sin(a + 0.5f) * 0.055f - 0.02f, 0.085f + 0.02f * (i % 3)) * s}, 0.012f * s, 5, flesh); }
-    b.cyl({0, 0, 0}, vec3(0, 0, 0.09f) * s, 0.026f * s, 0.022f * s, 8, Mat(M_PLAIN, {0.85f, 0.8f, 0.66f}, 0.05f));
-    b.sphere(vec3(0, 0, 0.088f) * s, vec3(0.03f, 0.024f, 0.016f) * s, Mat(M_PLAIN, {0.85f, 0.8f, 0.66f}, 0.05f), 5, 8);
-}
-void Gore::draw(Builder& b, const vec3& eye) const {
-    for (const Drop& d : drops_) {
-        const vec3 v = glm::length(d.vel) > 0.1f ? glm::normalize(d.vel) : Y;
-        if (glm::length(d.pos - eye) > 16) continue;
-        b.cyl(d.pos - v * d.size * 2.6f, d.pos + v * d.size, d.size * 0.15f, d.size, 5, Mat(M_PLAIN, {0.2f, 0.006f, 0.01f}, 0.1f));
-    }
-    for (const Stain& s : stains_) if (glm::length(s.pos - eye) < 22) b.decal(s.pos, s.n, s.up, s.size, s.size, s.layer, vec3(1), 0.95f * smooth01((60 - s.age) / 10), 4);
-    for (const Piece& p : pieces) {
-        const glm::mat4 m = p.move();
-        const vec3 w(m * glm::vec4(p.origin, 1));
-        // the open end looks away from the middle of the piece
-        const Rig& rig = Rig::get(p.model);
-        vec3 mid(0);
-        if (p.keep & PART_HEAD && !(p.keep & PART_UPPER)) mid = rig.point(p.pose, rig.head());
-        else if (p.keep & PART_ARM_L && !(p.keep & PART_UPPER)) mid = rig.point(p.pose, rig.hand(0));
-        else if (p.keep & PART_ARM_R && !(p.keep & PART_UPPER)) mid = rig.point(p.pose, rig.hand(1));
-        else if (p.keep & PART_LOWER && !(p.keep & PART_UPPER)) mid = rig.point(p.pose, rig.hips()) - vec3(0, 0.05f, 0);
-        else mid = rig.point(p.pose, rig.chest());
-        const vec3 d = p.origin - mid;
-        stump(b, w, glm::mat3(m) * (glm::length(d) > 0.02f ? d : Y), p.keep & PART_UPPER || p.keep & PART_LOWER ? 1.25f : 0.85f);
-        if (p.hat && (p.keep & PART_HEAD)) { auto s = b.with(m * rig.hatFrame(p.pose)); drawHat(b, p.hat, 0); }
-    }
-}
-void Gore::addChars(std::vector<CharDraw>& out, const Map& m) const {
-    for (const Piece& p : pieces) {
-        if ((int)out.size() >= kMaxChars) return;
-        CharDraw c;
-        c.skin = p.skin;
-        Rig::get(p.model).skin(p.pose, c, p.keep, p.move());
-        c.center = p.pos;
-        c.blood = p.blood;
-        c.glow = 0.0f;
-        c.room = m.roomAt(p.pos);
-        out.push_back(c);
     }
 }

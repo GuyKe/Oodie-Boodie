@@ -120,6 +120,70 @@ void Dresser::poster(int side, float t, float y, int layer, float size) {
     b.decal({0, 0, 0.0f}, Z, glm::normalize(Y + X * g.range(-0.06f, 0.06f)), size, size, layer);
 }
 
+void Dresser::trail(std::vector<vec3> path) {
+    for (size_t i = 0; i + 1 < path.size(); ++i) {
+        const vec3 d = path[i + 1] - path[i];
+        const float len = glm::length(d);
+        const vec3 u = d / std::max(len, 0.01f), side(-u.z, 0, u.x);
+        const int n = std::max(1, (int)(len / 0.95f));
+        for (int k = 0; k < n; ++k) {
+            if (g.chance(0.12f)) continue;   // it lifted the body here
+            const vec3 c = path[i] + u * ((k + 0.5f) * len / n) + side * (0.10f * std::sin(k * 0.9f));
+            b.decal({c.x, 0.0065f, c.z}, Y, u, 0.75f * g.range(0.85f, 1.1f), len / n * 1.02f, D_TRAIL, vec3(1), g.range(0.85f, 1.0f));
+            if (g.chance(0.22f)) { const vec3 p = c + side * g.range(-0.5f, 0.5f); b.decal({p.x, 0.008f, p.z}, Y, u + side * g.range(-0.6f, 0.6f), 0.24f, 0.26f, D_HAND, vec3(0.9f), 0.9f, 4); }
+        }
+    }
+}
+void Dresser::details(int bodies, bool hang) {
+    b.fine = true;
+    // on the walls, above the furniture
+    for (int s = 0; s < 4 && R.s.wallUp.layer != M_ROCK; ++s) for (float t = g.range(1.0f, 2.2f); t < len(s) - 1.0f; t += g.range(1.8f, 3.4f)) {
+        const int k = g.i(prop::kFixtures);
+        static const float hw[prop::kFixtures] = {0.3f, 0.6f, 0.4f, 0.46f, 0.2f, 0.92f, 0.28f, 0.2f, 0.1f, 0.5f, 0.6f};
+        const float top = R.h - (R.s.ceiling == CEIL_PIPES ? 0.95f : 0.5f), y = k == 5 ? std::min(top, 2.55f) : k == 4 || k == 2 ? std::min(top, 2.35f) : k == 7 || k == 8 ? 1.45f : std::min(top - 0.4f, g.range(1.75f, 2.0f));
+        const vec3 p = wallPos(s, t, 0.3f);
+        bool busy = false;
+        if (y < 2.2f) for (const auto& q : taken) busy |= std::hypot(q.x - p.x, q.y - p.z) < q.z + hw[k];
+        if (!busy) wall(s, t, hw[k], 0, [&] { prop::fixture(b, k, g); }, y);
+    }
+    // on the floor
+    const float area = r.w() * r.d();
+    for (int i = 0; i < std::min(26, (int)(area / 7)); ++i) {
+        const vec3 p(g.range(r.x0 + 0.5f, r.x1 - 0.5f), 0.002f, g.range(r.z0 + 0.5f, r.z1 - 0.5f));
+        bool ok = true;
+        for (const auto& q : taken) ok &= std::hypot(q.x - p.x, q.y - p.z) > q.z + 0.12f;
+        if (ok) { auto s = b.at(p, g.range(0, 6.28f)); prop::litter(b, g); }
+    }
+    for (int i = 0; i < (int)(area / 90) + 1 && R.s.floor.layer != M_ROCK && R.s.floor.layer != M_SOIL; ++i) { const float x = g.range(r.x0 + 1.2f, r.x1 - 1.2f), z = g.range(r.z0 + 1.2f, r.z1 - 1.2f); at(x, z, 0.24f, 0, [&] { prop::drain(b); }); }
+    b.fine = false;
+    // the dead
+    if (hang) for (int i = 0, tries = 0; i < 2 && tries < 30; ++tries) {
+        const float x = g.range(r.x0 + 1.4f, r.x1 - 1.4f), z = g.range(r.z0 + 1.4f, r.z1 - 1.4f);
+        if (at(x, z, 0.7f, g.range(0, 6.28f), [&] { if (i) { auto s = b.at({0, R.h - (R.s.ceiling == CEIL_PIPES ? 0.35f : 0.02f), 0}); prop::hooks(b, std::max(0.3f, R.h - 2.9f), g); } b.decal({0, 0.007f, 0}, Y, Z, 1.5f, 1.5f, D_POOL, vec3(0.85f), 1, 4); })) { if (!i) m.mark("body2", {x, 0.35f, z}, g.range(-3, 3)); ++i; }
+    }
+    for (int i = 0, tries = 0; i < bodies && tries < bodies * 25; ++tries) {
+        const int kind = g.chance(0.5f) ? 0 : g.chance(0.45f) ? 3 : g.chance(0.6f) ? 1 : 4;
+        const float a = g.range(0, 6.28f);
+        if (kind == 0) {
+            const int s = g.i(4);
+            const float t = offRib(*this, s, g.range(0.8f, len(s) - 0.8f), 0.5f);
+            if (wall(s, t, 0.45f, 0.30f, [&] {
+                    b.decal({0.02f, 0.80f, -0.293f}, Z, Y, 0.85f, 0.95f, D_BLOOD, vec3(0.9f), 1, 4);
+                    b.decal({0, 0.42f, -0.291f}, Z, Y, 0.75f, 0.85f, D_DRIP, vec3(0.9f), 0.9f, 4);
+                    b.decal({0.05f, 0.007f, 0.15f}, Y, Z, 1.5f, 1.3f, D_POOL, vec3(0.85f), 1, 4);
+                })) { m.mark("body0", wallPos(s, t, 0.2f), yaw(s)); ++i; }
+        } else {
+            const float x = g.range(r.x0 + 1.2f, r.x1 - 1.2f), z = g.range(r.z0 + 1.2f, r.z1 - 1.2f);
+            if (at(x, z, 0.6f, a, [&] {
+                    if (kind == 4) { prop::bodyBag(b, g); return; }
+                    b.decal({0, 0.007f, 0}, Y, Z, 1.7f, 1.6f, D_POOL, vec3(0.85f), 1, 4);
+                    b.decal({0.3f, 0.009f, -0.7f}, Y, -Z, 1.3f, 1.6f, D_SPRAY, vec3(0.85f), 0.95f, 4);
+                    if (kind == 3) for (int k = 0; k < 3; ++k) { std::vector<vec3> p; float w = 3.14f + g.range(-0.7f, 0.7f); vec3 q(0, 0.03f, -0.12f); for (int j = 0; j < 12; ++j) { p.push_back(q); w += g.range(-0.9f, 0.9f); q += vec3(std::sin(w), 0, std::cos(w)) * 0.075f; q.y = 0.022f; } b.tube(p, 0.019f, 6, Mat(M_FLESH, vec3(0.9f, 0.55f, 0.5f), 0, 0.15f)); }
+                })) { if (kind != 4) m.mark(kind == 3 ? "body3" : "body1", {x, 0, z}, a); ++i; }
+        }
+    }
+}
+
 namespace dress {
 void corridor(Dresser& d) {
     Builder& b = d.b;
@@ -495,6 +559,9 @@ void lair(Dresser& d) {
     d.at(c.x + 2, c.z - 3, 2.0f, 0, [&] { prop::growth(b, 1.7f, g); for (int i = 0; i < 5; ++i) { auto s = b.at({g.range(-1.5f, 1.5f), 0.1f, g.range(-1.5f, 1.5f)}); prop::bones(b, g); } });
     d.m.lampAt({c.x + 2, 1.2f, c.z - 3}, {1.0f, 0.3f, 0.15f}, 4.5f, 13, 0.4f);
     for (int i = 0; i < 4; ++i) d.drop(c.x + 2 + std::cos(i * 1.57f) * 2.4f, 0.2f, c.z - 3 + std::sin(i * 1.57f) * 2.4f, 3);
+    d.at(c.x - 3.2f, c.z + 2.4f, 1.0f, 0, [&] { prop::altar(b, g); });
+    d.m.mark("heart", {c.x - 3.2f, 0.66f, c.z + 2.4f}, 0);
+    d.m.lampAt({c.x - 3.2f, 1.5f, c.z + 2.4f}, {1.0f, 0.18f, 0.10f}, 1.8f, 9, 0.2f);
     d.many(4, 0.7f, [&] { prop::rubble(b, 0.7f, g); });
     d.many(6, 0.45f, [&] { prop::bones(b, g); });
     d.many(3, 0.8f, [&] { b.cyl({0, -0.1f, 0}, {0.05f, g.range(1.0f, 1.9f), 0}, 0.4f, 0.03f, 7, d.R.s.wallUp, false); b.cbox({0, 0.4f, 0}, {0.25f, 0.4f, 0.25f}); });

@@ -2,6 +2,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <memory>
 
 #include "audio/audio.h"
 #include "locomotion/arm_locomotion.h"
@@ -198,6 +199,68 @@ static void testHusk() {
         }
         check(out == 0, "the kill works in " + std::to_string(n) + " random places");
     }
+    {   // the body and the loot stay where the player died
+        Sim s(14);
+        s.look = {1, 0, 0};
+        s.go({24, 0.5f, 54});
+        s.g.pack() = {L_GOLD, L_RUBY};
+        s.g.husk().walk.pos = {24.6f, 0, 54};
+        vec3 w(0);
+        for (int i = 0; i < 90 * 9; ++i) { s.step(); if (s.g.caught()) w = s.g.husk().wallPoint; else if (i > 20) break; }
+        size_t bodies = s.g.gore().pieces.size();
+        s.step(200);
+        int gold = 0, ruby = 0;
+        for (const Item& it : s.g.items().list) if (it.spot == -1 && xzDist(it.pos, w) < 3) { gold += it.type == L_GOLD; ruby += it.type == L_RUBY; }
+        check(bodies >= 2 && xzDist(s.g.gore().pieces[0].pos, w) < 2.5f, "your body lies where the Husk threw you");
+        check(gold == 1 && ruby == 1, "and what you carried lies next to it");
+        check(s.g.gore().stains() > 20, "with blood up the wall");
+        for (int i = 0; i < 400; ++i) s.step();
+        bool ok = true;
+        for (const Piece& q : s.g.gore().pieces) ok &= std::isfinite(q.pos.x) && q.pos.y > -0.1f && q.pos.y < 1.2f && std::fabs(glm::length(q.rot) - 1) < 1e-2f;
+        check(ok, "it comes to rest on the floor");
+    }
+    {   // the alarm clock: wound up in the hand, rings where it lands
+        Sim s(15);
+        s.go({40, 0.5f, 54});
+        s.g.husk().walk.pos = {52, 0, 54};
+        s.g.husk().state = Husk::WANDER;
+        Item it;
+        it.type = L_ALARM;
+        it.pos = s.in.hands[1].pos;
+        s.g.items().list.push_back(it);
+        s.in.hands[1].squeeze = 1;
+        s.step(2);
+        check(s.g.handItem(1) >= 0, "an alarm clock can be picked up");
+        s.in.hands[1].trigger = 1;
+        s.step(2);
+        s.in.hands[1].trigger = 0;
+        int k = s.g.handItem(1);
+        check(k >= 0 && s.g.items().list[k].ring > kRing, "the trigger winds it up");
+        s.in.hands[1].squeeze = 0;
+        s.step(2);
+        for (Item& q : s.g.items().list) if (q.type == L_ALARM && q.ring > 0) { q.pos = {58, 1.0f, 54}; q.vel = vec3(0); q.rest = false; }
+        s.step((int)(kFuse * 90) + 60);
+        check(s.g.husk().state != Husk::WANDER && s.saw(GameEvent::Sfx, SND_BELL), "it rings and the Husk comes for it");
+        for (int i = 0; i < 90 * 11 && !s.g.caught(); ++i) s.step();
+        int left = 0;
+        for (const Item& q : s.g.items().list) left += q.ring > 0;
+        check(left == 0, "then it is broken");
+    }
+    {   // the heart in the nest is worth a lot and will not be quiet
+        Sim s(16);
+        const Marker* n = s.g.map().marker("heart");
+        int k = -1;
+        for (size_t i = 0; i < s.g.items().list.size(); ++i) if (s.g.items().list[i].type == L_HEART) k = (int)i;
+        check(n && k >= 0 && glm::length(s.g.items().list[k].pos - n->pos) < 0.5f, "a beating heart lies in the nest");
+        s.go({40, 0.5f, 54});
+        s.g.pack() = {L_HEART};
+        s.g.husk().walk.pos = {45, 0, 54};
+        s.g.husk().walk.path.clear();
+        s.g.husk().state = Husk::WANDER;
+        s.seen.clear();
+        for (int i = 0; i < 100 && s.g.husk().state == Husk::WANDER; ++i) s.step();
+        check(s.g.husk().state != Husk::WANDER, "its beat gives you away when the Husk is near");
+    }
     {   // thrown rocks are a decoy
         Sim s(5);
         const Map& m = s.g.map();
@@ -308,6 +371,67 @@ static void testMatch() {
         m.timer = 0.01f;
         for (int i = 0; i < 200 && s.g.zone() != Z_LOBBY; ++i) s.step();
         check(s.g.zone() == Z_LOBBY && m.state == Match::LOBBY, "and everybody returns to the vote");
+    }
+    {   // the player as the monster: smashing, biting, throwing
+        Sim s(11);
+        toRound(s, 0);
+        Match& m = s.g.match();
+        m.timer = 0.01f;
+        s.step(3);
+        const Rig& rig = Rig::get(MODEL_PLAYER);
+        const vec3 p = s.g.map().nav.nearest(s.g.map().rooms[0].r.mid());
+        auto take = [&](int v) {
+            Ape& a = m.apes[v];
+            s.look = {0, 0, -1};
+            s.go(p + Y * 1.1f);
+            a.walk.pos = p + vec3(0, 0, -0.7f);
+            a.walk.path.clear();
+            a.walk.yaw = 0;
+            a.gait = Gait();
+            for (HandIn& h : s.in.hands) h.squeeze = h.trigger = 0;
+            s.step(2);
+            s.in.hands[0].pos = rig.point(a.pose, rig.chest()) + Y * 0.05f;
+            s.in.hands[0].squeeze = 1;
+            s.step(40);
+            return a.holder == 0;
+        };
+        check(take(1), "one hand is enough to hold somebody");
+        for (int i = 0; i < 40 && m.apes[1].alive; ++i) { s.in.hands[0].pos.y -= 0.075f; s.step(); }
+        check(!m.apes[1].alive && m.apes[0].kills == 1, "slammed on the floor, a body bursts");
+        check(s.g.gore().pieces.size() >= 5 && s.g.gore().bits() > 10 && s.g.gore().ropes() >= 3, "into five pieces, chunks and guts");
+        check(take(2), "the next one");
+        s.in.hands[0].pos = s.in.head + vec3(0, -0.42f, -0.24f);
+        s.step(30);
+        check(m.apes[2].alive, "close to the mouth nothing happens yet");
+        s.in.hands[1].trigger = 1;
+        s.step(3);
+        check(!m.apes[2].alive && !(m.apes[2].parts & PART_HEAD), "the trigger shuts the jaw: the head is gone");
+        check(s.saw(GameEvent::Sfx, SND_CRUNCH), "with a crunch");
+        // a torn arm bleeds and leaves a trail
+        Ape& w = m.apes[3];
+        m.rip(3, RIP_ARM_L, {1, 0, 0}, s.g.gore(), *std::make_unique<Rng>(4), *std::make_unique<std::vector<GameEvent>>(), 0);
+        const size_t before = s.g.gore().stains();
+        w.walk.pos = p + vec3(0, 0, 6);
+        s.step(200);
+        check(w.alive && s.g.gore().stains() > before, "who loses an arm leaves a trail of blood");
+        // hit by a flying limb
+        Ape& t = m.apes[4];
+        t.stun = 0;
+        s.step(1);
+        Piece q;
+        q.keep = PART_ARM_L;
+        q.pose = t.pose;
+        q.limbs = t.in;
+        q.origin = q.wound = q.pos = t.eye - Y * 0.25f;
+        q.vel = {5, 0, 0};
+        q.age = 0.2f;
+        s.g.gore().add(q);
+        s.step(1);
+        check(t.stun > 1, "a thrown limb knocks somebody down");
+        for (int i = 0; i < 90 * 20; ++i) s.step();
+        bool ok = true;
+        for (const Piece& a : s.g.gore().pieces) ok &= std::isfinite(a.pos.x + a.pos.y + a.pos.z) && a.pos.y > -0.2f && s.g.map().roomAt({a.pos.x, 0.5f, a.pos.z}) >= 0;
+        check(ok, "the pieces stay in the map");
     }
     {   // a bot monster plays a whole round on every map
         for (int k = 0; k < btm::kMaps; ++k) {
@@ -458,6 +582,36 @@ static void testMisc() {
         check(loadSave(f, c) && c.coins == 0 && c.hat == 0 && c.monster == 0 && c.music <= 1 && c.name == "APE", "a damaged save file is repaired");
         std::remove(f);
         check(!loadSave(f, c), "no save file is no problem");
+    }
+    {   // contracts
+        Sim s(17);
+        const vec3 bowl = s.g.map(0).marker("sell")->pos;
+        const Contract c = kContract[0];
+        const int before = s.g.save().coins;
+        s.g.pack().assign((size_t)c.count, c.loot);
+        s.g.sellPack();
+        check(s.g.save().contracts == 1 && s.g.save().contract == 1 && s.g.save().coins == before + c.count * kLoot[c.loot].value + c.reward, "a filled contract pays its bonus");
+        const char* f = "contract_test.txt";
+        Save b;
+        s.g.save().progress = 2;
+        check(storeSave(f, s.g.save()) && loadSave(f, b) && b.contract == 1 && b.contracts == 1 && b.progress == 2, "contracts are kept in the save file");
+        std::remove(f);
+        (void)bowl;
+    }
+    {   // the dead, the vermin, the drips: no trouble in any map
+        static Sim s(18);
+        for (int z = 0; z < Z_COUNT; ++z) {
+            const Map& m = s.g.map(z);
+            Ambient a;
+            a.build(m, 9);
+            std::vector<GameEvent> ev;
+            const vec3 eye = m.rooms[m.rooms.size() / 2].r.mid() + Y;
+            for (int i = 0; i < 90 * 20; ++i) a.update(1 / 90.0f, m, eye, false, ev);
+            if (z == Z_LOBBY) { check(a.bodies().empty() && a.rats() == 0, "the lobby is clean"); continue; }
+            int out = 0;
+            for (const auto& q : a.bodies()) { if (q.room < 0) ++out; for (const glm::mat4& w : q.pose.world) (void)w; }
+            check(a.bodies().size() >= 4 && out == 0 && ev.size() < 400, m.name + ": " + std::to_string(a.bodies().size()) + " bodies, " + std::to_string(a.rats()) + " rats");
+        }
     }
     {   // rigs
         for (int k = 0; k < MODEL_COUNT; ++k) {

@@ -30,7 +30,7 @@ void main() {
         return;
     }
     vec3 c = t.rgb;
-    if ((vMat.y & 2u) == 0u) { vec3 gn = normalize(vN); c = shade(vPos, gn, gn, eye, t.rgb, (vMat.y & 4u) != 0u ? 0.34 : 0.8, 0.0, 0.0); }
+    if ((vMat.y & 2u) == 0u) { vec3 gn = normalize(vN); c = shade(vPos, gn, gn, eye, t.rgb, (vMat.y & 4u) != 0u ? 0.46 : 0.8, 0.0, 0.0); }
     else c *= 1.0 + float(vMat.z) / 32.0;
     oCol = vec4(finish(c, vPos, eye) * t.a, t.a);
 }

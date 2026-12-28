@@ -292,7 +292,7 @@ void Map::ceilingOf(int id) {
                 b.lathe(q - vec3(0, 0.2f, 0), {{0.09f, 0.16f}, {0.23f, 0.085f}, {0.29f, 0.0f}}, 14, Mat(M_PLAIN, vec3(0.9f)));
                 b.sphere(q - vec3(0, 0.12f, 0), vec3(0.07f), bulb, 6, 8);
             }
-            if (dead) continue;
+            if (dead) { mark("dead", p - vec3(0, 0.15f, 0)); continue; }
             const float low = S.lamp == LAMP_HANG ? std::min(1.2f, h * 0.22f) + 0.25f : 0.22f;
             Lamp l;
             l.pos = p - vec3(0, low, 0);
@@ -392,7 +392,8 @@ void Map::finish() {
     auto put = [&](const std::vector<uint32_t>& idx, const std::vector<uint32_t>& tags, bool blend) {
         for (size_t t = 0; t < tags.size(); ++t) {
             const vec3 c = (mesh.v[idx[t * 3]].pos + mesh.v[idx[t * 3 + 1]].pos + mesh.v[idx[t * 3 + 2]].pos) / 3.0f;
-            const uint64_t key = ((uint64_t)tags[t] << 16) | ((uint64_t)((int)std::floor(c.x / 10) & 255) << 8) | (uint64_t)((int)std::floor(c.z / 10) & 255);
+            const float cs = tags[t] >> 14 & 1 && (tags[t] & 0xffff) != 0xffff ? 6.0f : 10.0f;
+            const uint64_t key = ((uint64_t)tags[t] << 16) | ((uint64_t)((int)std::floor(c.x / cs) & 255) << 8) | (uint64_t)((int)std::floor(c.z / cs) & 255);
             auto& bk = buckets[key];
             auto& v = blend ? bk.second : bk.first;
             v.insert(v.end(), idx.begin() + t * 3, idx.begin() + t * 3 + 3);
@@ -407,6 +408,7 @@ void Map::finish() {
     for (auto& [k, v] : buckets) {
         Chunk c;
         c.roomA = (int16_t)((k >> 16) & 0xffff);
+        if (c.roomA >= 0 && c.roomA & 0x4000) { c.fine = true; c.roomA &= 0x3fff; }
         c.roomB = (int16_t)(k >> 32);
         c.lo = vec3(1e9f);
         c.hi = vec3(-1e9f);

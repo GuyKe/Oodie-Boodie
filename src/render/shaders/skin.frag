@@ -28,12 +28,18 @@ void main() {
     vec3 gn = ln > 1e-3 ? vN / ln : fn;
     vec3 n = raw > 0.5 ? gn : bump(gn, vPos, vUv, nt);
     float rough = 0.78 - P.params.z * 0.45;
-    if (P.params.y > 0.0) {
-        float b = smoothstep(1.0 - P.params.y, 1.05 - P.params.y, vnoise(vRest * 9.0) * 0.7 + vnoise(vRest * 31.0) * 0.3);
+    float fuzz = P.params.x * (1.0 - raw);   // wet or torn skin has no soft rim
+    if (P.params.y > 0.0 || P.wound.w > 0.0) {
+        // spatter everywhere, and fur that is soaked around the wound with fingers of blood running from it
+        float near = P.wound.w > 0.0 ? exp(-max(0.0, distance(vPos, P.wound.xyz) / P.wound.w - 0.45) * 1.9) : 0.0;
+        float a = clamp(P.params.y * 0.62 + near * 0.72, 0.0, 1.0);
+        float k = vnoise(vRest * vec3(17.0, 6.0, 17.0)) * 0.55 + vnoise(vRest * 38.0) * 0.30 + vnoise(vRest * 95.0) * 0.15;
+        float b = smoothstep(1.0 - a, 1.07 - a, k + 0.02);
         albedo = mix(albedo, vec3(0.055, 0.003, 0.004), b * 0.94);
         rough = mix(rough, 0.34, b);
+        fuzz *= 1.0 - b;
     }
-    if (raw > 0.0) { albedo = mix(albedo, vec3(0.10, 0.008, 0.01) * (0.6 + 0.8 * vnoise(vPos * 60.0)), raw); rough = mix(rough, 0.3, raw); }
-    vec3 c = shade(vPos, gn, n, eye, albedo, rough, 0.0, P.params.x) + texture(uTex[2], vUv).rgb * P.tint.w;
+    if (raw > 0.0) { albedo = mix(albedo, vec3(0.075, 0.004, 0.006) * (0.3 + 1.1 * vnoise(vPos * 70.0)), raw); rough = mix(rough, 0.5, raw); }
+    vec3 c = shade(vPos, gn, n, eye, albedo, rough, 0.0, fuzz) + texture(uTex[2], vUv).rgb * P.tint.w;
     oCol = vec4(finish(c, vPos, eye), 1.0);
 }

@@ -29,6 +29,8 @@ struct Dresser {
     void drop(float x, float y, float z, int tier) { m.lootAt({x, y, z}, tier); }
     void floorLoot(int n);
     void webs(int n);
+    void details(int bodies, bool hooks = false);   // the second pass: fixtures, litter, the dead
+    void trail(std::vector<glm::vec3> path);        // something was dragged here
     void poster(int side, float t, float y, int layer, float size = 0.9f);
 };
 Style safeStyle();

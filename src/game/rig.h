@@ -41,6 +41,8 @@ public:
     int chest() const { return chest_; }
     int hips() const { return hips_; }
     float eyeHeight() const { return eye_.y; }
+    void droop(RigPose& p, const glm::vec3& down, float k) const;                  // a head nobody holds up any more
+    void pull(RigPose& p, int part, const glm::vec3& d) const;                     // moves one part away from the body: the skin between them stretches
     glm::vec3 headTop(const RigPose& p) const;             // hats sit here (use world[head()] for the rotation)
     glm::mat4 hatFrame(const RigPose& p) const;            // origin on the crown, +y up, +z forward
 

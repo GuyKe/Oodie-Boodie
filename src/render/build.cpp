@@ -44,7 +44,7 @@ void Builder::idx(uint32_t a, uint32_t b, uint32_t c) {
     m_->solid.push_back(a);
     m_->solid.push_back(b);
     m_->solid.push_back(c);
-    if (tag) solidTag.push_back((uint32_t)(uint16_t)roomA | ((uint32_t)(uint16_t)roomB << 16));
+    if (tag) solidTag.push_back(tagNow());
 }
 vec2 Builder::project(const vec3& local, const vec3& n, const Mat& m) const {
     vec3 p = local, a = glm::abs(n), nn = n;
@@ -274,10 +274,10 @@ void Builder::decalQuad(const vec3 p[4], int layer, const vec3& col, float alpha
         v.mat[2] = (uint8_t)std::clamp(glow * 32.0f, 0.0f, 255.0f);
     }
     for (int k : {0, 1, 2, 0, 2, 3}) m_->blend.push_back(i[k]);
-    if (tag) for (int k = 0; k < 2; ++k) blendTag.push_back((uint32_t)(uint16_t)roomA | ((uint32_t)(uint16_t)roomB << 16));
+    if (tag) for (int k = 0; k < 2; ++k) blendTag.push_back(tagNow());
 }
 void Builder::decal(const vec3& c, const vec3& n, const vec3& up, float w, float h, int layer, const vec3& col0, float alpha, int flags, float glow) {
-    const glm::vec3 col = col0 * (layer == D_BLOOD || layer == D_SMEAR || layer == D_HAND ? 0.5f : 1.0f);
+    const glm::vec3 col = col0 * (layer == D_BLOOD || layer == D_SMEAR || layer == D_HAND || (layer > D_POOL && layer != D_TRAIL) ? 0.5f : layer == D_POOL ? 0.85f : 1.0f);
     const vec3 r = unit(glm::cross(up, n)) * (w * 0.5f), u = unit(glm::cross(n, r)) * (h * 0.5f), o = c + n * 0.004f;
     const vec3 p[4] = {o - r - u, o + r - u, o + r + u, o - r + u};
     decalQuad(p, layer, col, alpha, flags, glow);

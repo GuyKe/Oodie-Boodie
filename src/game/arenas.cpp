@@ -176,7 +176,7 @@ void btm::buildArena(Map& m, int which) {
         m.door(38, 32, true, 3, 3); m.door(48, 28, true, 3, 3); m.door(52, 32, true, 2.4f, 2.6f); m.door(46, 38, false, 2.4f, 2.6f);
     }
     m.shell();
-    for (auto& [id, f] : todo) { Dresser d(m, id); d.loot = 0; f(d); }
+    for (auto& [id, f] : todo) { Dresser d(m, id); d.loot = 0; f(d); const float a = d.r.w() * d.r.d(); d.details(a > 260 ? 2 : m.rng.chance(a > 80 ? 0.8f : 0.4f) ? 1 : 0, which == 1 && a > 60 && a < 160 && m.rng.chance(0.4f)); }
     m.loot.clear();
     m.finish();
 }

@@ -269,8 +269,14 @@ int runRenderScene(int argc, char** argv) {
             s.step(2);
             for (int i = 0; i < 40; ++i) { s.in.hands[0].pos += vec3(0, 0.009f, 0); s.in.hands[1].pos += vec3(0, 0.009f, 0); s.step(); }
             const vec3 d = kind == 0 ? vec3(1, 0.1f, 0) : kind == 1 ? vec3(0.1f, 1, 0) : vec3(0, -1, 0);
-            for (int i = 0; i < 90 && v.parts == PART_ALL; ++i) { s.in.hands[0].pos -= d * 0.005f; s.in.hands[1].pos += d * 0.005f; s.step(); }
-            s.step(5);
+            const char mode = n.size() > 4 ? n[4] : 'w';   // rip0s = just before it gives, rip0w60 = 60 frames after, rip0b = bitten, rip0f = smashed on the floor
+            if (mode == 'b') { s.in.hands[0].pos = s.in.head + vec3(0, -0.42f, -0.24f); s.in.hands[1].squeeze = 0; s.step(12); s.in.hands[1].trigger = 1; s.step(14); }
+            else if (mode == 'f') { s.in.hands[1].squeeze = 0; s.in.hands[0].pos += vec3(0, 0.1f, -0.35f); s.step(5); for (int i = 0; i < 20 && v.alive; ++i) { s.in.hands[0].pos.y -= 0.075f; s.step(); } s.in.hands[0].pos = s.in.head + vec3(0.4f, -0.4f, -0.1f); s.look = glm::normalize(vec3(0, -0.75f, -1)); s.step((int)num(5)); }
+            else {
+                for (int i = 0; i < (mode == 's' ? 27 : 90) && v.parts == PART_ALL; ++i) { s.in.hands[0].pos -= d * 0.005f; s.in.hands[1].pos += d * 0.005f; s.step(); }
+                if (mode == 'w' && num(5) > 20) s.look = glm::normalize(vec3(0, -0.5f, -1));
+                s.step(mode == 's' ? 1 : 5 + (int)num(5));
+            }
         } else if (n.rfind("victim", 0) == 0) {   // victim2.0 = seconds after being caught
             toMatch(2, 1);
             Match& m = s.g.match();
@@ -278,11 +284,42 @@ int runRenderScene(int argc, char** argv) {
             s.go(p + vec3(0, 0.45f, 0));
             m.apes[2].walk.pos = p + vec3(0, 0, -0.8f);
             for (int i = 0; i < (int)(num(6) * 90); ++i) s.step();
-        } else { LOGE("no scene called %s", n.c_str()); return 1; }
+        } else if (n.rfind("corpse", 0) == 0) {   // corpse12 = the dead ape no. 12, seen from the side it faces
+            const auto& all = s.g.ambient().bodies();
+            LOGI("%zu bodies", all.size());
+            const auto& q = all[(size_t)num(6) % all.size()];
+            const vec3 f = glm::normalize(flat(vec3(q.pose.world[Rig::get(MODEL_PLAYER).chest()][2])) + vec3(1e-3f, 0, 0));
+            const vec3 c = q.pos - vec3(0, 0.2f, 0);
+            for (float a : {0.5f, -0.6f, 1.4f, -1.5f, 2.4f, 3.1f}) { const vec3 d(f.x * std::cos(a) - f.z * std::sin(a), 0, f.x * std::sin(a) + f.z * std::cos(a)); s.look = glm::normalize(-d * 1.6f - vec3(0, 0.65f, 0)); s.go(c + d * 1.6f + vec3(0, 0.65f, 0)); if (!s.g.map().bakeWorld.blocked(s.in.head, c)) break; }
+            s.step(3);
+        } else if (n == "own") {   // back at the place where the Husk killed the player
+            s.g.pack() = {L_GOLD, L_DIAMOND, L_RUBY};
+            s.look = {1, 0, 0};
+            s.go({24, 0.5f, 54});
+            s.g.husk().walk.pos = {24.6f, 0, 54};
+            s.step(2);
+            const vec3 w = [&] { while (s.g.caught()) { if (s.g.husk().scareT > 6) break; s.step(); } return s.g.husk().wallPoint + s.g.husk().wallNormal * 2.6f; }();
+            const vec3 b = s.g.husk().wallPoint;
+            for (int i = 0; i < 400; ++i) s.step();
+            s.g.setHusk(false);
+            s.go({w.x, 1.2f, w.z});
+            s.look = glm::normalize(vec3(b.x, 0.5f, b.z) - s.in.head);
+            s.step(3);
+        } else if (n == "nest") { s.g.setHusk(false); const Marker* k = s.g.map().marker("heart"); s.go(k->pos + vec3(1.1f, 0.55f, 1.3f)); s.look = glm::normalize(k->pos - s.in.head); s.step(10); }
+        else if (n == "contracts") { const Marker* k = s.g.map().marker("contracts"); s.go(k->pos + vec3(2.2f, 0, 0)); s.look = {-1, 0, 0}; s.step(5); }
+        else if (n == "sellboard") { const Marker* k = s.g.map().marker("sellboard"); s.go(k->pos + vec3(0, 0, 2.6f)); s.look = {0, 0, -1}; s.step(5); }
+        else if (n.rfind("at:", 0) == 0) { float v[6] = {}; std::sscanf(n.c_str() + 3, "%f,%f,%f,%f,%f,%f", v, v + 1, v + 2, v + 3, v + 4, v + 5); s.g.setHusk(false); s.go({v[0], v[1], v[2]}); s.look = glm::normalize(vec3(v[3], v[4], v[5]) - s.in.head); s.step(200); }
+        else { LOGE("no scene called %s", n.c_str()); return 1; }
         SceneFrame f;
         if (!third) { cam = s.in.head; at = cam + s.look; }
         st.camera(f, cam, at, 0.70f);
         MeshData dyn;
+        {   // what a frame costs the processor
+            const auto t0 = std::chrono::steady_clock::now();
+            for (int i = 0; i < 20; ++i) { SceneFrame q; st.camera(q, cam, at, 0.70f); s.g.picture(q, dyn); }
+            const auto t1 = std::chrono::steady_clock::now();
+            LOGI("%s: picture %.2f ms dynamic", n.c_str(), std::chrono::duration<double, std::milli>(t1 - t0).count() / 20);
+        }
         s.g.picture(f, dyn);
         LOGI("%s: %zu dynamic vertices, %zu characters", n.c_str(), dyn.v.size(), f.chars.size());
         st.r.updateDynamic(std::move(dyn));

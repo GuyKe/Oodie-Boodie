@@ -699,4 +699,136 @@ void lantern(Builder& b) {
     b.decal({0, 0.1f, 0}, Z, Y, 0.9f, 0.9f, D_SOFT, {1, 0.65f, 0.3f}, 0.5f, 1);
     b.decal({0, 0.1f, 0}, X, Y, 0.9f, 0.9f, D_SOFT, {1, 0.65f, 0.3f}, 0.5f, 1);
 }
+void bodyBag(Builder& b, Rng& r) {
+    const Mat bag(M_RUBBER, r.chance(0.5f) ? vec3(0.13f, 0.14f, 0.15f) : vec3(0.34f, 0.36f, 0.30f), 0.15f, 0.8f);
+    shadow(b, 0.9f, 2.0f, 0.7f);
+    b.sphere({0, 0.11f, -0.62f}, {0.17f, 0.13f, 0.19f}, bag, 8, 12);
+    b.sphere({0, 0.13f, -0.18f}, {0.27f, 0.17f, 0.42f}, bag, 9, 14);
+    b.sphere({0.02f, 0.10f, 0.35f}, {0.22f, 0.13f, 0.40f}, bag, 8, 12);
+    for (int e = -1; e <= 1; e += 2) b.sphere({e * 0.21f, 0.08f, 0.0f}, {0.08f, 0.07f, 0.40f}, bag, 6, 9);
+    std::vector<vec3> z;
+    for (int i = 0; i <= 14; ++i) { const float t = i / 14.0f; z.push_back({0.012f * std::sin(i * 2.0f), 0.18f + 0.115f * std::sin(3.14f * std::min(1.0f, 0.15f + t * 0.95f)), -0.72f + t * 1.35f}); }
+    b.tube(z, 0.008f, 4, Steel, false);
+    b.box({0.10f, 0.24f, 0.32f}, {0.035f, 0.002f, 0.022f}, White, 0);
+    b.decal({0.1f, 0.008f, 0.1f}, Y, Z, 1.2f, 1.5f, D_POOL, vec3(0.8f), 0.95f, 4);
+    b.cbox({0, 0.1f, -0.1f}, {0.2f, 0.1f, 0.6f});
+}
+void drain(Builder& b) {
+    b.decal({0, 0.004f, 0}, Y, Z, 1.6f, 1.6f, D_STAIN, vec3(0.7f), 0.8f);
+    b.box({0, 0.004f, 0}, {0.19f, 0.006f, 0.19f}, Dark, 0.003f);
+    b.box({0, 0.0075f, 0}, {0.16f, 0.004f, 0.16f}, Black, 0);
+    for (int i = -4; i <= 4; ++i) b.box({i * 0.036f, 0.010f, 0}, {0.008f, 0.004f, 0.16f}, Steel, 0.001f);
+}
+void litter(Builder& b, Rng& r) {
+    const vec3 cols[5] = {{0.7f, 0.1f, 0.1f}, {0.1f, 0.3f, 0.65f}, {0.2f, 0.5f, 0.2f}, {0.85f, 0.7f, 0.2f}, {0.7f, 0.7f, 0.72f}};
+    const vec3 c = cols[r.i(5)];
+    switch (r.i(9)) {
+    case 0: { b.cyl({-0.055f, 0.032f, 0}, {0.055f, 0.032f, 0}, 0.032f, 0.032f, 10, Mat(M_PLAIN, c, 0.5f)); b.cyl({0.055f, 0.032f, 0}, {0.060f, 0.032f, 0}, 0.030f, 0.026f, 10, Steel); break; }   // a can
+    case 1: { auto s = b.at({0, 0.034f, 0}, 0, 1.5708f); b.lathe({0, -0.1f, 0}, {{0.034f, 0}, {0.034f, 0.13f}, {0.013f, 0.18f}, {0.013f, 0.23f}, {0, 0.23f}}, 9, Mat(M_PLAIN, r.chance(0.5f) ? vec3(0.08f, 0.22f, 0.08f) : vec3(0.25f, 0.12f, 0.03f), 0.25f)); break; }   // a bottle
+    case 2: for (int i = 0; i < 3; ++i) b.rock({r.range(-0.12f, 0.12f), 0.02f, r.range(-0.12f, 0.12f)}, vec3(0.028f), r.next(), Mat(M_PLAIN, vec3(0.78f, 0.76f, 0.68f)), 0); break;   // crumpled paper
+    case 3: for (int i = 0; i < 8; ++i) { const vec3 p(r.range(-0.16f, 0.16f), 0.004f, r.range(-0.16f, 0.16f)); const float a = r.range(0, 6.28f), l = r.range(0.015f, 0.05f); b.quad(p, p + vec3(std::cos(a + 1.1f), 0.1f, std::sin(a + 1.1f)) * l, p + vec3(std::cos(a + 0.5f), 0.15f, std::sin(a + 0.5f)) * l * 1.3f, p + vec3(std::cos(a), 0, std::sin(a)) * l, Mat(M_PLAIN, vec3(0.55f, 0.68f, 0.68f), 0.4f)); } break;   // glass
+    case 4: { std::vector<vec3> p; float a = r.range(0, 6.28f); vec3 q(0, 0.01f, 0); for (int i = 0; i < 9; ++i) { p.push_back(q); a += r.range(-0.8f, 0.8f); q += vec3(std::cos(a), 0, std::sin(a)) * 0.11f; } b.tube(p, 0.009f, 4, Mat(M_RUBBER, r.chance(0.6f) ? vec3(0.1f) : c * 0.6f), false); break; }   // cable
+    case 5: b.decal({0, 0.005f, 0}, Y, Z, 0.6f, 0.6f, D_PAPER); break;
+    case 6: { b.lathe({0, 0, 0}, {{0.028f, 0}, {0.038f, 0.085f}, {0.036f, 0.085f}, {0.026f, 0.004f}, {0, 0.004f}}, 10, Mat(M_PLAIN, vec3(0.85f, 0.83f, 0.78f))); b.decal({0.08f, 0.004f, 0.02f}, Y, Z, 0.3f, 0.22f, D_STAIN); break; }   // a cup
+    case 7: for (int i = 0; i < 5; ++i) b.box({r.range(-0.14f, 0.14f), 0.006f, r.range(-0.14f, 0.14f)}, {0.012f, 0.006f, 0.007f}, Mat(M_METAL, vec3(0.7f, 0.6f, 0.4f), 0.7f), 0.002f); break;   // bolts
+    default: { auto s = b.at({0, 0.012f, 0}, r.range(0, 6)); b.box({0, 0, 0}, {0.075f, 0.010f, 0.105f}, Wood, 0.003f); b.box({0, 0.011f, 0.005f}, {0.066f, 0.002f, 0.09f}, White, 0); for (int i = 0; i < 5; ++i) b.box({-0.01f, 0.0135f, -0.06f + i * 0.026f}, {0.045f, 0.0005f, 0.002f}, Dark, 0); break; }   // a clipboard
+    }
+}
+void fixture(Builder& b, int kind, Rng& r) {
+    switch (kind) {
+    case 0: {   // a junction box with conduits that run up and away
+        b.box({0, 0, 0.05f}, {0.13f, 0.17f, 0.05f}, Mat(M_METAL, vec3(0.5f, 0.54f, 0.52f), 0.4f), 0.01f);
+        for (int i = -1; i <= 1; ++i) { b.tube({{i * 0.06f, 0.17f, 0.04f}, {i * 0.06f, 0.55f, 0.03f}, {i * 0.06f + 0.02f, 0.62f, 0.03f}, {i * 0.06f + 0.5f, 0.64f - i * 0.05f, 0.03f}}, 0.012f, 5, Steel, false); b.box({i * 0.06f, 0.36f, 0.025f}, {0.022f, 0.010f, 0.025f}, Dark, 0.003f); }
+        b.sphere({0.08f, 0.1f, 0.103f}, vec3(0.010f), Glow({1, 0.2f, 0.1f}, 3), 4, 7);
+        b.decal({-0.02f, -0.02f, 0.102f}, Z, Y, 0.12f, 0.12f, D_POSTER_VOLT);
+        break;
+    }
+    case 1: {   // pressure gauges on a pipe
+        b.tube({{-0.55f, -0.10f, 0.07f}, {0.55f, -0.10f, 0.07f}}, 0.035f, 9, Rust, false);
+        for (int i = -1; i <= 1; ++i) { const float x = i * 0.33f; b.cyl({x, -0.08f, 0.07f}, {x, 0.03f, 0.07f}, 0.014f, 0.014f, 6, Mat(M_GOLD, vec3(0.8f), 0.8f)); b.cyl({x, 0.09f, 0.05f}, {x, 0.09f, 0.09f}, 0.068f, 0.068f, 16, Mat(M_GOLD, vec3(0.75f), 0.8f)); b.cyl({x, 0.09f, 0.09f}, {x, 0.09f, 0.0915f}, 0.058f, 0.058f, 16, White); const float a = r.range(-2, 2); b.box({x + std::sin(a) * 0.02f, 0.09f + std::cos(a) * 0.02f, 0.094f}, {0.003f, 0.003f, 0.001f}, Red, 0); b.tube({{x, 0.09f, 0.094f}, {x + std::sin(a) * 0.045f, 0.09f + std::cos(a) * 0.045f, 0.094f}}, 0.0025f, 3, Red, false); }
+        for (int e = -1; e <= 1; e += 2) b.torus({e * 0.5f, -0.10f, 0.07f}, X, 0.042f, 0.012f, 10, 5, Dark);
+        break;
+    }
+    case 2:   // a vent with bent slats
+        b.box({0, 0, 0.015f}, {0.36f, 0.24f, 0.015f}, Steel, 0.006f);
+        b.box({0, 0, 0.028f}, {0.32f, 0.20f, 0.004f}, Black, 0);
+        for (int i = 0; i < 7; ++i) { auto s = b.at({0, -0.17f + i * 0.057f, 0.035f}, 0, 0.6f, i == 3 ? 0.10f : 0); b.box({0, 0, 0}, {0.32f, 0.003f, 0.022f}, Steel, 0.001f); }
+        b.decal({0, -0.5f, 0.004f}, Z, Y, 0.7f, 0.7f, D_GRIME, vec3(1), 0.8f);
+        break;
+    case 3: {   // an enamel sign
+        static const char* t[8] = {"SECTOR 9", "NO EXIT", "KEEP QUIET", "LEVEL -4", "WASH HANDS", "WAY OUT ->", "DO NOT RUN", "IT LISTENS"};
+        const vec3 c = r.chance(0.5f) ? vec3(0.62f, 0.12f, 0.10f) : r.chance(0.5f) ? vec3(0.75f, 0.58f, 0.12f) : vec3(0.12f, 0.28f, 0.42f);
+        auto s = b.at({0, 0, 0}, 0, 0, r.chance(0.3f) ? 0.12f : 0);
+        b.box({0, 0, 0.012f}, {0.44f, 0.15f, 0.008f}, Mat(M_PLAIN, c, 0.15f), 0.006f);
+        b.text(t[r.i(8)], {0, 0, 0.022f}, X, Y, 0.115f, vec3(0.95f), 0, 0, true);
+        for (int i = 0; i < 4; ++i) b.sphere({i & 1 ? 0.41f : -0.41f, i & 2 ? 0.12f : -0.12f, 0.02f}, vec3(0.009f), Steel, 3, 6);
+        b.decal({0, 0, 0.0225f}, Z, Y, 0.86f, 0.28f, D_GRIME, vec3(1), 0.6f);
+        break;
+    }
+    case 4:   // a loudspeaker horn
+        b.box({0, 0, 0.03f}, {0.07f, 0.09f, 0.03f}, Dark, 0.01f);
+        b.cyl({0, 0, 0.06f}, {0, -0.02f, 0.14f}, 0.03f, 0.045f, 10, Mat(M_PLAIN, vec3(0.6f, 0.6f, 0.55f), 0.2f));
+        b.cyl({0, -0.02f, 0.14f}, {0, -0.05f, 0.30f}, 0.045f, 0.14f, 14, Mat(M_PLAIN, vec3(0.6f, 0.6f, 0.55f), 0.2f), false);
+        b.cyl({0, -0.05f, 0.30f}, {0, -0.02f, 0.14f}, 0.135f, 0.04f, 14, Black, false);
+        break;
+    case 5: {   // a cable tray with sagging cables
+        b.box({0, 0, 0.08f}, {0.9f, 0.012f, 0.08f}, Mat(M_GRATE, vec3(0.6f), 0.5f), 0.003f);
+        b.box({0, 0.03f, 0.155f}, {0.9f, 0.03f, 0.004f}, Steel, 0.001f);
+        for (int i = 0; i < 4; ++i) { std::vector<vec3> p; for (int k = 0; k <= 7; ++k) p.push_back({-0.9f + k * 0.257f, 0.022f + 0.008f * std::sin(k * 1.3f + i), 0.03f + i * 0.03f}); b.tube(p, 0.011f, 5, Mat(M_RUBBER, i == 1 ? vec3(0.45f, 0.08f, 0.06f) : i == 2 ? vec3(0.08f, 0.16f, 0.35f) : vec3(0.1f)), false); }
+        b.tube({{0.3f, 0.01f, 0.15f}, {0.33f, -0.12f, 0.19f}, {0.31f, -0.34f, 0.17f}, {0.36f, -0.42f, 0.20f}}, 0.010f, 5, Rubber);
+        break;
+    }
+    case 6:   // a hose reel
+        b.torus({0, 0, 0.09f}, Z, 0.17f, 0.035f, 20, 7, Mat(M_RUBBER, vec3(0.5f, 0.12f, 0.08f)));
+        b.torus({0, 0, 0.09f}, Z, 0.12f, 0.03f, 18, 6, Mat(M_RUBBER, vec3(0.45f, 0.10f, 0.07f)));
+        b.cyl({0, 0, 0.02f}, {0, 0, 0.035f}, 0.23f, 0.23f, 20, Red);
+        b.cyl({0, 0, 0.0f}, {0, 0, 0.17f}, 0.04f, 0.04f, 10, Steel);
+        b.tube({{0.17f, -0.05f, 0.10f}, {0.2f, -0.35f, 0.12f}, {0.14f, -0.62f, 0.10f}, {0.17f, -0.75f, 0.10f}}, 0.018f, 6, Mat(M_RUBBER, vec3(0.5f, 0.12f, 0.08f)));
+        b.cyl({0.17f, -0.75f, 0.10f}, {0.18f, -0.87f, 0.10f}, 0.018f, 0.010f, 7, Mat(M_GOLD, vec3(0.8f), 0.8f));
+        break;
+    case 7:   // an old telephone, off the hook
+        b.box({0, 0, 0.04f}, {0.09f, 0.14f, 0.04f}, Mat(M_PLAIN, {0.55f, 0.10f, 0.08f}, 0.15f), 0.015f);
+        for (int i = 0; i < 12; ++i) b.box({-0.035f + (i % 3) * 0.035f, 0.02f - (i / 3) * 0.032f, 0.082f}, {0.011f, 0.010f, 0.004f}, White, 0.002f);
+        { std::vector<vec3> p; for (int i = 0; i <= 26; ++i) { const float t = i / 26.0f; p.push_back({0.07f + 0.014f * std::cos(i * 2.2f) + 0.05f * t, -0.12f - 0.55f * t, 0.05f + 0.014f * std::sin(i * 2.2f)}); } b.tube(p, 0.004f, 4, Dark, false); }
+        { auto s = b.at({0.125f, -0.76f, 0.05f}, 0.4f, 0.2f, 0.15f); b.box({0, 0, 0}, {0.022f, 0.10f, 0.018f}, Mat(M_PLAIN, {0.55f, 0.10f, 0.08f}, 0.15f), 0.012f); for (int e = -1; e <= 1; e += 2) b.cyl({0, e * 0.085f, 0.0f}, {0, e * 0.085f, 0.045f}, 0.030f, 0.034f, 9, Mat(M_PLAIN, {0.55f, 0.10f, 0.08f}, 0.15f)); }
+        break;
+    case 8:   // a keypad that still blinks
+        b.box({0, 0, 0.02f}, {0.07f, 0.11f, 0.02f}, Dark, 0.008f);
+        b.box({0, 0.07f, 0.041f}, {0.05f, 0.022f, 0.002f}, Glow(r.chance(0.5f) ? vec3(0.2f, 1.0f, 0.4f) : vec3(1.0f, 0.2f, 0.1f), 1.5f), 0);
+        for (int i = 0; i < 12; ++i) b.box({-0.035f + (i % 3) * 0.035f, 0.025f - (i / 3) * 0.034f, 0.043f}, {0.012f, 0.011f, 0.004f}, Steel, 0.002f);
+        break;
+    case 9:   // a stretch of pipe with a valve wheel and a leak
+        for (float x : {-0.32f, 0.0f, 0.30f}) { b.tube({{x, 0.7f, 0.08f}, {x, -0.2f, 0.08f}, {x + 0.03f, -0.28f, 0.08f}, {x + 0.12f, -0.32f, 0.06f}, {x + 0.14f, -0.33f, -0.02f}}, x == 0 ? 0.045f : 0.028f, 8, x == 0 ? Rust : Mat(M_METAL, vec3(0.42f, 0.5f, 0.5f), 0.4f)); b.torus({x, 0.35f, 0.08f}, Y, x == 0 ? 0.055f : 0.036f, 0.010f, 10, 5, Dark); }
+        b.cyl({0, 0.1f, 0.08f}, {0, 0.1f, 0.2f}, 0.012f, 0.012f, 6, Steel);
+        b.torus({0, 0.1f, 0.2f}, Z, 0.085f, 0.011f, 16, 6, Red);
+        for (int i = 0; i < 3; ++i) { const float a = i * 1.047f; b.cyl({std::cos(a) * -0.08f, 0.1f + std::sin(a) * -0.08f, 0.2f}, {std::cos(a) * 0.08f, 0.1f + std::sin(a) * 0.08f, 0.2f}, 0.007f, 0.007f, 5, Red); }
+        b.decal({0, -0.8f, 0.004f}, Z, Y, 0.6f, 1.0f, D_RUST, vec3(1), 0.9f);
+        break;
+    default: {   // a notice board full of missing apes
+        b.box({0, 0, 0.015f}, {0.55f, 0.36f, 0.015f}, Mat(M_CARDBOARD, vec3(0.75f, 0.55f, 0.35f)), 0.004f);
+        for (int e = -1; e <= 1; e += 2) { b.box({e * 0.56f, 0, 0.02f}, {0.015f, 0.38f, 0.02f}, Wood, 0.004f); b.box({0, e * 0.37f, 0.02f}, {0.57f, 0.015f, 0.02f}, Wood, 0.004f); }
+        for (int i = 0; i < 5; ++i) { const float x = -0.40f + i * 0.2f; auto s = b.at({x, i % 2 ? 0.10f : -0.08f, 0.032f}, 0, 0, r.range(-0.16f, 0.16f)); b.box({0, 0, 0}, {0.085f, 0.115f, 0.001f}, White, 0); b.box({0, 0.03f, 0.0015f}, {0.05f, 0.05f, 0.0005f}, Mat(M_PLAIN, vec3(0.3f, 0.2f, 0.14f)), 0); b.sphere({0, 0.03f, 0.002f}, {0.028f, 0.032f, 0.002f}, Mat(M_PLAIN, vec3(0.62f, 0.45f, 0.34f)), 4, 9); b.text("MISSING", {0, -0.05f, 0.002f}, X, Y, 0.028f, {0.7f, 0.08f, 0.05f}, 0, 0, true); b.box({0, -0.085f, 0.0015f}, {0.05f, 0.002f, 0.0005f}, Dark, 0); b.sphere({0, 0.105f, 0.004f}, vec3(0.007f), Red, 3, 5); if (i == 3) b.decal({0, 0.02f, 0.003f}, Z, Y, 0.18f, 0.2f, D_HAND, vec3(1), 0.95f, 4); }
+        break;
+    }
+    }
+}
+void hooks(Builder& b, float drop, Rng& r) {
+    b.box({0, -0.04f, 0}, {0.95f, 0.03f, 0.04f}, Dark, 0.006f);
+    for (int i = -1; i <= 1; ++i) {
+        const float x = i * 0.65f, L = drop * r.range(0.75f, 1.0f);
+        for (int k = 0; k * 0.055f < L; ++k) b.torus({x, -0.08f - k * 0.055f, 0}, k & 1 ? X : Z, 0.022f, 0.006f, 6, 4, Steel);
+        b.tube({{x, -0.08f - L, 0}, {x, -0.2f - L, 0}, {x + 0.03f, -0.29f - L, 0}, {x + 0.09f, -0.29f - L, 0}, {x + 0.11f, -0.21f - L, 0}}, 0.010f, 6, Steel);
+        if (r.chance(0.6f)) { b.sphere({x + 0.05f, -0.45f - L, 0}, {0.09f, 0.20f, 0.08f}, Mat(M_FLESH, vec3(0.8f), 0, 0.4f), 7, 10); b.cyl({x + 0.05f, -0.62f - L, 0}, {x + 0.05f, -0.75f - L, 0}, 0.025f, 0.02f, 7, Mat(M_PLAIN, vec3(0.8f, 0.72f, 0.56f))); }
+    }
+}
+void altar(Builder& b, Rng& r) {
+    const Mat f(M_FLESH, vec3(0.8f, 0.6f, 0.6f), 0, 0.6f), rk(M_ROCK, vec3(0.5f), 0, 1.6f);
+    b.rock({0, 0.18f, 0}, {0.55f, 0.35f, 0.5f}, r.next(), rk, 1);
+    b.cyl({0, 0.1f, 0}, {0, 0.60f, 0}, 0.34f, 0.24f, 9, rk);
+    b.sphere({0, 0.60f, 0}, {0.25f, 0.06f, 0.25f}, f, 6, 12);
+    for (int i = 0; i < 9; ++i) { const float a = i * 0.698f; std::vector<vec3> p; for (int k = 0; k <= 7; ++k) { const float t = k / 7.0f, w = a + 0.4f * std::sin(t * 3 + i); p.push_back({std::cos(w) * (0.18f + 1.1f * t * t), 0.62f * (1 - t) * (1 - t) + 0.04f + 0.10f * std::sin(t * 6.28f) * (1 - t), std::sin(w) * (0.18f + 1.1f * t * t)}); } b.tube(p, 0.030f - 0.002f * (i % 4), 6, f); }
+    for (int i = 0; i < 6; ++i) { const float a = i * 1.047f + 0.4f; b.cyl({std::cos(a) * 0.27f, 0.52f, std::sin(a) * 0.27f}, {std::cos(a) * 0.38f, 0.86f, std::sin(a) * 0.38f}, 0.022f, 0.004f, 6, Mat(M_PLAIN, vec3(0.8f, 0.72f, 0.56f))); }
+    b.decal({0, 0.012f, 0}, Y, Z, 3.2f, 3.2f, D_POOL, vec3(0.8f), 0.95f, 4);
+    b.cbox({0, 0.31f, 0}, {0.22f, 0.31f, 0.22f});
+}
 }  // namespace prop

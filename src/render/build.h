@@ -27,6 +27,8 @@ public:
     bool worldUv = false;      // texture coordinates come from world positions (walls, floors)
     int roomA = -1, roomB = -1;
     bool tag = false;          // remember which room every triangle belongs to
+    bool fine = false;         // small things: only drawn from close by
+    uint32_t tagNow() const { return (uint32_t)(uint16_t)(roomA | (fine && roomA >= 0 ? 0x4000 : 0)) | ((uint32_t)(uint16_t)roomB << 16); }
     std::vector<uint32_t> solidTag, blendTag;
     // collision
     std::vector<glm::vec3> cpos;

@@ -148,6 +148,11 @@ SoundData makeSfx(int id) {
     case SND_BREATH: { Synth s(1.8f); s.noiseSweep(0, 1.7f, 0.35f, [](float t) { return 0.04f + 0.1f * std::sin(t * 1.8f) * std::sin(t * 1.8f); }, [](float t) { return std::sin(t * 1.8f) > 0 ? std::sin(t * 1.8f) : 0.0f; }); return s.d; }
     case SND_BITE: { Synth s(0.6f); s.noiseBurst(0, 0.06f, 0.9f, 60.0f, 0.9f, 0.2f); s.tone(0, 0.3f, [](float t) { return 220.0f * std::exp(-t * 9.0f) + 45.0f; }, 0.8f, 0, 8.0f); s.noiseBurst(0.05f, 0.3f, 0.5f, 10.0f, 0.3f);
                        s.tone(0.08f, 0.05f, 400.0f, 0.2f, 3, 40.0f); return s.d; }
+    case SND_DRIP: { Synth s(0.5f); s.tone(0, 0.09f, [](float t) { return 900.0f + 5200.0f * t; }, 0.35f, 0, 24.0f); s.tone(0.05f, 0.35f, 1350.0f, 0.10f, 0, 12.0f); return s.d; }
+    case SND_SQUEAK: { Synth s(0.5f); for (int i = 0; i < 3; ++i) s.tone(i * 0.11f, 0.08f, [i](float t) { return 2600.0f + i * 260.0f + 700.0f * std::sin(t * 60.0f); }, 0.22f, 1, 14.0f); return s.d; }
+    case SND_FLIES: { Synth s(1.6f); for (int i = 0; i < 3; ++i) s.tone(i * 0.2f, 1.2f, [i](float t) { return 190.0f + i * 37.0f + 24.0f * std::sin(t * (7.0f + i * 3)); }, 0.10f, 3, 1.2f, 0.2f); return s.d; }
+    case SND_CRUNCH: { Synth s(0.7f); for (int i = 0; i < 9; ++i) s.noiseBurst(i * 0.026f, 0.035f, 0.9f - i * 0.06f, 70.0f, 0.75f, 0.15f); s.tone(0, 0.35f, [](float t) { return 160.0f * std::exp(-t * 14.0f) + 42.0f; }, 0.9f, 0, 9.0f); s.noiseBurst(0.12f, 0.45f, 0.5f, 8.0f, 0.22f); return s.d; }
+    case SND_TEAR: { Synth s(0.8f); s.noiseSweep(0, 0.75f, 0.8f, [](float t) { return 0.18f + 0.5f * t; }, [](float t) { return (0.35f + 0.65f * std::fabs(std::sin(t * 85.0f))) * std::min(1.0f, t / 0.05f) * std::exp(-t * 2.2f); }); s.tone(0, 0.5f, [](float t) { return 95.0f - 60.0f * t; }, 0.3f, 3, 4.0f); return s.d; }
     // ------------------------------------------------------------------ gadgets and guns
     case SND_SHOT: { Synth s(0.5f); s.noiseBurst(0, 0.18f, 0.9f, 22.0f, 0.7f); s.tone(0, 0.2f, [](float t) { return 380.0f * std::exp(-t * 30.0f) + 70.0f; }, 0.7f, 0, 18.0f); s.noiseBurst(0.02f, 0.3f, 0.2f, 8.0f, 0.15f); return s.d; }
     case SND_SHOTGUN: { Synth s(0.9f); s.noiseBurst(0, 0.35f, 1.0f, 10.0f, 0.6f); s.tone(0, 0.35f, [](float t) { return 220.0f * std::exp(-t * 20.0f) + 45.0f; }, 0.9f, 0, 9.0f); s.noiseBurst(0.04f, 0.6f, 0.3f, 5.0f, 0.1f); return s.d; }

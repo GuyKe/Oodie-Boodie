@@ -11,7 +11,8 @@ layout(set = 0, binding = 0) uniform Frame {
 } F;
 layout(push_constant) uniform Push {
     vec4 tint;    // rgb, glow strength
-    vec4 params;  // fuzz, blood, wetness, unused
+    vec4 params;  // fuzz, blood, wetness, scale
+    vec4 wound;   // world position, radius
 } P;
 layout(constant_id = 0) const int MIRROR = 0;
 
