@@ -9,7 +9,7 @@
 
 constexpr float kWall = 0.2f;   // half thickness of every wall: room faces sit this far from the grid line
 
-enum CeilingKind { CEIL_TILES, CEIL_PIPES, CEIL_TRUSS, CEIL_ROCK };
+enum CeilingKind { CEIL_TILES, CEIL_PIPES, CEIL_TRUSS, CEIL_ROCK, CEIL_SKY };
 enum LampKind { LAMP_TUBE, LAMP_PANEL, LAMP_CAGE, LAMP_HANG, LAMP_NONE };
 
 struct Style {

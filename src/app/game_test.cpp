@@ -18,6 +18,8 @@ void Sim::step(int n, bool follow) {
         vec3 held;
         if (g.held(held)) { const vec3 d = held - in.head; in.head = held; if (follow) for (HandIn& h : in.hands) h.pos += d; }
         g.update(in);
+        in.head += g.flight();
+        for (HandIn& h : in.hands) h.pos += g.flight();
         for (GameEvent& e : g.takeEvents()) {
             if (e.type == GameEvent::Teleport) { in.head = e.pos + vec3(0, 0.75f, 0); restHands(); }
             seen.push_back(e);
@@ -66,6 +68,123 @@ void Sim::press(float u, float v) {
     step(2);
 }
 
+// ------------------------------------------------------------------------------------------------ Planets Collide
+static void testPlanets() {
+    std::printf("Planets Collide\n");
+    using namespace planets;
+    for (int k = 0; k < kMissions; ++k) {   // the physics on its own
+        const Mission& m = kMission[k];
+        Pair p;
+        p.start(m, vec3(0, 500, 0));
+        float t = 0;
+        while (t < m.time * 3 && glm::length(p.b[0].pos - p.b[1].pos) > p.b[0].r + p.b[1].r) { p.step(0.1f); t += 0.1f; }
+        check(t > m.time * 0.6f && t < m.time * 1.3f, std::string(m.name) + ": left alone they meet after " + std::to_string((int)t) + " s");
+        // the training a player should have by then is enough to move one aside, with a share of the clock to spare
+        const int lv = k == 0 ? 0 : std::min(k, kMaxLevel);
+        Pair q;
+        q.start(m, vec3(0, 500, 0));
+        const vec3 side = glm::normalize(glm::cross(q.b[1].pos - q.b[0].pos, vec3(0, 1, 0)));
+        float pushed = 0;
+        while (pushed < m.time * 0.6f && q.miss(m.time * 4) <= 0.12f * m.radius) { for (int i = 0; i < 25; ++i) { q.b[0].vel += side * pushAccel(m.radius, strength(lv, HERO_NONE)) * 1.3f * 0.02f; q.step(0.02f); } pushed += 0.5f; }
+        check(pushed < m.time * 0.6f, std::string(m.name) + ": " + std::to_string((int)pushed) + " s of pushing at strength " + std::to_string(lv) + " makes them miss");
+    }
+    {
+        Save v;
+        Sim s(61, v, true);
+        s.g.travel(Z_PLANETS);
+        s.step(90 * 3);
+        check(s.g.zone() == Z_PLANETS && !s.g.flying() && !s.g.danger() && s.g.ambient().bodies().empty(), "you arrive on the rooftop, on your feet");
+        s.in.head = vec3(kSize / 2, 0.8f, kSize / 2);
+        s.restHands();
+        const glm::quat up = glm::angleAxis(1.5708f + 0.3367f, vec3(1, 0, 0));   // fists to the sky
+        for (HandIn& h : s.in.hands) { h.rot = up; h.trigger = 1; }
+        const float y = s.in.head.y;
+        s.step(90 * 3);
+        check(s.g.flying() && s.in.head.y > y + 40, "both triggers and you are away: " + std::to_string((int)s.in.head.y) + " m up");
+        const vec3 at = s.in.head;
+        for (HandIn& h : s.in.hands) h.trigger = 0;
+        s.step(90 * 3);
+        check(s.g.flying() && glm::length(s.g.pc().vel) < 1 && glm::length(s.in.head - at) < 25, "let go and you hang there");
+        s.g.planetsStart(0);
+        Game::Pc& p = s.g.pc();
+        check(p.state == Game::Pc::RUN && p.miss <= 0 && p.wait > 3, "the tutorial's moons are on a collision course, and wait for you");
+        // go to one and shove it sideways, away from the other
+        const vec3 across = glm::normalize(p.pair.b[1].pos - p.pair.b[0].pos);
+        int frames = 0;
+        while (p.state == Game::Pc::RUN && frames < 90 * 100) {
+            const bool enough = p.miss > 0.25f * p.pair.b[0].r;
+            const vec3 aside = glm::normalize(glm::cross(across, Y));
+            const vec3 to = p.pair.b[0].pos - aside * (p.pair.b[0].r + (enough ? 8.0f : 0.6f));
+            s.g.pc().flying = true;
+            s.in.head = to;
+            for (int h = 0; h < 2; ++h) { s.in.hands[h].pos = to + aside * (enough ? 0.0f : 0.45f) + vec3(0, -0.2f, h ? 0.2f : -0.2f); s.in.hands[h].squeeze = enough ? 0.0f : 1.0f; }
+            s.step(1);
+            ++frames;
+        }
+        check(p.state == Game::Pc::WON && p.broken < 0 && s.g.save().pcDone == 1 && s.g.save().coins == kMission[0].reward, "pushing wins it: " + std::to_string(frames / 90) + " s, paid");
+        s.g.pc().flying = false;
+        s.in.head = vec3(kSize / 2 + 10.0f, 0.9f, kSize / 2);
+        s.restHands();
+        s.step(2);
+        check(s.g.flying(), "over the rail you hover instead of walking on air");
+        // and breaking one
+        s.g.planetsStart(0);
+        frames = 0;
+        const int coins = s.g.save().coins;
+        while (p.state == Game::Pc::RUN && frames < 90 * 60) {
+            const vec3 d = glm::normalize(vec3(0, 0, 1)), surf = p.pair.b[1].pos + d * p.pair.b[1].r;
+            s.g.pc().flying = true;
+            s.in.head = surf + d * 0.7f;
+            const float phase = (float)(frames % 30) / 30.0f;
+            for (int h = 0; h < 2; ++h) { s.in.hands[h].squeeze = 0; s.in.hands[h].pos = s.in.head - d * (h ? 0.1f : (phase < 0.2f ? phase / 0.2f * 0.6f : 0.6f - (phase - 0.2f) * 0.75f)) + vec3(h ? 0.25f : -0.25f, -0.2f, 0); }
+            s.step(1);
+            ++frames;
+        }
+        check(p.state == Game::Pc::WON && p.broken == 1 && s.g.save().coins > coins, "punching it to pieces wins too: " + std::to_string(frames / 90) + " s");
+        s.g.planetsStart(1);
+        p.wait = 0;
+        for (HandIn& h : s.in.hands) h.squeeze = 0;
+        s.in.head = vec3(kSize / 2, 200, kSize / 2);
+        s.restHands();
+        s.step(90 * 130);
+        check(p.state == Game::Pc::LOST && s.g.save().pcDone == 1, "leave them and they collide");
+        // home again, and down
+        s.g.pc().flying = true;
+        s.in.head = vec3(kSize / 2, 2.0f, kSize / 2);
+        s.restHands();
+        s.step(30);
+        check(!s.g.flying(), "land on the roof and you are walking again");
+        s.tapWatch();
+        s.step(90 * 4);
+        check(s.g.hobsOpen() && s.g.hobsPage() == Game::HOBS_GAMES, "the watch works there too");
+        s.press(-0.475f, -0.11f);
+        s.press(-0.19f, -0.405f);
+        s.step(90 * 2);
+        check(s.g.zone() == Z_HUB, "and takes you back to the lobby");
+        s.tapWatch();
+        s.step(90 * 4);
+        s.press(0.475f, -0.11f);
+        check(s.g.hobsGame() == 1 && s.g.hobsPage() == Game::HOBS_GAME, "the second card is Planets Collide");
+        s.press(0.54f, -0.405f);
+        s.step(90 * 2);
+        check(s.g.zone() == Z_PLANETS, "PLAY goes there");
+        SceneFrame f;
+        MeshData d;
+        f.eye[0] = f.eye[1] = s.in.head;
+        f.viewProj[0] = f.viewProj[1] = glm::mat4(1);
+        s.g.planetsStart(4);
+        s.g.picture(f, d);
+        check(d.v.size() > 5000 && d.v.size() < 60000 && (int)f.chars.size() <= kMaxChars, "the sky's worlds: " + std::to_string(d.v.size()) + " vertices");
+    }
+    {
+        Save v;
+        v.pcDone = 2; v.pcSpeed = 3; v.pcStrength = 4; v.pcPower = 4;
+        v.clean();
+        check(v.pcPower == 0 && v.pcSpeed == 3, "a power not yet earned is taken off");
+        check(topSpeed(3, HERO_COMET) > topSpeed(3, HERO_NONE) && strength(2, HERO_TITAN) > strength(2, HERO_NONE) && strength(5, HERO_NONE) > strength(0, HERO_NONE), "training and heroes make you faster and stronger");
+    }
+}
+
 // ------------------------------------------------------------------------------------------------ the H.O.B.S. room
 static void testHobs() {
     std::printf("H.O.B.S.\n");
@@ -84,7 +203,7 @@ static void testHobs() {
         check(s.g.hobsOpen() && s.g.hobsBooting(), "a tap on the watch starts H.O.B.S.");
         s.step(90 * 4);
         check(!s.g.hobsBooting() && s.g.hobsPage() == Game::HOBS_GAMES, "it boots into the games");
-        s.press(-0.42f, -0.10f);
+        s.press(-0.475f, -0.11f);
         check(s.g.hobsPage() == Game::HOBS_GAME, "the facility's picture opens its page");
         s.press(-0.70f, -0.405f);
         check(s.g.hobsPage() == Game::HOBS_GAMES, "and back");
@@ -93,7 +212,7 @@ static void testHobs() {
         s.tapWatch();
         s.step(90);
         check(s.g.hobsOpen() && !s.g.hobsBooting(), "it is quicker the second time");
-        s.press(-0.42f, -0.10f);
+        s.press(-0.475f, -0.11f);
         s.press(0.54f, -0.405f);
         s.step(90 * 2);
         check(s.g.zone() == Z_FACILITY && !s.g.hobsOpen() && !s.g.items().list.empty(), "PLAY goes to the facility");
@@ -103,7 +222,7 @@ static void testHobs() {
         s.tapWatch();
         s.step(90 * 2);
         check(s.g.hobsOpen(), "the watch works in the safe zone");
-        s.press(-0.42f, -0.10f);
+        s.press(-0.475f, -0.11f);
         s.press(-0.19f, -0.405f);
         s.step(90 * 2);
         check(s.g.zone() == Z_HUB, "and leads back to the lobby");
@@ -169,7 +288,8 @@ static void testMaps() {
             if (!m.nav.connected(from, p)) { ++cut; names += " " + m.rooms[r].name; }
         }
         check(bad == 0, n + "every room has walkable floor");
-        check(cut == 0, n + "every room can be reached" + names);
+        const bool outdoors = m.rooms[0].s.ceiling == CEIL_SKY;   // the rooftop: you fly, so there is nothing to seal
+        if (!outdoors) check(cut == 0, n + "every room can be reached" + names);
         // every door can be walked through
         int shut = 0;
         std::string where;
@@ -183,7 +303,7 @@ static void testMaps() {
         int leak = 0;
         Rng g(11);
         for (const Room& R : m.rooms) for (int k = 0; k < 90; ++k) { CastHit h; vec3 p = R.r.mid(); p.y = R.h - 0.45f; if (!m.bakeWorld.raycast(p, g.unit(), 200, h)) ++leak; }
-        check(leak == 0, n + "no holes to fall out of (" + std::to_string(leak) + " rays escaped)");
+        if (!outdoors) check(leak == 0, n + "no holes to fall out of (" + std::to_string(leak) + " rays escaped)");
         std::printf("        %zu triangles, %zu rooms, %zu lamps, %zu loot spots, %zu markers\n", m.triangles(), m.rooms.size(), m.lamps.size(), m.loot.size(), m.markers.size());
     }
     const Map& f = s.g.map(0);
@@ -978,7 +1098,7 @@ static void testMisc() {
             std::vector<GameEvent> ev;
             const vec3 eye = m.rooms[m.rooms.size() / 2].r.mid() + Y;
             for (int i = 0; i < 90 * 20; ++i) a.update(1 / 90.0f, m, eye, false, ev);
-            if (z == Z_LOBBY || z == Z_SANDBOX || z == Z_HUB) { check(a.bodies().empty() && a.rats() == 0, m.name + " is clean"); continue; }
+            if (z == Z_LOBBY || z == Z_SANDBOX || z == Z_HUB || z == Z_PLANETS) { check(a.bodies().empty() && a.rats() == 0, m.name + " is clean"); continue; }
             int out = 0;
             for (const auto& q : a.bodies()) { if (q.room < 0) ++out; for (const glm::mat4& w : q.pose.world) (void)w; }
             check(a.bodies().size() >= 4 && out == 0 && ev.size() < 400, m.name + ": " + std::to_string(a.bodies().size()) + " bodies, " + std::to_string(a.rats()) + " rats");
@@ -1297,6 +1417,7 @@ int runGameTest(const char* group) {
     if (g.empty() || g == "misc") testMisc();
     if (g.empty() || g == "nights") testNights();
     if (g.empty() || g == "hobs") testHobs();
+    if (g.empty() || g == "planets") testPlanets();
     std::printf("%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

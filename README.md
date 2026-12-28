@@ -6,9 +6,18 @@ Swing your arms to move like a gorilla. You are a legless ape.
 ## H.O.B.S.
 The game opens in the **H.O.B.S. room** (Helpful Oodie Boodie Services): an inventor's workshop over a city at night, with turning rings,
 holograms, three apes in display bays and a robot arm at the bench. Tap the watch on your left wrist with your right hand and a curved screen
-of light unfolds: **GAMES** (Sector 9: the facility, with its description and PLAY), **AVATAR** (hats, fur, monster, plushie, badge), **SETTINGS** and **STATS**.
-Point and pull the trigger, or push a fingertip through a button. The watch also works in the facility's safe zone, where the game's page has
-LEAVE TO LOBBY. The facility is the only game so far.
+of light unfolds: **GAMES** (Sector 9: the facility and Planets Collide, each with its description and PLAY), **AVATAR** (hats, fur, monster, plushie, badge), **SETTINGS** and **STATS**.
+Point and pull the trigger, or push a fingertip through a button. The watch also works in the facility's safe zone and on the Planets Collide
+rooftop, where the games page has LEAVE TO LOBBY.
+
+## Planets Collide
+You are a flying ape hero, and two worlds are falling into each other. You start on the roof of a tower on your own earth.
+- **Fly**: hold both triggers to take off, then point your fists where you want to go. Let go to hover. Both fists out in open space is a warp. Land on the roof to walk again.
+- **Missions** board: the tutorial (twin moons), then twin earths, ice, lava, ringed giants and the last two, each farther out and bigger. They start falling once you are on your way.
+- **Push**: with a hand on a world, hold both grips; stretching your arms out pushes harder. When the two are going to miss, let go. The dotted lines show where they are heading.
+- **Or break one**: punch it until its core gives out.
+- They have mass and pull on each other, so bigger worlds are much harder to move.
+- **Hero training** board: spend coins on SPEED and STRENGTH. **Borrow a power**: Comet Kid (speed), Titan Tess (might), Nova (beam, B/Y), Warden Frost (freeze, B/Y), each unlocked by saving more worlds.
 
 ## The facility
 You arrive in the **safe zone**: the atrium, the **wardrobe** (hats on stands, fur, monsters, a mirror), the **computer room**
@@ -54,8 +63,8 @@ Hands move you. Grip: hold. Trigger: press a panel you point at. B/Y: head lamp.
 
 ## Build / test
 Desktop: `mkdir build && cd build && cmake .. -G Ninja && ninja`
-Headless tests: `./oodie_boodie --game-test [maps|husk|match|misc|nights|hobs]`, `./oodie_boodie --loco-test`
-Pictures: `--render-map <zone> <out.ppm> ex ey ez ax ay az`, `--render-scene <name> <out.ppm>` (hunt, hub, hobsgames, hobsgame, hobsavatar, hobswatch, scare2.9, title, stalk3, bite1.0, closing3, behind, words, escape, wardrobe, statue, lobby, rip0, corpse4, own, at:x,y,z,tx,ty,tz, ...)
+Headless tests: `./oodie_boodie --game-test [maps|husk|match|misc|nights|hobs|planets]`, `./oodie_boodie --loco-test`
+Pictures: `--render-map <zone> <out.ppm> ex ey ez ax ay az`, `--render-scene <name> <out.ppm>` (hunt, hub, hobsgames, hobsgame, hobsavatar, hobswatch, pchome, pcboard, pcheroes, pcfly, pcpush, pcsky, pcthumb, scare2.9, title, stalk3, bite1.0, closing3, behind, words, escape, wardrobe, statue, lobby, rip0, corpse4, own, at:x,y,z,tx,ty,tz, ...)
 After changing a map's shape or lamps, bake its light: `./oodie_boodie --bake-light ../assets/light [zone]`, then build again.
 Android (Quest): `cd android && ./gradlew assembleDebug`
 

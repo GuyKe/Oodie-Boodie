@@ -271,10 +271,12 @@ def d_trail():   # something was dragged along here (tiles top to bottom)
     a = streak(129, 60, .8); edge = .30 + .05 * np.sin(Y * 6.283 * 2) ; m = ss(edge, edge - .10, np.abs(X - .5)); return rgba(lerp(rgb(.34, .01, .012), rgb(.20, .006, .008), fbm(127, 1.6)), m * (.45 + .55 * ss(.2, .55, a)) * .9)
 def d_keep():   # the picture of the facility: a screenshot (--render-scene thumb), cropped to the monster and squeezed to a square
     return np.asarray(Image.open(f"{OUT}/dec_32.png").convert("RGBA")) / 255
+def d_keep2():   # the picture of Planets Collide: --render-scene pcthumb, squeezed to a square
+    return np.asarray(Image.open(f"{OUT}/dec_34.png").convert("RGBA")) / 255
 def d_pane():   # the pane of a hologram: white, with scan lines
     a = .80 + .20 * (np.floor(Y * 128) % 2) - .10 * np.abs(X - .5)
     return np.dstack([np.ones((N, N))] * 3 + [a])
-DECS = [d_soft, d_cone, d_grime, d_stain, d_rust, d_blood, d_smear, d_hand, d_claw, d_crack, d_scorch, d_puddle, d_edge, d_shadow, d_web, d_paper, d_glass, d_moss, d_spark] + [(lambda q, i: (lambda: poster(q[0], q[1], q[2], q[3], q[4], 200 + i * 2, q[5])))(q, i) for i, q in enumerate(POST)] + [d_pool, d_spray, d_drip, d_speck, d_trail, d_keep, d_pane]
+DECS = [d_soft, d_cone, d_grime, d_stain, d_rust, d_blood, d_smear, d_hand, d_claw, d_crack, d_scorch, d_puddle, d_edge, d_shadow, d_web, d_paper, d_glass, d_moss, d_spark] + [(lambda q, i: (lambda: poster(q[0], q[1], q[2], q[3], q[4], 200 + i * 2, q[5])))(q, i) for i, q in enumerate(POST)] + [d_pool, d_spray, d_drip, d_speck, d_trail, d_keep, d_pane, d_keep2]
 def do_dec(i):
     o = DECS[i](); im = Image.fromarray((np.clip(o, 0, 1) * 255).astype(np.uint8), "RGBA")
     im.save(f"{OUT}/dec_{i:02d}.png", optimize=True)

@@ -109,6 +109,8 @@ add_library(oodie_core STATIC
   src/game/hobs.cpp
   src/game/hub.cpp
   src/game/hublive.cpp
+  src/game/planets.cpp
+  src/game/planetsplay.cpp
   src/game/match.cpp
   src/game/game.cpp
   src/locomotion/collision_world.cpp

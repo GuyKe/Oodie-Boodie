@@ -27,6 +27,7 @@ void Game::hobsOpenNow() {
     hobs_.t = 0;
     hobs_.boot = hobs_.booted ? 0.7f : 3.0f;   // the long greeting once, then just a blink
     hobs_.page = HOBS_GAMES;
+    hobs_.game = zone_ == Z_PLANETS ? 1 : 0;
     const vec3 look = in_.look * vec3(0, 0, 1);
     hobs_.yaw = glm::length(flat(look)) > 0.2f ? yawOf(look) : meYaw_;
     hobs_.axis = {in_.head.x, std::max(in_.head.y + 0.08f, kHalfH + 0.06f), in_.head.z};
@@ -137,6 +138,12 @@ bool Game::hobsButton(Builder& b, float u, float v, float w, float h, const std:
     return hit && enabled;
 }
 
+bool Game::hobsCard(Builder& b, float u, int thumb, const std::string& name) {
+    const bool hit = hobsButton(b, u, -0.11f, 0.91f, 0.60f, "", cyan);
+    hobsRect(b, u, -0.075f, 0.85f, 0.48f, thumb, vec3(1), 1, 0.010f, 0.1f);
+    hobsText(b, u, -0.365f, 0.040f, name, white, 0, 0.9f, 0.016f);
+    return hit;
+}
 void Game::hobsPanels(Builder& b) {
     if (!hobs_.open) return;
     hobs_.id = 0;
@@ -168,22 +175,23 @@ void Game::hobsPanels(Builder& b) {
 
     if (hobs_.page == HOBS_GAMES) {
         hobsText(b, -0.90f, 0.225f, 0.038f, "PICK A GAME", white, 1);
-        if (hobsButton(b, -0.42f, -0.10f, 0.96f, 0.58f, "", cyan)) hobs_.page = HOBS_GAME;
-        hobsRect(b, -0.42f, -0.065f, 0.90f, 0.47f, D_THUMB, vec3(1), 1, 0.010f, 0.1f);
-        hobsText(b, -0.42f, -0.345f, 0.042f, "SECTOR 9: THE FACILITY", white, 0, 0.9f, 0.016f);
-        hobsRect(b, 0.55f, -0.10f, 0.72f, 0.58f, D_PANE, violet, 0.14f, 0.004f);
-        hobsText(b, 0.55f, -0.06f, 0.05f, "MORE GAMES", grey);
-        hobsText(b, 0.55f, -0.15f, 0.036f, "coming soon", grey * 0.8f);
+        if (hobsCard(b, -0.475f, D_THUMB, "SECTOR 9: THE FACILITY")) { hobs_.game = 0; hobs_.page = HOBS_GAME; }
+        if (hobsCard(b, 0.475f, D_THUMB2, "PLANETS COLLIDE")) { hobs_.game = 1; hobs_.page = HOBS_GAME; }
+        hobsText(b, 0, -0.47f, 0.034f, "more games coming soon", grey * 0.8f);
     } else if (hobs_.page == HOBS_GAME) {
-        hobsRect(b, -0.43f, -0.04f, 0.94f, 0.53f, D_THUMB, vec3(1), 1, 0.006f, 0.1f);
-        hobsText(b, 0.09f, 0.20f, 0.046f, "SECTOR 9: THE FACILITY", cyan, 1, 1.2f);
-        static const char* about[8] = {"The power is out in an abandoned", "research station, and something", "blind is listening for your hands.", "", "Find three fuses, power the reactor", "and run. Sell what you dig up.", "Dress your ape. Or be the monster.", "5 nights  -  1 player  -  scary"};
+        const bool space = hobs_.game == 1;
+        const int zone = space ? Z_PLANETS : Z_FACILITY;
+        hobsRect(b, -0.43f, -0.04f, 0.94f, 0.53f, space ? D_THUMB2 : D_THUMB, vec3(1), 1, 0.006f, 0.1f);
+        hobsText(b, 0.09f, 0.20f, 0.046f, space ? "PLANETS COLLIDE" : "SECTOR 9: THE FACILITY", cyan, 1, 1.2f);
+        static const char* facilityText[8] = {"The power is out in an abandoned", "research station, and something", "blind is listening for your hands.", "", "Find three fuses, power the reactor", "and run. Sell what you dig up.", "Dress your ape. Or be the monster.", "5 nights  -  1 player  -  scary"};
+        static const char* planetsText[8] = {"You are a hero who can fly, and", "worlds are falling into each other.", "Push one away, or smash it.", "", "Spend rewards on speed and strength.", "Borrow powers from other heroes.", "The deeper you go, the bigger they get.", "6 missions  -  1 player  -  flying"};
+        const char* const* about = space ? planetsText : facilityText;
         for (int i = 0; i < 8; ++i) if (*about[i]) hobsText(b, 0.09f, 0.11f - i * 0.052f, 0.030f, about[i], i == 7 ? amber : white, 1);
-        if (zone_ == Z_HUB) {
-            if (hobsButton(b, 0.54f, -0.405f, 0.80f, 0.14f, "PLAY", green, true, true)) { sfx(ev_, SND_LEVELUP, hobsPoint(0.5f, -0.4f), 0.6f); hobsClose(); travel(Z_FACILITY); return; }
+        if (zone_ != zone) {
+            if (hobsButton(b, 0.54f, -0.405f, 0.80f, 0.14f, "PLAY", green, true, true)) { sfx(ev_, SND_LEVELUP, hobsPoint(0.5f, -0.4f), 0.6f); hobsClose(); travel(zone); return; }
         } else hobsButton(b, 0.54f, -0.405f, 0.80f, 0.14f, "YOU ARE IN THIS GAME", green, false);
         if (hobsButton(b, -0.70f, -0.405f, 0.40f, 0.11f, "BACK", cyan)) hobs_.page = HOBS_GAMES;
-        if (zone_ == Z_FACILITY && hobsButton(b, -0.19f, -0.405f, 0.54f, 0.11f, "LEAVE TO LOBBY", red)) { hobsClose(); travel(Z_HUB); return; }
+        if (zone_ != Z_HUB && hobsButton(b, -0.19f, -0.405f, 0.54f, 0.11f, "LEAVE TO LOBBY", red)) { hobsClose(); travel(Z_HUB); return; }
     } else if (hobs_.page == HOBS_AVATAR) {
         const vec3 at = hobsPoint(0, 0);
         for (int i = 0; i < kHats; ++i) {   // hats

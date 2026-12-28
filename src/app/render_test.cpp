@@ -113,7 +113,7 @@ ShotStage::~ShotStage() {
     vk.destroy();
 }
 
-void buildMap(Map& m, int zone) { if (zone == 0) facility::build(m); else if (zone == Z_LOBBY) btm::buildLobby(m); else if (zone == Z_SANDBOX) btm::buildSandbox(m); else if (zone == Z_HUB) hub::build(m); else btm::buildArena(m, zone - Z_ARENA0); }
+void buildMap(Map& m, int zone) { if (zone == 0) facility::build(m); else if (zone == Z_LOBBY) btm::buildLobby(m); else if (zone == Z_SANDBOX) btm::buildSandbox(m); else if (zone == Z_HUB) hub::build(m); else if (zone == Z_PLANETS) planets::build(m); else btm::buildArena(m, zone - Z_ARENA0); }
 
 int runBake(int argc, char** argv) {   // --bake-light <folder> [zone]
     if (argc < 1) return 1;
@@ -370,9 +370,45 @@ int runRenderScene(int argc, char** argv) {
             if (n != "hobswatch") s.look = glm::normalize(vec3(0, 0, -1));
             if (n != "hobswatch") {
                 s.tapWatch(); s.step(n == "hobsboot" ? 130 : 90 * 4);
-                if (n == "hobsgame") s.press(-0.42f, -0.10f);
+                if (n == "hobsgame") s.press(0.475f, -0.11f);
                 if (n == "hobsavatar") s.press(-0.20f, 0.34f);
                 s.in.hands[0].pos = s.in.head + vec3(-0.3f, -0.3f, -0.3f); s.in.hands[1].pos = s.in.head + vec3(0.3f, -0.3f, -0.3f); s.in.hands[1].rot = glm::quat(1, 0, 0, 0); s.step(3);
+            }
+        }
+        else if (n.rfind("pc", 0) == 0) {   // Planets Collide: pchome, pcboard, pcheroes, pcfly, pcpush, pcsky, pcthumb
+            s.g.save().pcDone = 3;
+            s.g.travel(Z_PLANETS);
+            s.step(90 * 6);
+            const vec3 home(planets::kSize / 2, 0, planets::kSize / 2);
+            auto lookAt = [&](const vec3& p) { s.look = glm::normalize(p - s.in.head); };
+            auto put = [&](const vec3& p) { s.g.pc().flying = true; s.in.head = p; s.in.hands[0].pos = p + vec3(-0.25f, -0.3f, -0.35f); s.in.hands[1].pos = p + vec3(0.25f, -0.3f, -0.35f); };
+            if (n == "pchome") { s.look = glm::normalize(vec3(0.05f, 0.05f, -1)); s.step(10); }
+            else if (n == "pcboard") { s.in.head = home + vec3(0, 0.85f, -4.2f); s.restHands(); lookAt(s.g.map().marker("missions")->pos); s.step(10); }
+            else if (n == "pcheroes") { s.look = glm::normalize(vec3(0, 0.05f, 1)); s.step(10); }
+            else {
+                const int k = n == "pcfly" ? 1 : n == "pcsky" ? 4 : n == "pcthumb" ? 1 : 3;
+                s.g.planetsStart(k);
+                Game::Pc& p = s.g.pc();
+                const vec3 mid = (p.pair.b[0].pos + p.pair.b[1].pos) * 0.5f, dir = glm::normalize(mid - home);
+                const float R = p.pair.b[0].r;
+                if (n == "pcfly") { put(mid - dir * 150.0f); p.vel = dir * 40.0f; }
+                else if (n == "pcsky") put(mid - dir * 260.0f);
+                else if (n == "pcthumb") {   // nearly touching, seen close
+                    for (int i = 0; i < 2; ++i) p.pair.b[i].pos = mid + (p.pair.b[i].pos - mid) * (1.12f * R / glm::length(p.pair.b[i].pos - mid));
+                    put(mid - dir * 62.0f);
+                }
+                else { const vec3 q = p.pair.b[0].pos; put(q - dir * (R + 1.5f)); }
+                p.wait = 0;
+                if (n == "pcpush") {
+                    for (int i = 0; i < 90 * 6; ++i) {
+                        const vec3 c = p.pair.b[0].pos, in = glm::normalize(c - s.in.head), side = glm::normalize(glm::cross(in, vec3(0, 1, 0))), up = glm::cross(side, in);
+                        put(c - in * (R + 1.0f));
+                        s.look = glm::normalize(in * 0.62f + up * 0.78f);
+                        for (int h = 0; h < 2; ++h) { s.in.hands[h].squeeze = i > 90 * 5.5f ? 1.0f : 0.0f; s.in.hands[h].pos = s.in.head + in * 0.62f + up * 0.12f + side * (h ? 0.22f : -0.22f); s.in.hands[h].rot = glm::quat_cast(glm::mat3(lookRot(-in))); }
+                        s.step(1);
+                    }
+                } else for (int i = 0; i < 4; ++i) { lookAt(mid); s.step(2); }
+                if (n == "pcthumb") { p.state = Game::Pc::WON; p.broken = -1; p.vel = vec3(0); for (auto& q : p.pair.b) q.vel = vec3(0); s.step(90 * 10); p.bare = true; put(s.in.head); lookAt(mid); s.in.hands[0].pos = s.in.hands[1].pos = s.in.head - vec3(0, 3, 0); s.step(2); }
             }
         }
         else if (n.rfind("at:", 0) == 0) { float v[6] = {}; std::sscanf(n.c_str() + 3, "%f,%f,%f,%f,%f,%f", v, v + 1, v + 2, v + 3, v + 4, v + 5); s.g.setHusk(false); s.go({v[0], v[1], v[2]}); s.look = glm::normalize(vec3(v[3], v[4], v[5]) - s.in.head); s.step(200); }
