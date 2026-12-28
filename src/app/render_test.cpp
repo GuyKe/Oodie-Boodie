@@ -358,7 +358,7 @@ int runRenderScene(int argc, char** argv) {
             for (int i = 0; i < 12; ++i) for (int j = 0; j < 12; ++j) for (int k = 0; k < 12; ++k) { const glm::quat r = glm::angleAxis(i * 0.5236f, vec3(0, 1, 0)) * glm::angleAxis(j * 0.5236f, vec3(1, 0, 0)) * glm::angleAxis(k * 0.5236f, vec3(0, 0, 1)); const glm::mat3 h = basisFromGrip(r, 0); const float v = glm::dot(h[1], -s.look) + 0.6f * glm::dot(h[2], side) + 0.4f * h[2].y; if (v > best) { best = v; q = r; } }
             s.in.hands[0].rot = q; s.step(150); }
         else if (n == "mask") { s.g.setHusk(false); s.g.save().best = 6; s.g.save().hats |= 1u << kMaskHat; s.g.save().hat = kMaskHat; const vec3 mc = s.g.map().mirror.center; s.go({mc.x + 1.0f, 0.95f, mc.z}); s.look = glm::normalize(vec3(-1, -0.05f, 0)); s.step(1400); }
-        else if (n.rfind("hub", 0) == 0) { s.look = glm::normalize(vec3(n == "hub2" ? 0.8f : 0.0f, 0.12f, n == "hub2" ? 0.5f : -1.0f)); s.step(120); }
+        else if (n.rfind("hub", 0) == 0) { const vec3 d[4] = {{0, 0.14f, -1}, {-1, 0.14f, -0.15f}, {1, 0.05f, -0.1f}, {0.15f, 0.2f, 1}}; s.look = glm::normalize(d[std::min(3, std::max(0, (int)num(3) - 1))]); s.step(300); }
         else if (n.rfind("hobs", 0) == 0) {   // hobsboot, hobsgames, hobsgame, hobsavatar, hobswatch
             s.look = glm::normalize(vec3(0, 0, -1)); s.step(60);
             const vec3 side(1, 0, 0);

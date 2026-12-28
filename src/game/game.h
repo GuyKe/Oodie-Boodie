@@ -99,6 +99,7 @@ private:
     void hobsOpenNow();
     void hobsClose();
     void watch(Builder& b);
+    void hubPicture(SceneFrame& s, Builder& b);             // what moves in the H.O.B.S. room (hublive.cpp)
     void doors(float dt);
     void panels();
     void arrive();

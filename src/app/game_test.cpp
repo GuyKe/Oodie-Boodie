@@ -74,6 +74,12 @@ static void testHobs() {
         check(s.g.zone() == Z_HUB && !s.g.danger() && s.g.items().list.empty(), "a new player arrives in the H.O.B.S. room");
         s.step(90 * 3);
         check(s.g.titleLeft() >= Game::kTitleTime && !s.g.hobsOpen(), "the title waits, and the screen is off");
+        SceneFrame f;
+        MeshData d;
+        f.eye[0] = f.eye[1] = s.in.head;
+        f.viewProj[0] = f.viewProj[1] = glm::mat4(1);
+        s.g.picture(f, d);
+        check(f.chars.size() == 5 && s.g.ambient().bodies().empty() && d.v.size() > 3000 && d.v.size() < 90000, "the room's holograms and suits: " + std::to_string(d.v.size()) + " vertices");
         s.tapWatch();
         check(s.g.hobsOpen() && s.g.hobsBooting(), "a tap on the watch starts H.O.B.S.");
         s.step(90 * 4);

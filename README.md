@@ -4,7 +4,8 @@ A native (no engine) VR arm-locomotion horror game for Meta Quest 3: C++20, Open
 Swing your arms to move like a gorilla. You are a legless ape.
 
 ## H.O.B.S.
-The game opens in the **H.O.B.S. room** (Helpful Oodie Boodie Services). Tap the watch on your left wrist with your right hand and a curved screen
+The game opens in the **H.O.B.S. room** (Helpful Oodie Boodie Services): an inventor's workshop over a city at night, with turning rings,
+holograms, three apes in display bays and a robot arm at the bench. Tap the watch on your left wrist with your right hand and a curved screen
 of light unfolds: **GAMES** (Sector 9: the facility, with its description and PLAY), **AVATAR** (hats, fur, monster, plushie, badge), **SETTINGS** and **STATS**.
 Point and pull the trigger, or push a fingertip through a button. The watch also works in the facility's safe zone, where the game's page has
 LEAVE TO LOBBY. The facility is the only game so far.

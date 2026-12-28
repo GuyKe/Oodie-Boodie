@@ -33,7 +33,10 @@ void Game::init(const Save& s, uint32_t seed, bool startInHub) {
     fade_ = 1;
     hobs_ = Hobs();
     zone_ = startInHub ? Z_HUB : Z_FACILITY;
-    if (startInHub) items_.clear();   // they are filled again on the way in
+    if (startInHub) {   // the facility's loot and dead are not here; both come back on the way in
+        items_.clear();
+        ambient_.build(maps_[Z_HUB], rng_.next());
+    }
     const vec3 at = maps_[zone_].marker("spawn")->pos;
     ev_.push_back({GameEvent::Teleport, 0, at, 1});
     pet_.place(at + Y * 0.3f);
@@ -606,7 +609,7 @@ void Game::update(const Input& in) {
         }
         if (music != music_) { music_ = music; ev_.push_back({GameEvent::Music, music}); }
     } else if (zone_ == Z_HUB) {
-        if (music_ != MUS_HUB) { music_ = MUS_HUB; ev_.push_back({GameEvent::Music, MUS_HUB}); }
+        if (music_ != MUS_HUB) { music_ = MUS_HUB; ev_.push_back({GameEvent::Music, MUS_HUB}); ev_.push_back({GameEvent::Sfx, SND_SWELL, {}, 0.8f, 1.5f}); }
     } else {
         PlayerView pv{in_.head, in_.look, in_.hands, &me_, &meIn_};
         const float red0 = match_.red;
@@ -1034,6 +1037,7 @@ void Game::picture(SceneFrame& s, MeshData& dyn) {
     for (const Door& d : m.doors) { const bool va = d.a < 0 || d.a >= (int)s.roomVisible.size() || s.roomVisible[d.a], vb = d.b < 0 || d.b >= (int)s.roomVisible.size() || s.roomVisible[d.b]; if (va || vb) drawDoor(b, d, false); }
     shiftPicture(s, b);
     hobsPicture(s, b);
+    hubPicture(s, b);
     hud(b, t);
     shiftHud(b);
     if ((int)s.chars.size() > kMaxChars) s.chars.resize(kMaxChars);
