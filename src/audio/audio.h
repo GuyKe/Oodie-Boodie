@@ -26,6 +26,8 @@ enum SoundId {
     // the games
     SND_DOLL, SND_GO, SND_WHISTLE, SND_ROPE,
     SND_DRIP, SND_SQUEAK, SND_FLIES, SND_CRUNCH, SND_TEAR,
+    // the dark
+    SND_WHISPER, SND_STINGER, SND_BREAKER, SND_GIGGLE, SND_SIREN, SND_RUMBLE, SND_SWELL, SND_MOAN,
     SND_COUNT
 };
 enum MusicId { MUS_NONE = -1, MUS_HUB = 0, MUS_BASE, MUS_HUNT, MUS_CHASE, MUS_BACKROOMS, MUS_GAMES, MUS_MONSTER, MUS_ARENA, MUS_COUNT };
@@ -48,6 +50,7 @@ public:
     void setMasterGain(float g) { master_ = g; }
     void setMusicVolume(float v) { musicVol_ = v; }  // 0..1
     void setSfxVolume(float v) { sfxVol_ = v; }      // 0..1
+    void setEcho(float v) { echo_ = v; }             // 0..1: how much the building answers
     // Interleaved stereo float frames at outRate.
     void mix(float* out, int frames, int outRate);
 
@@ -79,6 +82,10 @@ private:
     int wantMusic_ = MUS_NONE;
     float master_ = 0.8f;
     std::atomic<float> musicVol_{1.0f}, sfxVol_{1.0f};
+    std::atomic<float> echo_{0.0f};
+    std::vector<float> bus_, comb_[4], pass_[2];     // a small reverb behind the effects
+    size_t combAt_[4] = {}, passAt_[2] = {};
+    float damp_[4] = {}, wet_ = 0;
     void* stream_ = nullptr;  // AAudioStream*
     int streamRate_ = 48000;
     bool paused_ = false;

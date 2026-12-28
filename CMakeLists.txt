@@ -104,6 +104,8 @@ add_library(oodie_core STATIC
   src/game/things.cpp
   src/game/ui.cpp
   src/game/husk.cpp
+  src/game/stalker.cpp
+  src/game/shift.cpp
   src/game/match.cpp
   src/game/game.cpp
   src/locomotion/collision_world.cpp

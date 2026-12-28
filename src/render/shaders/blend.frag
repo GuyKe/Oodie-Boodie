@@ -26,7 +26,7 @@ void main() {
     if ((vMat.y & 1u) != 0u) {   // light cones, sparks: adds
         float d = distance(vPos, eye);
         float fade = smoothstep(0.15, 0.9, d) * exp(-d * F.fog.w);
-        oCol = vec4(t.rgb * t.a * fade * F.misc.x, 0.0);
+        oCol = vec4(t.rgb * t.a * fade * (vMat.w != 0u ? mains(vPos) : 1.0), 0.0);
         return;
     }
     vec3 c = t.rgb;

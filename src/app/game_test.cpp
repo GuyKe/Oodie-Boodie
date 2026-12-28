@@ -51,7 +51,7 @@ static void testMaps() {
     for (int z = 0; z < Z_COUNT; ++z) {
         const Map& m = s.g.map(z);
         const std::string n = m.name + ": ";
-        check(!m.light.col.empty(), n + "baked light fits the map");
+        check(m.lightFits && !m.light.col.empty(), n + "baked light fits the map");
         int bad = 0, cut = 0;
         const vec3 hub = m.nav.nearest(m.marker("spawn") ? m.marker("spawn")->pos : m.rooms[0].r.mid());
         std::string names;
@@ -86,7 +86,7 @@ static void testMaps() {
     for (const LootSpot& l : f.loot) { if (f.roomAt(l.pos) < 0) ++inside; high += l.tier >= 2; }
     check(inside == 0, "loot lies inside rooms");
     check(f.loot.size() > 120 && high > 15, "plenty of loot (" + std::to_string(f.loot.size()) + " spots, " + std::to_string(high) + " rich)");
-    for (const char* k : {"spawn", "hat", "fur", "wardrobe", "monsters", "computer", "sell", "sellboard", "plush", "btm", "husk"}) check(f.marker(k) != nullptr, std::string("facility has: ") + k);
+    for (const char* k : {"spawn", "hat", "fur", "wardrobe", "monsters", "computer", "sell", "sellboard", "plush", "btm", "husk", "mission", "gear", "power"}) check(f.marker(k) != nullptr, std::string("facility has: ") + k);
     for (const char* k : {"spawn", "vote", "timer", "home", "homepanel"}) check(s.g.map(1).marker(k) != nullptr, std::string("lobby has: ") + k);
     check(s.g.map(1).markerCount("vote") == btm::kMaps, "three vote pads");
     // items settle on something
@@ -899,6 +899,288 @@ static void testMisc() {
     {   // sound
         for (int i = 0; i < SND_COUNT; ++i) if (makeSfx(i).pcm.empty()) check(false, "sound " + std::to_string(i) + " is empty");
         check(true, "every sound can be made");
+        static Audio a;
+        a.init();
+        a.setEcho(1);
+        std::vector<float> out(4800 * 2);
+        float loud[60] = {}, peak = 0;
+        bool ok = true;
+        for (int i = 0; i < 60; ++i) {   // tenths of a second
+            if (i == 5) a.playSound(SND_SLAP, 1);
+            a.mix(out.data(), 4800, 48000);
+            for (float v : out) { ok &= std::isfinite(v); peak = std::max(peak, std::fabs(v)); loud[i] += v * v; }
+        }
+        check(ok && peak <= 1 && loud[5] > 0.1f && loud[13] > 1e-5f && loud[59] < loud[13] * 0.02f, "the halls echo, and fall silent again");
+        a.shutdown();
+    }
+}
+
+// ------------------------------------------------------------------------------------------------ the nights
+static void testNights() {
+    std::printf("The nights\n");
+    {   // the title: stays while you stand there, goes when you walk off
+        Sim s(39);
+        s.step(90 * 5);
+        check(s.g.titleLeft() > 8, "the title hangs there at the start");
+        s.go(s.g.map(0).marker("spawn")->pos + vec3(0, 0.7f, 6));
+        s.step(90 * 2);
+        check(s.g.titleLeft() <= 0, "and nobody has to wait for it");
+    }
+    {   // where the fuses lie
+        Sim s(40);
+        const Map& m = s.g.map(0);
+        const vec3 door(50, 0, 54), board = flat(m.marker("power")->pos) + vec3(0, 0, 0.8f);
+        check(m.nav.connected(door, board), "the switchboard can be reached");
+        int bad = 0, n = 0;
+        s.g.save().best = 9;
+        for (int k = 0; k < 40; ++k) {
+            s.g.setNight(1 + k % 6);
+            std::vector<int> rooms;
+            int c = 0;
+            for (const Item& it : s.g.items().list) if (it.type == L_FUSE) {
+                ++c;
+                const int r = m.roomAt(it.pos + Y * 0.3f);
+                bad += r < 0 || m.rooms[r].safe || !m.nav.connected(door, it.pos);
+                for (int o : rooms) bad += o == r;
+                rooms.push_back(r);
+            }
+            bad += c != Game::kFuses;
+            n += c;
+        }
+        check(bad == 0, std::to_string(n) + " fuses: each in a room of its own, all within reach");
+    }
+    {   // a whole night
+        Sim s(41);
+        s.g.setHusk(false);
+        const Map& m = s.g.map(0);
+        const Marker* k = m.marker("power");
+        const int coins = s.g.save().coins;
+        s.step(30);
+        check(s.g.phase() == Game::N_REST, "it is quiet until you go out");
+        s.go({50, 0.6f, 54});
+        s.step(10);
+        check(s.g.phase() == Game::N_FIND && s.g.objective().rfind("FUSE: ", 0) == 0, "the night starts behind the airlock: " + s.g.objective());
+        auto lever = [&] {
+            s.go(k->pos + vec3(0.78f, 0.9f, 1.0f));
+            s.in.hands[1].squeeze = 0;
+            s.in.hands[1].pos = k->pos + vec3(0.78f, 1.02f, 0.16f);
+            s.step(2);
+            s.in.hands[1].squeeze = 1;
+            for (int i = 0; i < 60; ++i) { s.in.hands[1].pos.y -= 0.009f; s.step(); }
+            s.in.hands[1].squeeze = 0;
+            s.step(60);
+        };
+        lever();
+        check(s.g.phase() == Game::N_FIND, "the lever does nothing without fuses");
+        auto carry = [&](bool viaPack) {
+            int at = -1;
+            for (size_t i = 0; i < s.g.items().list.size(); ++i) if (s.g.items().list[i].type == L_FUSE) at = (int)i;
+            if (at < 0) return;
+            s.go(s.g.items().list[(size_t)at].pos + vec3(0, 0.5f, 0.3f));
+            s.in.hands[1].squeeze = 0;
+            s.step(2);
+            s.in.hands[1].pos = s.g.items().list[(size_t)at].pos;
+            s.in.hands[1].squeeze = 1;
+            s.step(2);
+            if (viaPack) { s.g.pack().push_back(L_GOLD); s.g.sellPack(); }
+            s.go(k->pos + vec3(-0.3f, 0.8f, 1.0f));
+            for (int i = 0; i < Game::kFuses; ++i) { s.in.hands[1].pos = k->pos + vec3(-0.72f + 0.42f * i, 0.72f, 0.05f); s.step(2); }
+            s.in.hands[1].squeeze = 0;
+            s.step(3);
+        };
+        carry(false);
+        check(s.g.fuses() == 1, "a fuse goes in");
+        carry(false);
+        carry(false);
+        check(s.g.fuses() == 3 && s.g.objective() == "PULL THE LEVER", "and the other two");
+        lever();
+        check(s.g.phase() == Game::N_ESCAPE, "the lever brings the power back");
+        s.g.save().sfx = 1;
+        s.go({50, 0.6f, 59});
+        s.step(10);
+        check(s.g.save().best == 2 && s.g.save().night == 2 && s.g.phase() == Game::N_REST && s.g.save().coins == coins + 160 + 50, "back in the airlock the night is won, and paid (" + std::to_string(s.g.save().coins - coins) + ")");
+    }
+    {   // dying keeps the fuses that are in; a fuse in the pack lies by the body; fuses are not for sale
+        Sim s(42);
+        s.look = {1, 0, 0};
+        s.go({24, 0.5f, 54});
+        s.step(3);
+        s.g.pack() = {L_FUSE, L_GOLD};
+        for (size_t i = 0; i < s.g.items().list.size(); ++i) if (s.g.items().list[i].type == L_FUSE) { s.g.items().list.erase(s.g.items().list.begin() + (long)i); break; }
+        s.g.sellPack();
+        check(s.g.pack().size() == 1 && s.g.pack()[0] == L_FUSE, "the depot does not buy fuses");
+        s.g.husk().walk.pos = {24.6f, 0, 54};
+        for (int i = 0; i < 90 * 9; ++i) { s.step(); if (!s.g.caught() && i > 20) break; }
+        int all = 0, body = 0;
+        for (const Item& it : s.g.items().list) if (it.type == L_FUSE) { ++all; body += it.spot == -1; }
+        check(s.g.phase() == Game::N_REST && all == 3 && body == 1, "after a death there are still three, one of them by the body");
+        check(s.g.save().night == 1 && s.g.save().best == 1, "and the night has to be done again");
+    }
+    {   // the Plush: moves only when it is not seen
+        Sim s(43);
+        s.g.save().best = 2;
+        s.g.setNight(2);
+        Stalker& k = s.g.stalker();
+        const Map& m = s.g.map(0);
+        s.go({30, 0.6f, 54});
+        s.look = {-1, 0, 0};
+        s.step(3);
+        s.g.husk().walk.pos = {104, 0, 40};
+        k.place(m, {41, 0, 54}, s.in.head);
+        s.step(90);
+        const float d1 = xzDist(k.walk.pos, s.in.head);
+        check(d1 < 10.0f && d1 > 5, "behind your back it comes closer (" + std::to_string(d1) + " m)");
+        s.look = glm::normalize(k.walk.pos + Y * 1.3f - s.in.head);
+        const vec3 at = k.walk.pos;
+        s.step(80);
+        check(k.seen && glm::length(k.walk.pos - at) < 0.01f, "look at it and it stands still");
+        for (int i = 0; i < 90 * 6 && k.here; ++i) { s.look = glm::normalize(k.walk.pos + Y * 1.3f - s.in.head); s.step(); }
+        check(!k.here && !s.g.caught(), "stare it down and it goes");
+        s.look = {-1, 0, 0};
+        s.g.husk().walk.pos = {104, 0, 40};
+        k.place(m, {36, 0, 54}, s.in.head);
+        s.g.save().charms = 1;
+        for (int i = 0; i < 90 * 6 && s.g.save().charms; ++i) s.step();
+        check(s.g.save().charms == 0 && !s.g.caught() && !k.here, "a lucky charm breaks instead of you");
+        s.g.husk().walk.pos = {104, 0, 40};
+        k.place(m, {36, 0, 54}, s.in.head);
+        for (int i = 0; i < 90 * 6 && !s.g.caught(); ++i) s.step();
+        check(k.scare, "never look, and it gets you");
+        bool inside = true;
+        for (int i = 0; i < 90 * 5 && s.g.caught(); ++i) { s.step(); inside &= m.roomAt(s.in.head) >= 0; }
+        check(!s.g.caught() && !s.g.danger() && s.g.save().deaths == 1 && inside, "you wake up in the safe zone");
+        bool safe = true;
+        s.go({50, 0.6f, 68});
+        for (int i = 0; i < 90 * 30; ++i) { s.step(); safe &= !k.here; }
+        check(safe, "it never comes in there");
+    }
+    {   // the kill works anywhere
+        Sim s(44);
+        const Map& m = s.g.map(0);
+        Rng r(5);
+        int out = 0;
+        for (int i = 0; i < 60; ++i) {
+            const vec3 p = m.nav.random(r);
+            const float a = r.range(0, 6.28f), h = r.range(0.3f, 1.4f);
+            Stalker k;
+            std::vector<GameEvent> ev;
+            k.startScare(m, p + Y * h, {std::sin(a), 0, std::cos(a)}, ev);
+            out += m.roomAt(k.hold) < 0 || !std::isfinite(k.hold.y);
+            while (!k.scareDone) k.updateScare(1 / 60.0f, ev);
+            for (const glm::mat4& w : k.pose.world) out += !std::isfinite(w[3].x);
+        }
+        check(out == 0, "its kill works in 60 places");
+    }
+    {   // fear and the lamp
+        Sim s(45);
+        s.g.setHusk(false);
+        s.go({30, 0.6f, 54});
+        s.step(30);
+        const float full = s.g.charge();
+        s.step(90 * 10);
+        check(s.g.charge() < full && s.g.charge() > 0.9f, "the lamp drains slowly");
+        s.g.setCharge(0.1f);
+        Item it;
+        it.type = L_BATTERY;
+        it.pos = s.in.hands[1].pos;
+        s.g.items().list.push_back(it);
+        s.in.hands[1].squeeze = 1;
+        s.step(2);
+        const size_t had = s.g.items().list.size();
+        s.in.hands[1].trigger = 1;
+        s.step(2);
+        s.in.hands[1].trigger = s.in.hands[1].squeeze = 0;
+        check(s.g.charge() > 0.55f && s.g.items().list.size() == had - 1 && s.g.handItem(1) < 0, "a battery fills it");
+        s.g.setHusk(true);
+        s.g.husk().walk.pos = {38, 0, 54};
+        s.g.husk().state = Husk::LISTEN;
+        const float f0 = s.g.fear();
+        for (int i = 0; i < 90 * 6; ++i) { s.g.husk().walk.pos = {38, 0, 54}; s.g.husk().state = Husk::SEARCH; s.step(); }
+        check(s.g.fear() > f0 + 0.05f, "the Husk close by makes you afraid");
+        s.g.husk().walk.pos = {34, 0, 54};
+        s.g.husk().walk.path.clear();
+        s.g.husk().state = Husk::WANDER;
+        s.g.setFear(1);
+        for (int i = 0; i < 90 * 4 && s.g.husk().state == Husk::WANDER; ++i) { s.g.setFear(1); s.step(); }
+        check(s.g.husk().state != Husk::WANDER, "in a panic it can hear you breathe");
+        s.go({50, 0.6f, 68});
+        s.step(90 * 9);
+        check(s.g.fear() < 0.05f && s.g.charge() > 0.99f, "the safe zone calms you down and charges the lamp");
+    }
+    {   // the frights
+        Sim s(46);
+        const Map& m = s.g.map(0);
+        Rng r(3);
+        int sneaks = 0, words = 0, dashes = 0, bad = 0;
+        for (int i = 0; i < 120; ++i) {
+            const vec3 p = m.nav.random(r);
+            const int room = m.roomAt(p + Y * 0.5f);
+            if (room < 0 || m.rooms[room].safe) continue;
+            const float a = r.range(0, 6.28f);
+            const vec3 head = p + Y * 0.7f, f(std::sin(a), 0, std::cos(a));
+            Fright q;
+            q.reset(r.next());
+            q.name = "TESTER";
+            std::vector<GameEvent> ev;
+            if (q.sneak(m, head, f)) { ++sneaks; bad += glm::dot(q.watcherPos() - head, f) > 0; for (int k = 0; k < 60 && q.figure(); ++k) q.update(1 / 60.0f, m, head, -f, true, ev); bad += q.figure(); bad += q.takeJolt() < 0.3f; }
+            if (q.write(m, head, f)) { ++words; bad += glm::dot(glm::normalize(q.writingAt() - head), f) > 0.5f || m.roomAt(q.writingAt()) == -2; }
+            if (q.dash(m, head, f)) { ++dashes; for (int k = 0; k < 60 * 7 && q.figure() && q.kind() == Fright::RUN; ++k) q.update(1 / 60.0f, m, head, f, true, ev); }
+        }
+        check(sneaks > 20 && words > 20 && dashes > 5 && bad == 0, "somebody behind you " + std::to_string(sneaks) + ", words on walls " + std::to_string(words) + ", runners " + std::to_string(dashes));
+        Fright q;
+        q.reset(4);
+        std::vector<GameEvent> ev;
+        const vec3 head(30, 0.7f, 54);
+        q.startClosing(head, ev);
+        const float r0 = q.closing().w;
+        int steps = 0;
+        for (int i = 0; i < 90 * 6; ++i) q.update(1 / 90.0f, m, head, {1, 0, 0}, true, ev);
+        const float r1 = q.closing().w;
+        for (const GameEvent& e : ev) steps += e.type == GameEvent::Sfx && e.id == SND_BREAKER;
+        for (int i = 0; i < 90 * 5; ++i) q.update(1 / 90.0f, m, head, {1, 0, 0}, true, ev);
+        check(r0 > 20 && r1 > 1 && r1 < 6 && steps == 7 && q.closing().w == 0, "the lamps die one after the other and come back");
+    }
+    {   // gear, and what is saved
+        Save v;
+        v.coins = 2000;
+        Sim s(47, v);
+        s.click("gear", 0, 0.34f);
+        s.click("gear", 0, 0.34f);
+        s.click("gear", 0, -0.16f);
+        for (int i = 0; i < 5; ++i) s.click("gear", 0, -0.41f);
+        Save& q = s.g.save();
+        check(q.gear == (GEAR_SCANNER | GEAR_GLOVES) && q.charms == kMaxCharms && q.coins == 2000 - 300 - 450 - 3 * 120, "gear is bought once, charms up to three");
+        q.best = 6;
+        s.g.setNight(4);
+        s.click("mission", 0.55f, -0.43f);
+        check(q.night == 5, "the board picks the night");
+        s.click("mission", -0.55f, -0.43f);
+        Save b;
+        check(storeSave("night_test.txt", q) && loadSave("night_test.txt", b) && b.night == 4 && b.best == 6 && b.gear == q.gear && b.charms == 3 && (b.hats >> kMaskHat & 1u), "nights and gear are kept, and whoever lived through five has the mask");
+        std::remove("night_test.txt");
+        Save c;
+        c.hats = 0xffffffffu;
+        c.night = 50;
+        c.clean();
+        check(c.night == 1 && !(c.hats >> kMaskHat & 1u), "nobody gets it any other way");
+    }
+    {   // a long evening by itself: nothing breaks
+        Sim s(48);
+        s.g.save().best = 7;
+        s.g.setNight(7);
+        Rng r(8);
+        const Map& m = s.g.map(0);
+        bool ok = true;
+        int deaths = 0;
+        for (int i = 0; i < 60 * 40; ++i) {
+            s.in.dt = 1 / 30.0f;
+            if (i % 60 == 0) { vec3 p = m.nav.random(r); s.go(p + Y * 0.6f); const float a = r.range(0, 6.28f); s.look = {std::sin(a), 0, std::cos(a)}; }
+            s.step();
+            if (i % 30 == 0) { SceneFrame f; MeshData d; f.eye[0] = f.eye[1] = s.in.head; f.viewProj[0] = f.viewProj[1] = glm::mat4(1); s.g.picture(f, d); ok &= f.chars.size() <= (size_t)kMaxChars && d.v.size() < 140000; for (const CharDraw& c : f.chars) ok &= std::isfinite(c.joints[0][3].x); }
+            ok &= std::isfinite(s.g.fear());
+        }
+        deaths = s.g.save().deaths;
+        check(ok, "80 seconds of night seven at random places (" + std::to_string(deaths) + " deaths)");
     }
 }
 
@@ -908,6 +1190,7 @@ int runGameTest(const char* group) {
     if (g.empty() || g == "husk") testHusk();
     if (g.empty() || g == "match") testMatch();
     if (g.empty() || g == "misc") testMisc();
+    if (g.empty() || g == "nights") testNights();
     std::printf("%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

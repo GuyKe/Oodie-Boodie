@@ -36,7 +36,7 @@ uint32_t Builder::vert(const vec3& p, const vec3& n, const vec2& uv, const Mat& 
     v.mat[0] = m.layer;
     v.mat[1] = (uint8_t)std::clamp(m.glow * 32.0f, 0.0f, 255.0f);
     v.mat[2] = u8(m.metal);
-    v.mat[3] = 0;
+    v.mat[3] = mains ? 1 : 0;
     m_->v.push_back(v);
     return (uint32_t)m_->v.size() - 1;
 }

@@ -2,6 +2,7 @@
 #include "game/ambient.h"
 #include "game/fright.h"
 #include "game/husk.h"
+#include "game/stalker.h"
 #include "game/map.h"
 #include "game/pet.h"
 #include "game/match.h"
@@ -23,7 +24,9 @@ public:
         bool touch[2] = {false, false};  // the hand rests on a surface
         bool lamp = false;               // button held: head lamp
     };
-    static constexpr int kPack = 8;
+    static constexpr int kPack = 8, kFuses = 3;
+    static constexpr float kTitleTime = 14;
+    enum Phase { N_REST, N_FIND, N_ESCAPE };   // of the night
 
     void init(const Save& s, uint32_t seed);
     void update(const Input& in);
@@ -51,6 +54,18 @@ public:
     Gore& gore() { return gore_; }
     Ambient& ambient() { return ambient_; }
     Fright& fright() { return fright_; }
+    Stalker& stalker() { return stalker_; }
+    Phase phase() const { return phase_; }
+    int fuses() const { return fuses_; }
+    float fear() const { return fear_; }
+    void setFear(float f) { fear_ = f; }
+    float charge() const { return charge_; }
+    void setCharge(float c) { charge_ = c; }
+    void setNight(int n);                                    // starts that night from the beginning
+    std::string objective() const;
+    float titleLeft() const { return titleT_; }
+    float echo() const { return zone_ == Z_FACILITY ? 0.25f + 0.65f * gloom_ : zone_ >= Z_ARENA0 && zone_ <= Z_ARENA2 ? 0.7f : 0.25f; }
+    void forceEscape() { fuses_ = kFuses; powerOn(); }       // tests, pictures
     Pet& pet() { return pet_; }
     int myMonster() const { return match_.sandbox ? match_.sandPick : save_.monster; }
     bool wearingMonster() const;   // picked as it, or trying it on in its room in the lobby
@@ -62,7 +77,7 @@ public:
     void travel(int zone);                                   // fades out, moves, fades in
     bool travelling() const { return travel_ >= 0; }
     bool danger() const { return zone_ == Z_FACILITY && room_ >= 0 && !maps_[0].rooms[room_].safe; }
-    bool caught() const { return husk_.state == Husk::SCARE; }
+    bool caught() const { return husk_.state == Husk::SCARE || stalker_.scare; }
     void feedNoise(const glm::vec3& p, float loud);
     void setHusk(bool on) { huskOn_ = on; }
     float noiseLevel() const { return noise_; }
@@ -73,7 +88,21 @@ private:
     void doors(float dt);
     void panels();
     void arrive();
-    void die();
+    void die(glm::vec3 at, glm::vec3 normal, const char* who);   // copies: the monsters are reset on the way
+    // shift.cpp: the nights, fear, the lamp's battery, gear
+    void shift(float dt);
+    void shiftPanels(Builder& b);
+    void shiftPicture(SceneFrame& s, Builder& b);
+    void shiftLights(SceneFrame& s);
+    void shiftHud(Builder& b);
+    void difficulty();
+    void placeFuses();
+    void powerOn();
+    void survive();
+    void tracker(float dt);
+    bool charmSaves(const glm::vec3& from);                  // a lucky charm breaks: the player gets away
+    float mainsLevel() const;                                // how much the lamps give
+    void card(const std::string& a, const std::string& b, float seconds, const glm::vec3& col);
     void placeHeart();
     void placeNotes();
     bool readNote(const glm::vec3& hand);
@@ -109,6 +138,14 @@ private:
     int kills_ = 0;
     RigInput meIn_;
     Husk husk_;
+    Stalker stalker_;
+    Phase phase_ = N_REST;
+    int fuses_ = 0, nightDeaths_ = 0, blips_ = 0;
+    float lever_ = 0, nightT_ = 0, gloom_ = 0, fear_ = 0, charge_ = 1, breathT_ = 0, warnT_ = 0, hum_ = 0, leverSaid_ = 0, siren_ = 0, tell_ = 0, blipT_ = 0;
+    float cardT_ = 0, cardFor_ = 1, titleT_ = kTitleTime;
+    bool panicSaid_ = false;
+    std::string card_, cardSub_;
+    glm::vec3 cardCol_{1}, blip_[4]{};
     Match match_;
     Ui ui_;
     MeshData uiMesh_;

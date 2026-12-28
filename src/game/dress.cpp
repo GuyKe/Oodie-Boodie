@@ -458,6 +458,19 @@ void reactor(Dresser& d) {
     const vec3 c = d.r.mid();
     d.at(c.x, c.z, 2.8f, 0, [&] { prop::reactor(b, d.R.h); });
     for (int i = 0; i < 6; ++i) { const float a = i * 1.047f; d.m.lampAt({c.x + std::cos(a) * 1.9f, 2.2f + (i % 2) * 2.6f, c.z + std::sin(a) * 1.9f}, {0.35f, 0.85f, 1.0f}, 2.2f, 13, 0.4f); }
+    d.at(c.x, c.z + 4.7f, 1.2f, 0, [&] {   // the main switchboard: three fuses and a lever (the moving parts are drawn by the game)
+        b.solid({0, 0.66f, -0.22f}, {1.12f, 0.66f, 0.2f}, Mat(M_PANEL, vec3(0.32f, 0.36f, 0.38f), 0.3f, 1.2f), 0.03f);
+        b.box({0, 1.35f, -0.22f}, {1.16f, 0.03f, 0.24f}, Mat(M_HAZARD, vec3(0.95f), 0, 0.8f), 0.01f);
+        b.box({-0.30f, 0.72f, -0.015f}, {0.68f, 0.26f, 0.012f}, prop::Dark, 0.01f);
+        for (int i = 0; i < 3; ++i) for (int k = -1; k <= 1; k += 2) b.box({-0.72f + 0.42f * i, 0.72f + k * 0.15f, 0.02f}, {0.045f, 0.028f, 0.03f}, Mat(M_GOLD, vec3(0.7f), 0.8f, 0.4f), 0.006f);
+        b.box({0.78f, 0.80f, 0}, {0.05f, 0.30f, 0.012f}, prop::Steel, 0.006f);
+        b.box({-0.30f, 1.13f, -0.005f}, {0.5f, 0.09f, 0.01f}, Mat(M_PLAIN, vec3(0.03f)), 0.004f);
+        b.text("MAINS", {0.78f, 1.20f, -0.005f}, X, Y, 0.07f, {1.0f, 0.7f, 0.2f}, 1.2f);
+        b.tube({{-1.0f, 0.1f, -0.42f}, {-1.3f, 0.05f, -1.0f}, {-0.8f, 0.05f, -1.9f}}, 0.05f, 7, Mat(M_RUBBER, vec3(0.1f)));
+        b.tube({{0.9f, 0.1f, -0.42f}, {1.2f, 0.05f, -1.1f}, {0.7f, 0.05f, -1.9f}}, 0.05f, 7, Mat(M_RUBBER, vec3(0.1f)));
+    });
+    d.m.mark("power", {c.x, 0, c.z + 4.7f}, 0);
+    d.m.lampAt({c.x, 1.6f, c.z + 5.6f}, {1.0f, 0.55f, 0.25f}, 1.2f, 6);
     // a gantry around it
     const float gx = std::min(d.r.w(), d.r.d()) / 2 - 2.4f;
     for (int s = -1; s <= 1; s += 2) {

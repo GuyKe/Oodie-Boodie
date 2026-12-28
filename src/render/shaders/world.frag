@@ -18,7 +18,9 @@ void main() {
     vec3 albedo = texture(uMat, uv).rgb * vCol.rgb;
     float glow = float(vMat.y) / 32.0;
     vec3 c;
-    if (glow > 1.5) c = albedo * glow;
+    bool lamp = vMat.w != 0u && vMat.y != 0u;   // on the mains
+    if (lamp) glow *= mains(vPos);
+    if (glow > 1.5 || lamp) { c = albedo * glow; gAir = c * 0.1; }
     else {
         vec3 nr = texture(uNrm, uv).rgb;
         vec3 gn = normalize(vN);

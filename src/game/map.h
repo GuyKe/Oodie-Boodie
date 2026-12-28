@@ -102,6 +102,7 @@ struct Map {
     uint32_t checksum() const;
     bool bake(const std::string& file);
     bool loadLight(const Asset& a);
+    bool lightFits = false;      // the baked light was made for exactly this map
     ZoneMesh zone() const { return {mesh, chunks, &light}; }
     size_t triangles() const { return (mesh.solid.size() + mesh.blend.size()) / 3; }
 

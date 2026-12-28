@@ -263,6 +263,7 @@ void Map::ceilingOf(int id) {
         for (int j = 0; j < nw; ++j) {
             const vec3 p = P(L0 + (L1 - L0) * (i + 0.5f) / nl, W0 + (W1 - W0) * (j + 0.5f) / nw, h - drop);
             acc += S.lampDead;
+            b.mains = true;
             const bool dead = acc >= 1;
             if (dead) acc -= 1;
             const vec3 col = S.lampCol;
@@ -305,10 +306,11 @@ void Map::ceilingOf(int id) {
             const float cone = std::min(h - low - 0.1f, 3.2f), cw = cone * 0.75f;
             for (int k = 0; k < 2; ++k) {
                 const vec3 d = k ? vec3(1, 0, 0) : vec3(0, 0, 1);
-                b.decal(l.pos - vec3(0, cone / 2 - 0.12f, 0), d, {0, 1, 0}, cw, cone, D_CONE, col, 0.045f * std::min(1.5f, S.lampPower / 3), 1);
+                b.decal(l.pos - vec3(0, cone / 2 - 0.12f, 0), d, {0, 1, 0}, cw, cone, D_CONE, col, 0.085f * std::min(1.5f, S.lampPower / 3), 1);
             }
             b.decal(l.pos + vec3(0, 0.05f, 0), {0, -1, 0}, {0, 0, 1}, 1.5f, 1.5f, D_SOFT, col, 0.16f, 1);
         }
+    b.mains = false;
 }
 
 // ---------------------------------------------------------------------------------------------- shell
@@ -423,7 +425,7 @@ void Map::finish() {
     b.blendTag.clear();
     bakeWorld.setMesh(b.cpos, b.cidx);
     nav.build(bakeWorld, *this);
-    if (const Asset a = findAsset("light/" + lightFile)) { if (!loadLight(a)) LOGW("Light volume %s does not fit the map; bake again (--bake-light)", lightFile.c_str()); }
+    if (const Asset a = findAsset("light/" + lightFile)) { if (!(lightFits = loadLight(a))) LOGW("Light volume %s does not fit the map; bake again (--bake-light)", lightFile.c_str()); }
 }
 
 // ---------------------------------------------------------------------------------------------- which rooms can be seen

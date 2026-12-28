@@ -10,7 +10,7 @@ using glm::vec3;
 static const vec3 X(1, 0, 0), Y(0, 1, 0), Z(0, 0, 1);
 
 const LootDef kLoot[L_COUNT] = {{"ROCK", 1, 0.075f, 1.0f, 15}, {"BONE", 4, 0.07f, 0.6f, 9}, {"SCRAP GEAR", 9, 0.10f, 1.2f, 18}, {"BATTERY", 14, 0.08f, 0.9f, 13}, {"STUFFED TOY", 12, 0.11f, 0.3f, 3}, {"COIN BAG", 25, 0.09f, 0.8f, 14}, {"SPECIMEN JAR", 34, 0.09f, 0.7f, 17},
-                                {"GOLD BAR", 40, 0.09f, 1.8f, 16}, {"RUBY", 60, 0.06f, 0.4f, 9}, {"EMERALD", 80, 0.06f, 0.4f, 9}, {"DIAMOND", 120, 0.065f, 0.4f, 9}, {"GOLDEN APE", 220, 0.12f, 2.2f, 19}, {"ALARM CLOCK", 16, 0.08f, 0.6f, 12}, {"BEATING HEART", 300, 0.11f, 1.4f, 5}, {"GLOW STICK", 2, 0.05f, 0.2f, 5}};
+                                {"GOLD BAR", 40, 0.09f, 1.8f, 16}, {"RUBY", 60, 0.06f, 0.4f, 9}, {"EMERALD", 80, 0.06f, 0.4f, 9}, {"DIAMOND", 120, 0.065f, 0.4f, 9}, {"GOLDEN APE", 220, 0.12f, 2.2f, 19}, {"ALARM CLOCK", 16, 0.08f, 0.6f, 12}, {"BEATING HEART", 300, 0.11f, 1.4f, 5}, {"GLOW STICK", 2, 0.05f, 0.2f, 5}, {"FUSE", 0, 0.08f, 0.9f, 12}};
 
 int rollLoot(int tier, Rng& r) {
     static const float w[4][L_COUNT] = {{30, 10, 18, 14, 14, 9, 3, 2, 0, 0, 0, 0, 9, 0}, {14, 5, 14, 12, 8, 14, 12, 13, 5, 3, 0, 0, 8, 0}, {5, 3, 4, 4, 3, 10, 10, 30, 14, 10, 7, 0, 5, 0}, {0, 0, 0, 0, 0, 5, 3, 34, 18, 16, 20, 4, 0, 0}};
@@ -103,6 +103,15 @@ void drawLoot(Builder& b, int type, float t, uint32_t seed) {
         for (int i = -1; i <= 1; i += 2) b.cyl({i * 0.085f, 0, 0}, {i * 0.105f, 0, 0}, 0.017f, 0.017f, 10, cap);
         break;
     }
+    case L_FUSE: {   // as long as a hand, warm, and humming
+        b.cyl({-0.085f, 0, 0}, {0.085f, 0, 0}, 0.036f, 0.036f, 14, Mat(M_PLAIN, {1.0f, 0.62f, 0.2f}, 0, 1, 0.9f + 0.35f * std::sin(t * 9)));
+        for (int i = -1; i <= 1; i += 2) { b.cyl({i * 0.075f, 0, 0}, {i * 0.115f, 0, 0}, 0.045f, 0.045f, 14, Mat(M_GOLD, vec3(0.9f), 0.8f, 0.4f)); b.box({i * 0.135f, 0, 0}, {0.022f, 0.006f, 0.024f}, steel, 0.003f); }
+        b.torus({0, 0, 0}, X, 0.039f, 0.006f, 14, 5, Mat(M_HAZARD, vec3(1), 0, 0.1f));
+        const float k = 0.75f + 0.25f * std::sin(t * 5);
+        b.decal({0, 0, 0}, Y, Z, 0.9f, 0.9f, D_SOFT, {1.0f, 0.5f, 0.12f}, 0.42f * k, 1);
+        b.decal({0, 0, 0}, X, Y, 0.6f, 0.6f, D_SOFT, {1.0f, 0.5f, 0.12f}, 0.35f * k, 1);
+        break;
+    }
     default:   // a small golden ape on a block
         b.box({0, -0.105f, 0}, {0.07f, 0.02f, 0.06f}, Mat(M_WOOD, vec3(0.4f), 0, 0.3f), 0.006f);
         b.sphere({0, 0, 0}, {0.05f, 0.065f, 0.04f}, gold, 8, 12);
@@ -162,6 +171,16 @@ void drawHat(Builder& b, int hat, float t) {
         b.sphere({0, 0.14f, 0}, vec3(0.018f), gold, 6, 8);
         b.box({0, 0.01f, 0.142f}, {0.07f, 0.03f, 0.006f}, black, 0.004f);
         b.text("EARLY", {0, 0.01f, 0.151f}, X, Y, 0.038f, {1.0f, 0.8f, 0.25f}, 2.0f);
+        break;
+    }
+    case 11: {   // a mask cut from bone, worn on the forehead: only for those who lived through night five
+        auto s = b.at({0, -0.055f, 0.105f}, 0, -0.55f);
+        const Mat bone(M_PLAIN, {0.86f, 0.8f, 0.64f}, 0.05f), pit(M_PLAIN, vec3(0.01f));
+        b.sphere({0, 0, 0}, {0.095f, 0.115f, 0.045f}, bone, 9, 14);
+        for (int i = -1; i <= 1; i += 2) { b.sphere({i * 0.038f, 0.012f, 0.032f}, {0.026f, 0.032f, 0.018f}, pit, 7, 10); b.sphere({i * 0.038f, 0.010f, 0.047f}, vec3(0.006f), Glow({1.0f, 0.25f, 0.1f}, 5), 5, 7); }
+        b.box({0, -0.062f, 0.036f}, {0.045f, 0.005f, 0.012f}, pit, 0.002f);
+        for (int i = -3; i <= 3; ++i) b.box({i * 0.012f, -0.062f, 0.046f}, {0.0022f, 0.014f, 0.003f}, pit, 0);
+        b.tube({{0.02f, 0.10f, 0.03f}, {0.028f, 0.06f, 0.044f}, {0.015f, 0.035f, 0.046f}}, 0.0025f, 4, Mat(M_PLAIN, {0.3f, 0.02f, 0.02f}));
         break;
     }
     default: break;

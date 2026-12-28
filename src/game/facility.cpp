@@ -43,8 +43,8 @@ static void atrium(Map& m, int id) {
     d.at(c.x + 5.2f, c.z + 5.4f, 1.8f, 0.0f, [&] { prop::rug(b, 3.4f, 2.8f, {0.15f, 0.35f, 0.4f}, {0.8f, 0.78f, 0.7f}); { auto s = b.at({0, 0, 0.9f}, 3.14159f); prop::sofa(b, 2.2f, {0.72f, 0.4f, 0.16f}); } });
     d.wall(S_, 3.2f, 0.5f, 0.42f, [&] { prop::vending(b, {0.9f, 0.6f, 0.1f}, "NANA POP"); });
     d.wall(S_, 4.3f, 0.5f, 0.42f, [&] { prop::vending(b, {0.15f, 0.55f, 0.35f}, "LEAF JUICE"); });
-    d.wall(S_, d.len(S_) - 6.0f, 1.2f, 0, [&] { prop::board(b, 2.4f, 1.6f, "HOW TO STAY ALIVE", {"1. The Husk is blind. It hunts by sound.", "2. Slapping floors is loud. Place your hands.", "3. Throw a rock to send it the wrong way.", "4. Bring loot to the TRADE DEPOT for coins.", "5. Coins buy hats, fur and monsters."}); }, 1.9f);
-    d.wall(N_, 3.8f, 1.2f, 0, [&] { prop::board(b, 2.2f, 1.6f, "UPDATE LOG", {"- New facility. The old one burned.", "- THE HUSK is awake", "- BE THE MONSTER is open (east)", "- Wardrobe, computer, trade depot", "- Please stop feeding the plushies"}); }, 1.9f);
+    d.wall(S_, d.len(S_) - 6.0f, 1.2f, 0, [&] { prop::board(b, 2.4f, 1.6f, "HOW TO STAY ALIVE", {"1. The Husk is blind. It hunts by sound.", "2. The Plush is deaf. It moves when unseen.", "3. Stare the Plush down, keep the lamp on it.", "4. Fear makes you breathe loud. Find light.", "5. Loot is coins. Fuses are the way out."}); }, 1.9f);
+    d.wall(N_, 3.8f, 1.2f, 0, [&] { prop::board(b, 2.2f, 1.6f, "UPDATE LOG", {"- THE NIGHTS: fuses, lever, run", "- THE PLUSH got out of the toy line", "- Lamps need batteries now", "- Gear at the trade depot", "- Do not read what is on the walls"}); }, 1.9f);
     d.poster(N_, d.len(N_) - 3.8f, 1.9f, D_POSTER_HEAR, 1.4f);
     d.poster(N_, d.len(N_) - 5.6f, 1.9f, D_POSTER_QUIET, 1.1f);
     // big hanging banners
@@ -101,6 +101,8 @@ static void atrium(Map& m, int id) {
     d.many(5, 0.35f, [&] { prop::plant(b, g); }, true);
     d.many(2, 0.35f, [&] { prop::bin(b, {0.25f, 0.45f, 0.4f}); }, true);
     m.mark("spawn", {c.x, 0, c.z + 7.5f}, 3.14159f);
+    m.mark("mission", {47.0f, 1.35f, 75.0f}, 0.58f);
+    d.taken.push_back({47.0f, 75.0f, 1.0f, 0});
 }
 
 static void wardrobe(Map& m, int id) {
@@ -233,6 +235,7 @@ static void depot(Map& m, int id) {
     });
     m.mark("sell", {c.x, 1.02f, c.z}, 0);
     m.mark("contracts", {r.x0 + kWall + 0.16f, 1.75f, r.mid().z - 2.6f}, 1.5707963f);
+    m.mark("gear", {r.x0 + kWall + 0.10f, 1.55f, 70.45f}, 1.5707963f);
     m.mark("sellboard", {r.x0 + 3.0f, 1.8f, r.z0 + kWall + 0.16f}, 0);
     m.lampAt({c.x + 1.3f, 1.4f, c.z + 0.3f}, {1.0f, 0.65f, 0.3f}, 1.0f, 6);
     m.lampAt({c.x, 1.7f, c.z + 0.3f}, {0.45f, 1.0f, 0.6f}, 0.7f, 4);

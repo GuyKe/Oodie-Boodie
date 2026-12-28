@@ -28,6 +28,7 @@ public:
     void updateScare(float dt, const Map& m, Rng& r, const glm::vec3& look, bool comfort, std::vector<GameEvent>& ev);
 
     State state = WANDER;
+    float fury = 1, keen = 1;    // later nights: faster, better ears
     Walker walk;
     float y = 0;                 // how high it has climbed
     float anger = 0, t = 0;      // 0..1: how sure it is

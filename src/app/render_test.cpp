@@ -337,6 +337,27 @@ int runRenderScene(int argc, char** argv) {
         else if (n == "glow") { s.g.setHusk(false); s.go({47.5f, 0.5f, 53.4f}); s.step(200); for (Item& it : s.g.items().list) if (it.type == L_GLOW) it.spent = true; std::vector<GameEvent> e; s.g.fright().startBlackout(e); s.look = glm::normalize(vec3(0, -0.3f, 1)); s.step(150); }
         else if (n == "buddy" || n == "buddyback") { s.g.setHusk(false); s.g.save().buddy = s.g.save().buddyOn = 1; s.go({33, 0.5f, 71}); s.g.pet().pos = {33.0f, 0.12f, 71.75f}; s.g.pet().vel = vec3(0); s.g.pet().yaw = n == "buddy" ? 3.14159f : 0.0f; s.look = glm::normalize(vec3(0, -0.45f, 1)); s.step(2); }
         else if (n == "plushshop") { s.go({29.3f, 0.9f, 72.8f}); s.look = glm::normalize(vec3(-0.05f, 0.08f, 1)); s.step(60); }
+        else if (n == "title") { s.step(500); }
+        else if (n == "night") { s.g.setHusk(false); s.look = {1, 0, 0}; s.go({52, 0.7f, 54}); s.step(130); }
+        else if (n.rfind("stalk", 0) == 0) {   // stalk3 = that many metres away
+            s.g.save().best = 2; s.g.setNight(2); s.g.husk().walk.pos = {104, 0, 40}; s.look = {1, 0, 0}; s.go({30, 0.7f, 54}); s.step(700);
+            s.g.stalker().place(s.g.map(0), {30 + num(5), 0, 54.2f}, s.in.head); s.look = glm::normalize(vec3(30 + num(5), 1.0f, 54.2f) - s.in.head); s.step(3);
+        } else if (n.rfind("bite", 0) == 0) {   // bite1.0 = seconds into the Plush's kill
+            std::vector<GameEvent> e; s.g.save().best = 2; s.g.setNight(2); s.look = {1, 0, 0}; s.go({30, 0.7f, 54}); s.step(20);
+            s.g.stalker().startScare(s.g.map(0), s.in.head, s.look, e); while (s.g.stalker().scare && s.g.stalker().scareT < num(4)) s.step();
+        } else if (n == "board" || n == "board3") { s.g.setHusk(false); const Marker* k = s.g.map(0).marker("power"); s.go(k->pos + vec3(0.5f, 0.9f, 1.9f)); s.look = glm::normalize(k->pos + vec3(0, 0.75f, 0) - s.in.head); s.step(560); }
+        else if (n == "fuse") { s.g.setHusk(false); vec3 p(0); for (const Item& it : s.g.items().list) if (it.type == L_FUSE) p = it.pos; s.go(p + vec3(0.8f, 0.7f, 1.9f)); s.look = glm::normalize(p - s.in.head); s.step(560); }
+        else if (n == "escape") { s.g.setHusk(false); s.look = {-1, 0, 0}; s.go({64, 0.7f, 54}); s.step(20); s.g.forceEscape(); s.step(60); }
+        else if (n.rfind("closing", 0) == 0) { s.g.husk().walk.pos = {104, 0, 40}; s.look = {1, 0, 0}; s.go({30, 0.7f, 54}); s.step(600); std::vector<GameEvent> e; s.g.fright().startClosing(s.in.head, e); s.step((int)(90 * num(7))); }
+        else if (n == "behind") { s.g.husk().walk.pos = {104, 0, 40}; s.look = {1, 0, 0}; s.go({30, 0.7f, 54}); s.step(600); s.g.fright().sneak(s.g.map(0), s.in.head, s.look); s.step(2); s.look = {-1, 0.12f, 0}; s.step(3); }
+        else if (n == "words") { s.g.husk().walk.pos = {104, 0, 40}; s.look = {1, 0, 0}; s.go({30, 0.7f, 54}); s.step(600); s.g.fright().write(s.g.map(0), s.in.head, s.look); s.look = glm::normalize(s.g.fright().writingAt() - s.in.head); s.step(3); }
+        else if (n == "mission") { const Marker* k = s.g.map(0).marker("mission"); s.go(k->pos + vec3(std::sin(k->yaw), 0.1f, std::cos(k->yaw)) * 1.9f); s.look = glm::normalize(k->pos - s.in.head); s.step(5); }
+        else if (n == "gear") { const Marker* k = s.g.map(0).marker("gear"); s.go(k->pos + vec3(1.9f, 0, 0)); s.look = {-1, 0, 0}; s.step(300); }
+        else if (n == "wrist") { s.g.save().gear = 7; s.g.save().charms = 2; s.g.husk().walk.pos = {39, 0, 54}; s.look = glm::normalize(vec3(1, -0.55f, 0)); s.go({30, 0.7f, 54}); s.step(560); s.g.husk().walk.pos = {36, 0, 54}; const vec3 side = glm::normalize(glm::cross(s.look, vec3(0, 1, 0))); s.in.hands[0].pos = s.in.head + s.look * 0.33f + side * 0.02f;
+            float best = -9; glm::quat q(1, 0, 0, 0);   // the back of the hand towards the eyes, fingers up
+            for (int i = 0; i < 12; ++i) for (int j = 0; j < 12; ++j) for (int k = 0; k < 12; ++k) { const glm::quat r = glm::angleAxis(i * 0.5236f, vec3(0, 1, 0)) * glm::angleAxis(j * 0.5236f, vec3(1, 0, 0)) * glm::angleAxis(k * 0.5236f, vec3(0, 0, 1)); const glm::mat3 h = basisFromGrip(r, 0); const float v = glm::dot(h[1], -s.look) + 0.6f * glm::dot(h[2], side) + 0.4f * h[2].y; if (v > best) { best = v; q = r; } }
+            s.in.hands[0].rot = q; s.step(150); }
+        else if (n == "mask") { s.g.setHusk(false); s.g.save().best = 6; s.g.save().hats |= 1u << kMaskHat; s.g.save().hat = kMaskHat; const vec3 mc = s.g.map().mirror.center; s.go({mc.x + 1.0f, 0.95f, mc.z}); s.look = glm::normalize(vec3(-1, -0.05f, 0)); s.step(1400); }
         else if (n.rfind("at:", 0) == 0) { float v[6] = {}; std::sscanf(n.c_str() + 3, "%f,%f,%f,%f,%f,%f", v, v + 1, v + 2, v + 3, v + 4, v + 5); s.g.setHusk(false); s.go({v[0], v[1], v[2]}); s.look = glm::normalize(vec3(v[3], v[4], v[5]) - s.in.head); s.step(200); }
         else { LOGE("no scene called %s", n.c_str()); return 1; }
         SceneFrame f;

@@ -6,7 +6,11 @@
 // Everything that is kept between runs, and the shop's price list.
 constexpr int kPlushieCost = 500, kPlushieSkins = 4;
 extern const char* const kPlushieNames[kPlushieSkins];
-constexpr int kHats = 11, kFurs = 3, kMonsters = 9;
+constexpr int kHats = 12, kFurs = 3, kMonsters = 9;
+constexpr int kMaskHat = 11, kNights = 5, kMaxCharms = 3;   // the mask is for whoever survives the fifth night
+enum GearBit { GEAR_SCANNER = 1, GEAR_BATTERY = 2, GEAR_GLOVES = 4, GEAR_ALL = 7 };
+struct GearItem { const char* name; int cost; const char* text; };
+extern const GearItem kGearShop[4];          // the three permanent ones, then the charm
 constexpr int kEarlyHat = 10, kNeedle = 6;   // the hat only the early access pack has; the first needle monster (free)
 struct ShopItem { const char* name; int cost; };
 extern const ShopItem kHatShop[kHats];        // 0 = no hat
@@ -29,6 +33,8 @@ struct Save {
     int deaths = 0, soldValue = 0, kills = 0, wins = 0, rounds = 0, bestHaul = 0;
     int buddy = 0, buddyOn = 0, buddySkin = 0;   // the monster plushie: owned, out with you, colour
     int early = 0, badge = 0;                    // the early access pack: claimed, badge worn
+    int night = 1, best = 1;                     // the night being played, the furthest one reached
+    int gear = 0, charms = 0;                    // GearBit; charms break instead of you
     int notes = 0;                               // torn pages read (bits)
     int contract = 0, progress = 0, contracts = 0;   // the order on the depot's board, how much of it is done, orders finished
     void clean();                                // repairs anything out of range

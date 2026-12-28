@@ -25,7 +25,7 @@ constexpr uint32_t kDynVerts = 140000, kDynIndices = 360000;
 constexpr VkFormat kDepth = VK_FORMAT_D32_SFLOAT;
 struct Ubo {
     glm::mat4 viewProj[2];
-    vec4 eye[2], fog, misc, volMin, volInv, mirC, mirR, mirU, mirN, lightPos[kDynLights], lightCol[kDynLights], lightCone[kDynLights];
+    vec4 eye[2], fog, misc, volMin, volInv, mirC, mirR, mirU, mirN, lightPos[kDynLights], lightCol[kDynLights], lightCone[kDynLights], view, mood, dark;
 };
 struct Push { vec4 tint, params, wound; };
 #define VKT(x) do { const VkResult r_ = (x); if (r_ != VK_SUCCESS) { LOGE("%s failed (%d)", #x, (int)r_); return false; } } while (0)
@@ -590,6 +590,9 @@ void Renderer::render(uint32_t imageIndex, const SceneFrame& s) {
         u.lightCol[i] = vec4(s.lights[i].color, s.lights[i].intensity);
         u.lightCone[i] = vec4(s.lights[i].dir, s.lights[i].cosHalf);
     }
+    u.view = vec4(s.look, s.fear);
+    u.mood = s.mood;
+    u.dark = s.dark;
     std::memcpy(ubo_.mapped, &u, sizeof u);
     for (size_t i = 0; i < s.chars.size() && i < kMaxChars; ++i) std::memcpy((uint8_t*)joints_.mapped + i * jointStride_, s.chars[i].joints, sizeof(glm::mat4) * kMaxJoints);
     if (pendingValid_) {

@@ -161,6 +161,63 @@ SoundData makeSfx(int id) {
     case SND_EMPTY: { Synth s(0.1f); s.noiseBurst(0, 0.015f, 0.6f, 200.0f, 0.9f, 0.4f); s.tone(0, 0.04f, 1800.0f, 0.1f, 2, 60.0f); return s.d; }
     case SND_HITMARK: { Synth s(0.1f); s.tone(0, 0.07f, 1500.0f, 0.3f, 2, 40.0f, 0.001f); return s.d; }
     // ------------------------------------------------------------------ the games
+    // ------------------------------------------------------------------ the dark
+    case SND_WHISPER: {   // words you cannot quite make out
+        Synth s(1.7f);
+        for (int i = 0; i < 7; ++i) { const float a = 0.06f + i * 0.21f, hi = 0.35f + 0.25f * ((i * 5) % 3); s.noiseSweep(a, 0.17f + 0.05f * (i % 3), 0.55f, [hi](float t) { return hi * (0.6f + 2.0f * t); }, [](float t) { return std::sin(std::min(1.0f, t / 0.17f) * 3.14f); }); if (i % 2) s.noiseBurst(a + 0.15f, 0.07f, 0.35f, 30.0f, 0.95f, 0.5f); }
+        s.normalize(0.75f);
+        return s.d;
+    }
+    case SND_STINGER: {   // a string section falling down the stairs
+        Synth s(2.6f);
+        static const float f[7] = {311, 330, 466, 493, 740, 784, 1109};
+        for (int i = 0; i < 7; ++i) { const float b = f[i]; s.tone(0, 2.5f, [b, i](float t) { return b * (1.0f + 0.05f * std::min(1.0f, t * 9.0f)) * (1 + 0.012f * std::sin(t * (31.0f + i * 5))); }, 0.16f, 4, 1.7f, 0.006f); }
+        s.tone(0, 1.6f, [](float t) { return 38.0f + 70.0f * std::exp(-t * 13.0f); }, 0.9f, 0, 2.2f);
+        s.noiseBurst(0, 0.35f, 0.6f, 9.0f, 0.5f);
+        s.normalize(0.95f);
+        return s.d;
+    }
+    case SND_BREAKER: {   // a big relay falls open
+        Synth s(1.4f);
+        s.noiseBurst(0, 0.04f, 1.0f, 60.0f, 0.8f, 0.05f);
+        s.tone(0, 0.7f, [](float t) { return 44.0f + 95.0f * std::exp(-t * 26.0f); }, 0.95f, 0, 5.5f);
+        s.fm(0.01f, 1.2f, 143.0f, 2.76f, 2.0f, 0.3f, 4.0f);
+        s.noiseBurst(0.05f, 0.5f, 0.2f, 7.0f, 0.1f);
+        return s.d;
+    }
+    case SND_GIGGLE: {   // a very small child, or something that has heard one
+        Synth s(1.5f);
+        for (int i = 0; i < 6; ++i) { const float b = 520.0f - i * 26.0f + (i % 2) * 45.0f; s.voice(i * 0.155f, 0.13f, [b](float t) { return b + 900.0f * t - 5200.0f * t * t; }, [](float) { return 980.0f; }, [](float) { return 2500.0f; }, 0.5f, [](float t) { return std::min(1.0f, t / 0.02f) * std::exp(-t * 9.0f); }, 0.35f); }
+        s.normalize(0.7f);
+        return s.d;
+    }
+    case SND_SIREN: {
+        Synth s(4.0f);
+        for (int k = 0; k < 2; ++k) s.tone(0, 3.95f, [k](float t) { return (k ? 1.012f : 1.0f) * (290.0f + 260.0f * std::sin(std::min(t, 3.95f) * 0.795f)); }, 0.22f, 4, 0.0f, 0.25f);
+        s.fadeEnds(0.2f);
+        return s.d;
+    }
+    case SND_RUMBLE: {   // something very big turns over, far below
+        Synth s(4.5f);
+        s.noiseSweep(0, 4.4f, 5.0f, [](float) { return 0.006f; }, [](float t) { const float k = std::sin(std::min(1.0f, t / 4.4f) * 3.14159f); return k * k; });
+        s.tone(0, 4.4f, [](float t) { return 34.0f + 4.0f * std::sin(t * 2.1f); }, 0.35f, 0, 0.0f, 1.6f);
+        s.fadeEnds(0.4f);
+        s.normalize(0.85f);
+        return s.d;
+    }
+    case SND_SWELL: {   // rises and stops dead
+        Synth s(2.6f);
+        for (int i = 0; i < 5; ++i) { const float b = 180.0f * (1.0f + i * 0.333f); s.tone(0, 2.45f, [b, i](float t) { return b * (1.0f + 0.13f * t * t / 6.0f * (1 + i * 0.4f)); }, 0.013f, 4, -1.25f, 0.6f); }
+        s.noiseSweep(0, 2.45f, 0.35f, [](float t) { return 0.02f + 0.2f * t; }, [](float t) { return std::pow(t / 2.45f, 2.5f); });
+        s.normalize(0.8f);
+        return s.d;
+    }
+    case SND_MOAN: {   // far down the hall, and not quite a person
+        Synth s(3.2f);
+        s.voice(0, 3.1f, [](float t) { return 128.0f - 16.0f * t + 7.0f * std::sin(t * 5.0f); }, [](float t) { return 430.0f + 170.0f * std::sin(t * 1.4f); }, [](float) { return 950.0f; }, 0.5f, [](float t) { return std::sin(std::min(1.0f, t / 3.1f) * 3.14159f); }, 0.5f);
+        s.normalize(0.7f);
+        return s.d;
+    }
     case SND_DOLL: {   // a child's chant, music-box notes
         Synth s(1.6f);
         const int n[8] = {7, 4, 4, 5, 2, 2, 0, 2};

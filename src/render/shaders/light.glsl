@@ -11,10 +11,13 @@ void mirrorClip(vec3 world, vec3 eye) {
     vec3 h = eye + d * t - F.mirC.xyz;
     if (dot(world - F.mirC.xyz, F.mirN.xyz) < 0.005 || t <= 0.0 || t >= 1.0 || abs(dot(h, F.mirR.xyz)) > F.mirR.w || abs(dot(h, F.mirU.xyz)) > F.mirU.w) discard;
 }
+// what the mains still give at a point: the darkness can close in from far away
+float mains(vec3 p) { return F.dark.w <= 0.0 ? F.misc.x : F.misc.x * mix(1.0, 0.03, smoothstep(F.dark.w - 1.2, F.dark.w + 1.2, distance(p.xz, F.dark.xz))); }
+vec3 gAir = vec3(0.0);   // the light around the surface: it also lights the mist in front of it
 vec3 volCol(vec3 p, out float focus) {
     vec4 c = textureLod(uVolCol, (p - F.volMin.xyz) * F.volInvSize.xyz, 0.0);
     focus = c.a;
-    return c.rgb * c.rgb * 4.0 * F.misc.x;
+    return c.rgb * c.rgb * 4.0 * mains(p);
 }
 vec3 shade(vec3 pos, vec3 gn, vec3 n, vec3 eye, vec3 albedo, float rough, float metal, float fuzz) {
     vec3 v = normalize(eye - pos);
@@ -48,16 +51,37 @@ vec3 shade(vec3 pos, vec3 gn, vec3 n, vec3 eye, vec3 albedo, float rough, float 
         float nl = max(dot(n, l), 0.0);
         diff += lc * nl;
         spec += lc * nl * fr * pow(max(dot(n, normalize(l + v)), 0.0), e) * (e + 8.0) * 0.04;
+        gAir += lc * 0.25;
     }
+    gAir += irr;
     return albedo * diff * (1.0 - metal * 0.75) + spec;
 }
 vec3 finish(vec3 c, vec3 pos, vec3 eye) {
     float d = distance(pos, eye);
     c = mix(F.fog.rgb, c, exp(-d * F.fog.w));
+    if (F.mood.y > 0.0) {   // mist that lies on the floor and drifts
+        float y0 = min(pos.y, eye.y), H = F.mood.z;
+        y0 = max(y0, 0.0);
+        float y1 = max(max(pos.y, eye.y), y0 + 0.01);
+        float col = H * (exp(-y0 / H) - exp(-y1 / H)) / (y1 - y0);
+        vec2 q = pos.xz * 0.55 + vec2(F.misc.y * 0.11, -F.misc.y * 0.07);
+        float wisp = 0.5 + 0.5 * sin(q.x * 1.7 + 1.9 * sin(q.y * 1.3 + F.misc.y * 0.13)) * sin(q.y * 2.1 + 1.6 * sin(q.x * 0.9 - F.misc.y * 0.09));
+        float a = 1.0 - exp(-min(d, 16.0) * col * F.mood.y * (0.45 + 1.1 * wisp));
+        c = mix(c, F.fog.rgb * 1.5 + gAir * 0.30, a * 0.85);
+    }
     c *= F.misc.z;
+    float edge = 1.0 - clamp(dot((pos - eye) / max(d, 1e-3), F.view.xyz), 0.0, 1.0);   // 0 = straight ahead; the same for both eyes
     c = clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);   // filmic curve
+    if (F.mood.x > 0.0) {   // sick greens in the shadows, tired colours, a dark rim that closes in with fear
+        float l = dot(c, vec3(0.299, 0.587, 0.114));
+        float reds = clamp((c.r - max(c.g, c.b)) * 5.0, 0.0, 1.0);   // blood keeps its colour
+        c = mix(c, mix(vec3(l), c, 0.72 - 0.35 * F.view.w + reds * 0.4), F.mood.x);
+        c *= mix(vec3(1.0), mix(vec3(0.80, 1.02, 0.98), vec3(1.06, 1.0, 0.90), smoothstep(0.05, 0.55, l)), F.mood.x);
+        c *= 1.0 - F.mood.x * smoothstep(0.10, 0.62, edge) * (0.42 + 0.50 * F.view.w);
+    }
     float g = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-    return c + (g - 0.5) * F.misc.w * (0.25 + sqrt(c));                                // hides banding in the dark
+    float gr = fract(sin(dot(gl_FragCoord.xy + fract(F.misc.y * 7.13) * 311.0, vec2(12.9898, 78.233))) * 43758.5453);   // film grain
+    return c + ((g - 0.5) * F.misc.w + (gr - 0.5) * F.mood.w) * (0.25 + sqrt(c));      // the first part hides banding in the dark
 }
 vec3 bump(vec3 gn, vec3 pos, vec2 uv, vec2 t) {
     vec3 dpx = dFdx(pos), dpy = dFdy(pos);

@@ -39,7 +39,10 @@ bool Walker::step(float dt, float speed, float turn) {
 
 // ------------------------------------------------------------------------------------------------ hunting
 void Husk::reset(const Map& m, Rng& r, const vec3& away) {
+    const float fu = fury, ke = keen;
     *this = Husk();
+    fury = fu;
+    keen = ke;
     float best = -1;
     for (int k = 0; k < m.markerCount("husk"); ++k) { const vec3 p = m.marker("husk", k)->pos; const float d = xzDist(p, away) + r.range(0, 12); if (d > best) { best = d; walk.pos = m.nav.nearest(p); } }
     walk.yaw = r.range(-3, 3);
@@ -48,6 +51,7 @@ void Husk::reset(const Map& m, Rng& r, const vec3& away) {
     poseWalk(0.01f, m, none);
 }
 bool Husk::hear(const Map& m, const vec3& p, float loud) {
+    loud *= keen;
     if (state == SCARE) return false;
     const int room = m.roomAt(p);
     if (room >= 0 && m.rooms[room].safe) return false;          // the airlock holds
@@ -106,7 +110,7 @@ bool Husk::update(float dt, const Map& m, Rng& r, const vec3* prey, std::vector<
     switch (state) {
     case WANDER:
         if (walk.done()) { if (timer_ > 0) break; wander(); timer_ = r.range(1.5f, 4.0f); }
-        if (walk.step(dt, 1.35f, 3)) timer_ = r.range(1.0f, 3.5f);
+        if (walk.step(dt, 1.35f * fury, 3)) timer_ = r.range(1.0f, 3.5f);
         break;
     case LISTEN:
         if (timer_ <= 0) { state = GO; repath_ = 0; }
@@ -119,7 +123,7 @@ bool Husk::update(float dt, const Map& m, Rng& r, const vec3* prey, std::vector<
             walk.route(m, heard_ + vec3(r.range(-err, err), 0, r.range(-err, err)));
             repath_ = 99;
         }
-        const bool there = walk.step(dt, state == HUNT ? 4.9f : 2.5f, state == HUNT ? 9.0f : 5.0f);
+        const bool there = walk.step(dt, (state == HUNT ? 4.9f : 2.5f) * fury, state == HUNT ? 9.0f : 5.0f);
         // the thing it heard is above it: up the wall it goes
         const float want = there || xzDist(walk.pos, heard_) < 1.6f ? std::clamp(heard_.y - 0.7f, 0.0f, 6.0f) : 0.0f;
         y = approach(y, want, dt * (want > y ? 2.3f : 7.0f));

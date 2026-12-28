@@ -51,6 +51,10 @@ struct SceneFrame {
     int zone = 0;
     glm::vec4 fog{0.01f, 0.012f, 0.014f, 0.02f};
     float power = 1, time = 0, exposure = 1.25f;
+    glm::vec3 look{0, 0, 1};            // where the head points
+    float fear = 0;
+    glm::vec4 mood{0};                  // horror grade, mist density, mist height, film grain
+    glm::vec4 dark{0};                  // centre and radius of what the mains still light (radius 0: everything)
     std::vector<uint8_t> roomVisible;   // empty: everything
     std::vector<CharDraw> chars;
     DynLight lights[kDynLights];

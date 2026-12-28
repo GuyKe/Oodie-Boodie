@@ -10,12 +10,20 @@ Behind the airlock lies the **danger zone**: 18 more rooms, from the cafeteria a
 
 - **Loot**: rocks, bones, gears, batteries, toys, coin bags, specimens, gold, rubies, emeralds, diamonds and the golden ape. Richer things lie deeper.
   Grip picks up, throwing works, and letting go behind your shoulder puts it in the pack (8 places). Sell in the bowl or with SELL EVERYTHING.
+- **The nights**: the power is out. Find three fuses (they hum and glow, and your wrist names a room), put them in the switchboard in the reactor, pull the
+  lever and run: everything in the building hears it. Back in the airlock the night is won. Five nights, then overtime; each one is faster and stranger. The board
+  in the atrium shows the steps and lets you replay earlier nights. Dying restarts the night, but fuses that are in stay in. Night five earns the bone mask.
+- **The Plush** gets out on night two. It is deaf, and only moves while you are not looking. Keep your eyes and your lamp on it for four seconds and it leaves.
+- **Fear**: the dark and the monsters drive up the heart rate on your wrist. The view closes in, you see things that are not there, and in a panic your breathing gives you
+  away. Light, a glow stick, the plushie and the safe zone calm you down.
+- **Head lamp**: it runs on a battery. Hold a BATTERY and press the trigger to fill it; the safe zone charges it.
+- **Gear** in the trade depot: motion tracker, big battery, soft gloves, and lucky charms that break instead of you.
 - **The Husk** is blind. It hunts by sound: slaps on the floor and things that land. Place your hands softly, or throw a rock to send it elsewhere.
   If it touches you it lifts you up, looks at you, tilts its head and throws you at a wall. You wake up in the safe zone without your pack.
   Your body and your loot stay where you died, so you can go back for them.
 - **Alarm clock**: the trigger winds it up. Throw it; it rings and the Husk goes there.
 - **The beating heart** in the Nest is worth the most, but its beat makes noise for as long as you carry it.
-- **It gets worse**: the lamps fail altogether, something stands at the end of the hall until you look at it, and you hear things behind you.
+- **It gets worse**: the lamps die one after the other towards you, something stands at the end of the hall, runs across it or waits right behind you, words appear on the walls (it knows your name), and there are whispers.
 - **Torn pages**: ten of them lie around the danger zone. Grip one to read it; each pays once.
 - **Glow sticks** by the airlock: trigger to crack one, then carry or throw it.
 - **Early access pack**: free in the wardrobe. A chest badge, the early access cap and the monster plushie.
@@ -35,12 +43,12 @@ thrown to knock others down. An ape that loses an arm plays on, but bleeds and l
 There is no online play yet: the other seven places are always filled by bots.
 
 ## Controls
-Hands move you. Grip: hold. Trigger: press a panel you point at. B/Y: head lamp. The left wrist shows coins, pack and noise.
+Hands move you. Grip: hold. Trigger: press a panel you point at. B/Y: head lamp. The left wrist shows the next step, your heart rate, coins, pack, noise and lamp battery.
 
 ## Build / test
 Desktop: `mkdir build && cd build && cmake .. -G Ninja && ninja`
-Headless tests: `./oodie_boodie --game-test [maps|husk|match|misc]`, `./oodie_boodie --loco-test`
-Pictures: `--render-map <zone> <out.ppm> ex ey ez ax ay az`, `--render-scene <name> <out.ppm>` (hunt, scare2.9, wardrobe, statue, lobby, rip0, corpse4, own, at:x,y,z,tx,ty,tz, ...)
+Headless tests: `./oodie_boodie --game-test [maps|husk|match|misc|nights]`, `./oodie_boodie --loco-test`
+Pictures: `--render-map <zone> <out.ppm> ex ey ez ax ay az`, `--render-scene <name> <out.ppm>` (hunt, scare2.9, title, stalk3, bite1.0, closing3, behind, words, escape, wardrobe, statue, lobby, rip0, corpse4, own, at:x,y,z,tx,ty,tz, ...)
 After changing a map's shape or lamps, bake its light: `./oodie_boodie --bake-light ../assets/light [zone]`, then build again.
 Android (Quest): `cd android && ./gradlew assembleDebug`
 

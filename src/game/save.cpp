@@ -8,7 +8,8 @@
 #include "render/renderer.h"
 
 const char* const kPlushieNames[kPlushieSkins] = {"CRIMSON", "BLACK", "TEAL", "MOULD"};
-const ShopItem kHatShop[kHats] = {{"NO HAT", 0}, {"HARD HAT", 40}, {"PARTY CONE", 60}, {"HEADPHONES", 90}, {"CHEF HAT", 120}, {"TOP HAT", 180}, {"MINER LAMP", 220}, {"HALO", 350}, {"CROWN", 600}, {"PLUSH EARS", 260}, {"EARLY CAP", 0}};
+const ShopItem kHatShop[kHats] = {{"NO HAT", 0}, {"HARD HAT", 40}, {"PARTY CONE", 60}, {"HEADPHONES", 90}, {"CHEF HAT", 120}, {"TOP HAT", 180}, {"MINER LAMP", 220}, {"HALO", 350}, {"CROWN", 600}, {"PLUSH EARS", 260}, {"EARLY CAP", 0}, {"BONE MASK", 0}};
+const GearItem kGearShop[4] = {{"MOTION TRACKER", 300, "on your wrist: whatever moves within 20 metres"}, {"BIG BATTERY", 250, "the head lamp lasts twice as long"}, {"SOFT GLOVES", 450, "your hands make a third less noise"}, {"LUCKY CHARM", 120, "breaks instead of you. once."}};
 const ShopItem kFurShop[kFurs] = {{"BROWN", 0}, {"CHARCOAL", 80}, {"BLUE", 150}};
 const ShopItem kMonsterShop[kMonsters] = {{"PLUSH", 0}, {"BLACK PLUSH", 250}, {"MOULD PLUSH", 400}, {"THE HUSK", 600}, {"MOSS HUSK", 750}, {"ASH HUSK", 900}, {"NEEDLE", 0}, {"ASH NEEDLE", 700}, {"RUST NEEDLE", 850}};
 const Contract kContract[kContracts] = {{L_ROCK, 4, 40, "The garden needs rocks. Do not ask."}, {L_BATTERY, 3, 70, "The lamps eat batteries."}, {L_GOLD, 2, 120, "Gold for the director."}, {L_BONE, 4, 90, "Bones. The lab pays, we do not look."}, {L_JAR, 3, 130, "Jars. Keep the lids ON."},
@@ -24,6 +25,11 @@ void Save::clean() {
     early = std::clamp(early, 0, 1);
     badge = early ? std::clamp(badge, 0, 1) : 0;
     if (!early) hats &= ~(1u << kEarlyHat);
+    best = std::clamp(best, 1, 99);
+    night = std::clamp(night, 1, best);
+    gear &= GEAR_ALL;
+    charms = std::clamp(charms, 0, kMaxCharms);
+    if (best > kNights) hats |= 1u << kMaskHat; else hats &= ~(1u << kMaskHat);
     auto fix = [](int& v, int n, uint32_t owned) { if (v < 0 || v >= n || !(owned >> v & 1u)) v = 0; };
     fix(hat, kHats, hats);
     fix(fur, kFurs, furs);
@@ -53,6 +59,7 @@ bool loadSave(const std::string& file, Save& s) {
         else if (k == "hat") i >> s.hat; else if (k == "fur") i >> s.fur; else if (k == "monster") i >> s.monster; else if (k == "music") i >> s.music;
         else if (k == "sfx") i >> s.sfx; else if (k == "comfort") i >> s.comfort; else if (k == "name") i >> s.name; else if (k == "deaths") i >> s.deaths;
         else if (k == "sold") i >> s.soldValue; else if (k == "kills") i >> s.kills; else if (k == "wins") i >> s.wins; else if (k == "rounds") i >> s.rounds; else if (k == "haul") i >> s.bestHaul; else if (k == "notes") i >> s.notes; else if (k == "early") i >> s.early; else if (k == "badge") i >> s.badge; else if (k == "buddy") i >> s.buddy; else if (k == "buddyon") i >> s.buddyOn; else if (k == "buddyskin") i >> s.buddySkin;
+        else if (k == "night") i >> s.night; else if (k == "best") i >> s.best; else if (k == "gear") i >> s.gear; else if (k == "charms") i >> s.charms;
         else if (k == "contract") i >> s.contract; else if (k == "progress") i >> s.progress; else if (k == "contracts") i >> s.contracts;
     }
     s.clean();
@@ -64,7 +71,7 @@ bool storeSave(const std::string& file, const Save& s) {
         std::ofstream f(tmp, std::ios::trunc);
         f << "FACILITY1\ncoins " << s.coins << "\nhats " << s.hats << "\nfurs " << s.furs << "\nmonsters " << s.monsters << "\nhat " << s.hat << "\nfur " << s.fur << "\nmonster " << s.monster
           << "\nmusic " << s.music << "\nsfx " << s.sfx << "\ncomfort " << s.comfort << "\nname " << s.name << "\ndeaths " << s.deaths << "\nsold " << s.soldValue << "\nkills " << s.kills
-          << "\nwins " << s.wins << "\nrounds " << s.rounds << "\nhaul " << s.bestHaul << "\ncontract " << s.contract << "\nprogress " << s.progress << "\ncontracts " << s.contracts << "\nnotes " << s.notes << "\nearly " << s.early << "\nbadge " << s.badge << "\nbuddy " << s.buddy << "\nbuddyon " << s.buddyOn << "\nbuddyskin " << s.buddySkin << "\n";
+          << "\nwins " << s.wins << "\nrounds " << s.rounds << "\nhaul " << s.bestHaul << "\ncontract " << s.contract << "\nprogress " << s.progress << "\ncontracts " << s.contracts << "\nnotes " << s.notes << "\nearly " << s.early << "\nbadge " << s.badge << "\nbuddy " << s.buddy << "\nbuddyon " << s.buddyOn << "\nbuddyskin " << s.buddySkin << "\nnight " << s.night << "\nbest " << s.best << "\ngear " << s.gear << "\ncharms " << s.charms << "\n";
         f.flush();
         if (!f) return false;
     }

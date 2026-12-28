@@ -131,6 +131,7 @@ void App::tick() {
         handleEvents(frame, handLocal);
         audio_.setMusicVolume(game_.save().music);
         audio_.setSfxVolume(game_.save().sfx);
+        audio_.setEcho(game_.echo());
         if (game_.takeSave() && !storeSave(savePath_, game_.save())) LOGW("Could not write save file %s", savePath_.c_str());
         takeCollision();
 

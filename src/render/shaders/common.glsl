@@ -8,6 +8,9 @@ layout(set = 0, binding = 0) uniform Frame {
     vec4 volInvSize; // xyz
     vec4 mirC, mirR, mirU, mirN;   // mirror rectangle: centre, right (w half width), up (w half height), normal
     vec4 lightPos[4], lightCol[4], lightCone[4];
+    vec4 view;       // where the head looks, how afraid it is (0..1)
+    vec4 mood;       // horror grade (0..1), mist density, mist height, film grain
+    vec4 dark;       // the lamps further than w from xyz are dead (w = 0: all alive)
 } F;
 layout(push_constant) uniform Push {
     vec4 tint;    // rgb, glow strength

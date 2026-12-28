@@ -118,6 +118,7 @@ void Audio::mix(float* out, int frames, int outRate) {
             if (tr.pos >= (double)n) tr.pos -= (double)n;
         }
     }
+    bus_.assign((size_t)frames, 0.0f);
     for (size_t v = 0; v < voices_.size();) {
         Voice& vo = voices_[v];
         const std::vector<int16_t>& pcm = sounds_[vo.sound].pcm;
@@ -130,10 +131,36 @@ void Audio::mix(float* out, int frames, int outRate) {
             float s = (pcm[i0] + (pcm[i0 + 1] - pcm[i0]) * frac) * (1.0f / 32768.0f) * vo.gain * sfxVol;
             out[i * 2] += s * panL;
             out[i * 2 + 1] += s * panR;
+            bus_[(size_t)i] += s;
             vo.pos += inc;
         }
         if (vo.pos >= (double)pcm.size() - 1) voices_.erase(voices_.begin() + v);
         else ++v;
+    }
+    // long concrete halls: four combs that lose their highs, two all-passes, a little wider than the source
+    static const float kComb[4] = {0.0797f, 0.0911f, 0.1033f, 0.1171f}, kPass[2] = {0.0137f, 0.0053f};
+    for (int c = 0; c < 4; ++c) if (comb_[c].size() != (size_t)(kComb[c] * outRate)) { comb_[c].assign((size_t)(kComb[c] * outRate), 0.0f); combAt_[c] = 0; damp_[c] = 0; }
+    for (int c = 0; c < 2; ++c) if (pass_[c].size() != (size_t)(kPass[c] * outRate)) { pass_[c].assign((size_t)(kPass[c] * outRate), 0.0f); passAt_[c] = 0; }
+    const float echo = echo_.load();
+    for (int i = 0; i < frames; ++i) {
+        wet_ += (echo - wet_) * 0.0001f;
+        float sum[2] = {0, 0};
+        for (int c = 0; c < 4; ++c) {
+            float& q = comb_[c][combAt_[c]];
+            damp_[c] += 0.32f * (q - damp_[c]);
+            sum[c & 1] += q;
+            q = bus_[(size_t)i] * 0.25f + damp_[c] * 0.80f + 1e-18f;
+            if (++combAt_[c] >= comb_[c].size()) combAt_[c] = 0;
+        }
+        for (int c = 0; c < 2; ++c) {
+            float& q = pass_[c][passAt_[c]];
+            const float y = q - 0.6f * sum[c];
+            q = sum[c] + 0.6f * y;
+            sum[c] = y;
+            if (++passAt_[c] >= pass_[c].size()) passAt_[c] = 0;
+        }
+        out[i * 2] += (sum[0] * 0.8f + sum[1] * 0.35f) * wet_;
+        out[i * 2 + 1] += (sum[1] * 0.8f + sum[0] * 0.35f) * wet_;
     }
     for (int i = 0; i < frames * 2; ++i) out[i] = std::clamp(out[i] * master_, -1.0f, 1.0f);
 }
