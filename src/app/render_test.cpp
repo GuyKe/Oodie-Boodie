@@ -1,3 +1,4 @@
+#include "game/game.h"
 #include "render_test.h"
 
 #include <chrono>
@@ -112,13 +113,13 @@ ShotStage::~ShotStage() {
     vk.destroy();
 }
 
-void buildMap(Map& m, int zone) { if (zone == 0) facility::build(m); else if (zone == 1) btm::buildLobby(m); else btm::buildArena(m, zone - 2); }
+void buildMap(Map& m, int zone) { if (zone == 0) facility::build(m); else if (zone == Z_LOBBY) btm::buildLobby(m); else if (zone == Z_SANDBOX) btm::buildSandbox(m); else btm::buildArena(m, zone - Z_ARENA0); }
 
 int runBake(int argc, char** argv) {   // --bake-light <folder> [zone]
     if (argc < 1) return 1;
-    for (int z = 0; z < 5; ++z) {
+    for (int z = 0; z < Z_COUNT; ++z) {
         if (argc > 1 && std::atoi(argv[1]) != z) continue;
-        static Map m[5];
+        static Map m[Z_COUNT];
         buildMap(m[z], z);
         if (!m[z].bake(std::string(argv[0]) + "/" + m[z].lightFile)) return 1;
     }
@@ -246,6 +247,7 @@ int runRenderScene(int argc, char** argv) {
             for (int i = 0; i < L_COUNT; ++i) { Item it; it.type = i; it.pos = {83.0f + (i % 6) * 0.4f, 0.75f + (i / 6) * 0.45f, 15.8f}; it.seed = 5 + i; s.g.items().list.push_back(it); }
             s.step(5);
         } else if (n.rfind("den", 0) == 0) { s.g.travel(Z_LOBBY); s.step(120); const int i = (int)num(3); s.g.save().monster = i * 3; const vec3 at = s.g.map().marker("beast", i)->pos; s.go({at.x + 0.3f, 1.1f, at.z - 3.6f}); s.look = glm::normalize(vec3(-0.25f, -0.02f, 1)); s.step(5);
+        } else if (n.rfind("sand", 0) == 0) { s.g.travel(Z_SANDBOX); s.step(200); s.g.match().dummiesWalk = false; s.go({9, 1.5f, 13}); s.look = glm::normalize(vec3(n == "sandpanel" ? -0.75f : 0.0f, -0.08f, n == "sandpanel" ? -0.35f : -1.0f)); s.step(10);
         } else if (n == "halldoors") { s.g.travel(Z_LOBBY); s.step(120); s.go({11, 1.7f, 6}); s.look = glm::normalize(vec3(0, 0.02f, 1)); s.step(5);
         } else if (n == "lobby") { s.g.travel(Z_LOBBY); s.step(120 + 90 * 14); s.look = glm::normalize(vec3(0.05f, 0.08f, -1)); s.go({10.5f, 1.6f, 12}); s.step(3); }
         else if (n == "home") { s.g.travel(Z_LOBBY); s.step(200); s.look = glm::normalize(vec3(0, 0.02f, 1)); s.go({10.5f, 1.4f, 9.6f}); s.step(3); }

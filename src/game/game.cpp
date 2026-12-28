@@ -17,6 +17,7 @@ void Game::init(const Save& s, uint32_t seed) {
         shared = new Map[Z_COUNT];
         facility::build(shared[Z_FACILITY]);
         btm::buildLobby(shared[Z_LOBBY]);
+        btm::buildSandbox(shared[Z_SANDBOX]);
         for (int k = 0; k < btm::kMaps; ++k) btm::buildArena(shared[Z_ARENA0 + k], k);
     }
     maps_ = shared;
@@ -61,7 +62,7 @@ bool Game::held(vec3& h) const {
 }
 float Game::restHeight() const {
     if (zone_ == Z_FACILITY) return room_ >= 0 && maps_[0].rooms[room_].safe ? 0.5f : 0.35f;
-    return zone_ == Z_LOBBY ? 0.5f : 0.35f;
+    return zone_ == Z_LOBBY || zone_ == Z_SANDBOX ? 0.5f : 0.35f;
 }
 void Game::travel(int z) { if (travel_ < 0) { travel_ = z; ev_.push_back({GameEvent::Sfx, SND_ELEVATOR}); } }
 void Game::placeNotes() {   // one to a room, each in its own corner
@@ -161,10 +162,12 @@ void Game::arrive() {   // the fade is black: swap maps
     } else {
         vec3 p{0};
         float yaw = 0;
-        if (zone_ == Z_LOBBY) { items_.clear(); match_.enter(maps_[Z_LOBBY], save_, rng_); p = maps_[Z_LOBBY].marker("spawn")->pos; }
+        if (zone_ == Z_SANDBOX) { items_.clear(); match_.startSandbox(maps_[Z_SANDBOX], match_.sandPick, gore_, rng_); p = maps_[Z_SANDBOX].marker("spawn")->pos; }
+        else if (zone_ == Z_LOBBY) { items_.clear(); match_.enter(maps_[Z_LOBBY], save_, rng_); p = maps_[Z_LOBBY].marker("spawn")->pos; }
         else match_.arrive(maps_[zone_], rng_, p, yaw);
         tp.pos = p;
-        if (zone_ != Z_LOBBY) say(match_.monster == 0 ? match_.beast == MODEL_NEEDLE ? "YOU ARE THE NEEDLE. Stab with your right hand." : "YOU ARE THE MONSTER. Grip a victim and pull." : match_.apes[match_.monster].name + " is " + (match_.beast == MODEL_NEEDLE ? "THE NEEDLE" : match_.beast == MODEL_HUSK ? "THE HUSK" : "THE PLUSH") + ". Hide.", 6);
+        if (zone_ == Z_SANDBOX) say("Every monster is free here. Pick one at the panel.", 6);
+        else if (zone_ != Z_LOBBY) say(match_.monster == 0 ? match_.beast == MODEL_NEEDLE ? "YOU ARE THE NEEDLE. Stab with your right hand." : "YOU ARE THE MONSTER. Grip a victim and pull." : match_.apes[match_.monster].name + " is " + (match_.beast == MODEL_NEEDLE ? "THE NEEDLE" : match_.beast == MODEL_HUSK ? "THE HUSK" : "THE PLUSH") + ". Hide.", 6);
         else saveWanted_ = true;
     }
     music_ = -2;
@@ -415,7 +418,7 @@ void Game::body() {
     if (std::fabs(d) > slack) meYaw_ += d - std::copysign(slack, d);
     meYaw_ += std::remainder(want - meYaw_, 6.2831853f) * std::min(1.0f, in_.dt * 1.5f);
     const bool mon = wearingMonster();
-    const int model = mon ? monsterModel(save_.monster) : MODEL_PLAYER;
+    const int model = mon ? monsterModel(myMonster()) : MODEL_PLAYER;
     const float S = mon ? Match::kPlushScale : 1.0f;
     RigInput r;
     r.scale = S;
@@ -482,7 +485,7 @@ void Game::update(const Input& in) {
         sfx(ev_, SND_HEARTBEAT, heartAt, heart ? 0.9f : 0.5f, 1.15f);
         if (heart) { if (danger()) feedNoise(in_.head, 7.5f); ev_.push_back({GameEvent::Haptic, -1, {}, 0.25f}); }
     }
-    ambient_.update(dt, maps_[zone_], in_.head, zone_ == Z_LOBBY || (zone_ == Z_FACILITY && !danger()) || caught(), ev_);
+    ambient_.update(dt, maps_[zone_], in_.head, zone_ == Z_LOBBY || zone_ == Z_SANDBOX || (zone_ == Z_FACILITY && !danger()) || caught(), ev_);
     for (size_t i = 0; i < lens_.size();) { Splat& q = lens_[i]; q.age += dt; q.y -= dt * 0.02f * q.size * 8; if (q.age > 5) { q = lens_.back(); lens_.pop_back(); } else ++i; }
     gore_.update(dt, w, rng_, &ev_);
     for (const Piece& p : gore_.pieces) if (p.heldBy == 20) bloody_[1] = 1;
@@ -553,7 +556,7 @@ void Game::update(const Input& in) {
         if (kills > kills_) { bloody_[0] = bloody_[1] = 1; lens(match_.red > red0 ? 1.0f : 0.45f); }
         else if (match_.red > red0 + 0.3f) lens(1);
         kills_ = kills;
-        if (music_ == -2) { music_ = 0; ev_.push_back({GameEvent::Music, match_.state == Match::LOBBY || match_.state == Match::PICK ? MUS_GAMES : MUS_BASE}); }
+        if (music_ == -2) { music_ = 0; ev_.push_back({GameEvent::Music, match_.sandbox || match_.state == Match::LOBBY || match_.state == Match::PICK ? MUS_GAMES : MUS_BASE}); }
         if (match_.red > 0.9f) shake_ = std::max(shake_, 1.0f);
         if (match_.monster > 0 && match_.state == Match::ROUND && match_.playerAlive()) { const float d = glm::length(match_.apes[match_.monster].eye - in_.head); if (d < 15 && (beat_ -= dt) < 0) { beat_ = 0.45f + 0.05f * d; ev_.push_back({GameEvent::Sfx, SND_HEARTBEAT, {}, 1, 0.9f * (1 - d / 15)}); } if (d < 9) flicker_ = 1 - 0.4f * std::max(0.0f, std::sin(time_ * 37) * std::sin(time_ * 23)); }
     }
@@ -701,11 +704,12 @@ void Game::panels() {
         ui_.end();
     }
     if (const Marker* k = near("btm", 9)) {
-        ui_.begin(b, k->pos, k->yaw, 1.4f, 1.1f, "BE THE MONSTER", red);
+        ui_.begin(b, k->pos, k->yaw, 1.4f, 1.25f, "BE THE MONSTER", red);
         ui_.text(0, 0.28f, 0.042f, "One is picked. The rest hide.", vec3(0.95f));
         ui_.text(0, 0.19f, 0.042f, "Your monster: " + std::string(kMonsterShop[save_.monster].name), amber);
         if (ui_.button(0, -0.08f, 1.0f, 0.3f, "PLAY", red, true, true)) travel(Z_LOBBY);
-        ui_.text(0, -0.38f, 0.036f, "bots fill the empty places", grey);
+        if (ui_.button(0, -0.37f, 1.0f, 0.18f, "SANDBOX", amber)) travel(Z_SANDBOX);
+        ui_.text(0, -0.52f, 0.033f, "sandbox: free monsters and dummies", grey);
         ui_.end();
         auto s = b.at(flat(k->pos), k->yaw);
         b.box({0, 0.4f, -0.08f}, {0.05f, 0.4f, 0.04f}, prop::Dark, 0.01f);
@@ -746,6 +750,17 @@ void Game::panels() {
         static const char* how[btm::kDens] = {"grip a victim and pull", "heavy hands: grip and pull", "stab with the right hand"};
         ui_.text(0, -0.55f, 0.04f, how[i], vec3(0.95f));
         ui_.text(0, -0.64f, 0.033f, "wear it in here to try it on", grey);
+        ui_.end();
+    }
+    if (const Marker* k = near("sandpanel", 7)) {
+        ui_.begin(b, k->pos, k->yaw, 2.4f, 1.6f, "EVERY MONSTER, FREE", amber);
+        for (int i = 0; i < kMonsters; ++i) {
+            const float x = (i / 3 - 1) * 0.77f, y = 0.42f - (i % 3) * 0.25f;
+            if (ui_.button(x, y, 0.72f, 0.18f, kMonsterShop[i].name, match_.sandPick == i ? green : blue, true, match_.sandPick == i)) { match_.wear(i, gore_); sfx(ev_, SND_CONFIRM, k->pos, 0.7f); }
+        }
+        if (ui_.button(-0.55f, -0.40f, 1.0f, 0.18f, match_.dummiesWalk ? "DUMMIES: WALKING" : "DUMMIES: STILL", match_.dummiesWalk ? green : grey)) match_.dummiesWalk = !match_.dummiesWalk;
+        if (ui_.button(0.55f, -0.40f, 1.0f, 0.18f, "RESET AND CLEAN", red)) { match_.startSandbox(m, match_.sandPick, gore_, rng_); gore_.clear(); sfx(ev_, SND_CONFIRM, k->pos, 0.8f, 0.8f); }
+        ui_.text(0, -0.62f, 0.04f, "grip and pull  -  the needle stabs with the right hand", grey);
         ui_.end();
     }
     // the hats on their stands can simply be touched
@@ -792,14 +807,14 @@ void Game::statues(std::vector<CharDraw>& out, Builder& b, float t) {
         rig.pose(r, p);
         out.push_back(character(model, skin, p, PART_ALL, 1, m.roomAt(k.pos + Y * 0.5f)));
         if (hat) { auto s = b.with(rig.hatFrame(p)); drawHat(b, hat, t); }
-        if (model == MODEL_PLAYER && save_.badge && zone_ == Z_LOBBY) { auto s = b.with(rig.badgeFrame(p)); drawBadge(b); }
+        if (model == MODEL_PLAYER && save_.badge && zone_ != Z_FACILITY) { auto s = b.with(rig.badgeFrame(p)); drawBadge(b); }
     };
     if (zone_ == Z_FACILITY) {
         if (const Marker* k = m.marker("plush")) stand(*k, monsterModel(save_.monster), monsterSkin(save_.monster), 0, 1.45f, true);
         if (room_ == m.find("WARDROBE") || xzDist(m.marker("fur")->pos, in_.head) < 16) for (int i = 0; i < m.markerCount("fur"); ++i) stand(*m.marker("fur", i), MODEL_PLAYER, i, 0, 1.0f, false);
         static const int show[6] = {1, 5, 6, 7, 8, 9};
         for (int i = 0; i < 6; ++i) if (const Marker* k = m.marker("hat", i)) if (xzDist(k->pos, in_.head) < 15) { auto s = b.at(k->pos + Y * (0.10f + 0.01f * std::sin(t * 1.4f + i)), t * 0.5f + i); drawHat(b, show[i], t); }
-    } else if (zone_ == Z_LOBBY) {
+    } else if (zone_ == Z_LOBBY || zone_ == Z_SANDBOX) {
         if (const Marker* k = m.marker("home")) stand(*k, MODEL_PLAYER, save_.fur, save_.hat, 1.25f, false);
         static const int kind[btm::kDens] = {MODEL_PLUSH, MODEL_HUSK, MODEL_NEEDLE};
         for (int i = 0; i < btm::kDens; ++i) if (const Marker* k = m.marker("beast", i)) if (xzDist(k->pos, in_.head) < 16) {
@@ -828,7 +843,8 @@ void Game::hud(Builder& b, float t) {
             b.box({0, 0, -0.006f}, {0.062f, 0.04f, 0.007f}, Mat(M_PLAIN, vec3(0.05f), 0.3f), 0.004f);
             std::string a, c;
             vec3 col = amber;
-            if (match_.active) {
+            if (match_.sandbox) { a = "SANDBOX"; c = std::to_string(match_.apes[0].kills) + " KILLED"; col = red; }
+            else if (match_.active) {
                 const int s2 = std::max(0, (int)std::ceil(match_.timer));
                 char z[16];
                 std::snprintf(z, sizeof z, "%d:%02d", s2 / 60, s2 % 60);
@@ -862,7 +878,7 @@ void Game::hud(Builder& b, float t) {
     }
     if (match_.active && match_.state == Match::HIDE && match_.monster == 0) { const vec3 p = in_.head + f * 1.6f; b.text("THEY ARE HIDING", p, r, Y, 0.09f, red, 3); b.text(std::to_string(std::max(0, (int)std::ceil(match_.timer))), p - Y * 0.22f, r, Y, 0.16f, red, 3); }
     // names over the other players
-    if (match_.active) for (int i = 1; i < (int)match_.apes.size(); ++i) {
+    if (match_.active && !match_.sandbox) for (int i = 1; i < (int)match_.apes.size(); ++i) {
         const Ape& a = match_.apes[i];
         const float d = glm::length(a.eye - in_.head);
         if (!a.alive || d > 9 || a.monster || maps_[zone_].bakeWorld.blocked(in_.head, a.eye)) continue;
@@ -889,7 +905,7 @@ void Game::picture(SceneFrame& s, MeshData& dyn) {
     m.visible(s.eye[0], s.viewProj, s.roomVisible);
     // the player: a head only in the mirror
     const bool mon = wearingMonster(), alive = match_.playerAlive();
-    const int model = mon ? monsterModel(save_.monster) : MODEL_PLAYER, skin = mon ? monsterSkin(save_.monster) : save_.fur;
+    const int model = mon ? monsterModel(myMonster()) : MODEL_PLAYER, skin = mon ? monsterSkin(myMonster()) : save_.fur;
     if (alive) {
         CharDraw me = character(model, skin, me_, match_.playerParts() & ~PART_HEAD, 0, -1);
         me.inMirror = false;
@@ -945,7 +961,7 @@ void Game::picture(SceneFrame& s, MeshData& dyn) {
     gore_.addChars(s.chars, m, in_.head);
     ambient_.addChars(s.chars, s.roomVisible, in_.head);
     gore_.draw(b, in_.head);
-    ambient_.draw(b, s.roomVisible, in_.head, in_.look * Z, t, lamp_ && (danger() || zone_ >= Z_ARENA0), m.bakeWorld);
+    ambient_.draw(b, s.roomVisible, in_.head, in_.look * Z, t, lamp_ && (danger() || (zone_ >= Z_ARENA0 && zone_ <= Z_ARENA2)), m.bakeWorld);
     ambient_.flash(s.lights[3]);
     statues(s.chars, b, t);
     items_.draw(b, s.roomVisible, in_.head, t);
@@ -955,7 +971,7 @@ void Game::picture(SceneFrame& s, MeshData& dyn) {
     if ((int)s.chars.size() > kMaxChars) s.chars.resize(kMaxChars);
     // the head lamp, and the red alarm in the airlock
     const vec3 f = in_.look * Z;
-    if (lamp_ && ((zone_ == Z_FACILITY && danger()) || zone_ >= Z_ARENA0)) { DynLight& l = s.lights[0]; l.pos = in_.head + Y * 0.08f; l.dir = glm::normalize(f - Y * 0.08f); l.cosHalf = 0.80f; l.radius = 15; l.color = mon ? vec3(1.0f, 0.45f, 0.35f) : vec3(1.0f, 0.93f, 0.8f); l.intensity = 1.35f * (flicker_ < 0.9f ? 0.55f : 1.0f); }
+    if (lamp_ && ((zone_ == Z_FACILITY && danger()) || (zone_ >= Z_ARENA0 && zone_ <= Z_ARENA2))) { DynLight& l = s.lights[0]; l.pos = in_.head + Y * 0.08f; l.dir = glm::normalize(f - Y * 0.08f); l.cosHalf = 0.80f; l.radius = 15; l.color = mon ? vec3(1.0f, 0.45f, 0.35f) : vec3(1.0f, 0.93f, 0.8f); l.intensity = 1.35f * (flicker_ < 0.9f ? 0.55f : 1.0f); }
     if (caught() && husk_.scareT < Husk::kThrow) { DynLight& l = s.lights[1]; l.pos = husk_.hold + Y * 0.25f; l.dir = glm::normalize(husk_.walk.pos + Y * (husk_.hold.y - 0.1f) - husk_.hold); l.cosHalf = 0; l.radius = 5; l.color = {1.0f, 0.82f, 0.68f}; l.intensity = 0.9f; }
     if (match_.active && match_.holding && match_.state == Match::ROUND) { DynLight& l = s.lights[1]; l.pos = in_.head + Y * 0.2f; l.dir = f; l.cosHalf = 0; l.radius = 5; l.color = {1.0f, 0.8f, 0.65f}; l.intensity = 0.8f; }
     if (zone_ == Z_FACILITY) for (const Door& d : m.doors) if (d.kind == DOOR_BLAST && d.open > 0.01f && d.open < 0.99f) { DynLight& l = s.lights[2]; l.pos = {50, 3.2f, 59}; l.dir = glm::normalize(vec3(std::sin(t * 7), -0.4f, std::cos(t * 7))); l.cosHalf = 0.4f; l.radius = 12; l.color = {1.0f, 0.4f, 0.1f}; l.intensity = 3; }

@@ -9,7 +9,7 @@
 #include "game/things.h"
 #include "game/ui.h"
 
-enum Zone { Z_FACILITY, Z_LOBBY, Z_ARENA0, Z_ARENA1, Z_ARENA2, Z_COUNT };
+enum Zone { Z_FACILITY, Z_LOBBY, Z_ARENA0, Z_ARENA1, Z_ARENA2, Z_SANDBOX, Z_COUNT };
 
 // The whole game above the engine. It never touches Vulkan calls, OpenXR or the sound device: it gets hands and a head, and
 // hands back events, a picture description and collision meshes.
@@ -52,6 +52,7 @@ public:
     Ambient& ambient() { return ambient_; }
     Fright& fright() { return fright_; }
     Pet& pet() { return pet_; }
+    int myMonster() const { return match_.sandbox ? match_.sandPick : save_.monster; }
     bool wearingMonster() const;   // picked as it, or trying it on in its room in the lobby
     bool petOut() const { return save_.buddyOn && zone_ == Z_FACILITY; }   // the regular game only
     const glm::vec3& noteAt(int i) const { return noteAt_[i]; }

@@ -331,6 +331,44 @@ static void testDens() {
     s.click("beastpanel", 0, 0.30f);
     check(s.g.save().monster == 0, "and the panels equip too");
 }
+static void testSandbox() {
+    Sim s(17);
+    s.g.save().coins = 7;
+    s.click("btm", 0, -0.37f);
+    for (int i = 0; i < 300 && s.g.zone() != Z_SANDBOX; ++i) s.step();
+    for (int i = 0; i < 90 && s.g.travelling(); ++i) s.step();
+    Match& m = s.g.match();
+    check(s.g.zone() == Z_SANDBOX && m.sandbox && m.playerMonster() && s.g.wearingMonster(), "SANDBOX takes you to the test hall as a monster");
+    check((int)m.apes.size() == kSeats && m.alive() == kSeats - 1, "with dummies to kill");
+    bool free = true;
+    for (int i = 0; i < kMonsters; ++i) {
+        s.click("sandpanel", (i / 3 - 1) * 0.77f, 0.42f - (i % 3) * 0.25f);
+        free &= m.sandPick == i && m.beast == monsterModel(i);
+    }
+    check(free && s.g.save().coins == 7 && s.g.save().monster == 0 && s.g.save().monsters == (1u | 1u << kNeedle), "every monster is free, and nothing is bought");
+    s.click("sandpanel", -0.55f, -0.40f);
+    check(!m.dummiesWalk, "the dummies can be told to stand still");
+    // stab one with the needle
+    const Rig& rig = Rig::get(MODEL_PLAYER);
+    Ape& a = m.apes[1];
+    const vec3 p = a.walk.pos;
+    s.go(p + vec3(0, 0.9f, 1.0f));
+    s.step(3);
+    const vec3 chest = rig.point(a.pose, rig.chest());
+    s.in.hands[1].pos = chest + vec3(0, 0, 0.5f);
+    s.step(3);
+    for (int i = 0; i < 9 && a.alive; ++i) { s.in.hands[1].pos.z -= 0.07f; s.step(); }
+    check(!a.alive && m.apes[0].kills == 1, "a dummy dies like anyone else");
+    s.step(90 * 6);
+    check(a.alive && a.parts == PART_ALL && glm::length(flat(a.walk.pos - p)) < 0.3f, "and is stood up again");
+    check(m.state == Match::ROUND && s.g.save().coins == 7 && s.g.save().kills == 0 && s.g.save().rounds == 0, "it never ends, and counts for nothing");
+    s.click("homepanel", 0, -0.08f);
+    for (int i = 0; i < 300 && s.g.zone() != Z_FACILITY; ++i) s.step();
+    check(s.g.zone() == Z_FACILITY && !m.active && !m.sandbox && !s.g.wearingMonster(), "REGULAR leads back");
+    for (int i = 0; i < 90 && s.g.travelling(); ++i) s.step();
+    lobby(s);
+    check(m.active && !m.sandbox && m.state == Match::LOBBY, "and Be the Monster starts clean afterwards");
+}
 static void testNeedle() {
     const Rig& rig = Rig::get(MODEL_PLAYER);
     check(Rig::get(MODEL_NEEDLE).needle() > 0.2f && Rig::get(MODEL_NEEDLE).needle() < 0.9f, "the needle arm has its point (" + std::to_string(Rig::get(MODEL_NEEDLE).needle()) + " m)");
@@ -404,6 +442,7 @@ static void testMatch() {
     std::printf("Be the Monster\n");
     testNeedle();
     testDens();
+    testSandbox();
     {   // your chance grows until you are picked
         Sim s(9);
         lobby(s);
@@ -834,7 +873,7 @@ static void testMisc() {
             std::vector<GameEvent> ev;
             const vec3 eye = m.rooms[m.rooms.size() / 2].r.mid() + Y;
             for (int i = 0; i < 90 * 20; ++i) a.update(1 / 90.0f, m, eye, false, ev);
-            if (z == Z_LOBBY) { check(a.bodies().empty() && a.rats() == 0, "the lobby is clean"); continue; }
+            if (z == Z_LOBBY || z == Z_SANDBOX) { check(a.bodies().empty() && a.rats() == 0, m.name + " is clean"); continue; }
             int out = 0;
             for (const auto& q : a.bodies()) { if (q.room < 0) ++out; for (const glm::mat4& w : q.pose.world) (void)w; }
             check(a.bodies().size() >= 4 && out == 0 && ev.size() < 400, m.name + ": " + std::to_string(a.bodies().size()) + " bodies, " + std::to_string(a.rats()) + " rats");

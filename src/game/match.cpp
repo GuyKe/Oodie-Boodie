@@ -10,6 +10,7 @@ static vec3 dirOf(float yaw) { return {std::sin(yaw), 0, std::cos(yaw)}; }
 int Match::alive() const { int n = 0; for (const Ape& a : apes) n += a.alive && !a.monster; return n; }
 
 void Match::enter(const Map& lobby, const Save& s, Rng& r) {
+    if (sandbox) leave();
     active = true;
     state = LOBBY;
     timer = kVoteTime;
@@ -67,6 +68,60 @@ void Match::arrive(const Map& m, Rng& r, vec3& spawn, float& yaw) {
     }
     for (Ape& a : apes) a.eye = a.walk.pos + vec3(0, 0.95f, 0);
 }
+void Match::wear(int pick, Gore& gore) {
+    release(gore, vec3(0));
+    for (Grab& g : grabs) g = Grab();
+    sandPick = std::clamp(pick, 0, kMonsters - 1);
+    beast = monsterModel(sandPick);
+    beastSkin = monsterSkin(sandPick);
+}
+void Match::standUp(int i, const Map& m, Rng& r) {
+    Ape& a = apes[i];
+    a = Ape();
+    a.name = "DUMMY";
+    a.fur = kFurs;   // the dummy's yellow
+    const Marker* k = m.marker("dummy", i - 1);
+    a.walk.pos = k->pos;
+    a.walk.yaw = r.range(-0.6f, 0.6f);
+    a.walk.look = dirOf(a.walk.yaw);
+    a.think = r.range(0.5f, 4);
+    a.eye = a.walk.pos + vec3(0, 0.95f, 0);
+}
+void Match::startSandbox(const Map& m, int pick, Gore& gore, Rng& r) {
+    leave();
+    active = sandbox = true;
+    state = ROUND;
+    timer = 1e9f;
+    monster = 0;
+    apes.resize(kSeats);
+    for (int i = 1; i < kSeats; ++i) standUp(i, m, r);
+    apes[0].monster = true;
+    apes[0].eye = m.marker("spawn")->pos + vec3(0, 0.95f, 0);
+    target_ = victim_ = -1;
+    holding = false;
+    black = red = 0;
+    wear(pick, gore);
+}
+void Match::dummies(float dt, const Map& m, Gore& gore, Rng& r, std::vector<GameEvent>& ev) {
+    timer = 1e9f;
+    for (int i = 1; i < kSeats; ++i) {
+        Ape& a = apes[i];
+        if (!a.alive || (a.parts != PART_ALL && a.holder < 0 && a.bleedT > 8)) {   // a fresh one takes its place
+            a.down += dt;
+            if (!a.alive && a.down < 3.5f) continue;
+            standUp(i, m, r);
+            sfx(ev, SND_CONFIRM, a.eye, 0.5f, 0.7f);
+        }
+        if (apes[i].holder >= 0) continue;
+        a.stun = std::max(0.0f, a.stun - dt);
+        a.fleeing = false;
+        if (!dummiesWalk) { a.walk.path.clear(); a.walk.wp = 0; }
+        else if ((a.think -= dt) < 0) { a.walk.route(m, m.nav.random(r)); a.think = r.range(3, 7); }
+        moveBot(i, dt, m, r, ev);
+        wounded(i, dt, gore, r);
+    }
+}
+
 void Match::setMonster(int seat) { monster = seat; for (int i = 0; i < (int)apes.size(); ++i) apes[i].monster = i == seat; }
 
 bool Match::sees(const Map& m, int a, int b) const {
@@ -92,6 +147,12 @@ bool Match::update(float dt, const Map& m, Gore& gore, Rng& r, const PlayerView&
     if (p.body) me.pose = *p.body;
     if (p.limbs) me.in = *p.limbs;
     if (state == ROUND && me.alive && !me.monster) wounded(0, dt, gore, r);
+    if (sandbox) {
+        playerHands(dt, m, gore, r, p, ev);
+        dummies(dt, m, gore, r, ev);
+        red = std::max(0.0f, red - dt * 0.7f);
+        return false;
+    }
     bool move = false;
     const int sec = (int)std::ceil(timer);
     if (sec != lastSec_) { lastSec_ = sec; if (sec > 0 && ((state == LOBBY && sec <= 5) || (state == HIDE && sec <= 5) || (state == ROUND && sec <= 10))) ev.push_back({GameEvent::Sfx, SND_BEEP, {}, sec == 1 ? 1.5f : 1.0f, 0.5f}); }

@@ -20,6 +20,7 @@ Behind the airlock lies the **danger zone**: 18 more rooms, from the cafeteria a
 - **Glow sticks** by the airlock: trigger to crack one, then carry or throw it.
 - **Early access pack**: free in the wardrobe. A chest badge, the early access cap and the monster plushie.
 - **Needle Monster**: a third monster in Be the Monster. Its right arm is a needle: stab to impale, flick to throw the body off. Bots are picked at random as Plush, Husk or Needle.
+- **Sandbox**: the SANDBOX button on the Be the Monster panel. Every monster is free, seven yellow dummies are stood up again after you kill them, and nothing costs or earns coins.
 - **Monster rooms**: off the voting lobby, one room each for the Plush, the Husk and the Needle. Grab the statue or use the panel to equip it; inside its room you can try it on.
 - **Monster chance**: the lobby shows your chance of being the monster; it rises each round you are not picked.
 - **Monster plushie**: 500 coins in the wardrobe, four colours. It hops after you in the facility and you can grab and throw it. It stays home in Be the Monster.

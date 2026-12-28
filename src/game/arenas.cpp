@@ -141,6 +141,66 @@ void btm::buildLobby(Map& m) {
     m.finish();
 }
 
+// The sandbox: one test hall, seven dummies, and every monster for nothing.
+void btm::buildSandbox(Map& m) {
+    m.name = "Sandbox";
+    m.lightFile = "sandbox.olv";
+    m.rng = Rng(616);
+    m.fog = {0.008f, 0.008f, 0.010f, 0.010f};
+    Style s = safeStyle();
+    s.floor = Mat(M_TREAD, vec3(0.34f, 0.35f, 0.39f), 0.3f, 2);
+    s.wallUp = Mat(M_PANEL, vec3(0.32f, 0.34f, 0.40f), 0.1f, 3);
+    s.wallLow = Mat(M_PANEL, vec3(0.42f, 0.32f, 0.07f), 0.1f, 2);
+    s.lowH = 1.2f;
+    s.ceil = Mat(M_CORRUGATED, vec3(0.32f, 0.33f, 0.36f), 0.2f, 3);
+    s.ceiling = CEIL_TRUSS;
+    s.lamp = LAMP_HANG;
+    s.lampPower = 1.9f;
+    s.lampStep = 6;
+    s.dirt = 0.3f;
+    s.ribs = 0;
+    const int hall = m.room("SANDBOX", 0, 0, 18, 18, 6, s, true);
+    m.shell();
+    Builder& b = m.b;
+    Rng& g = m.rng;
+    Dresser d(m, hall);
+    {
+        auto q = b.at({9, 0, kWall + 0.05f}, 0);
+        b.text("SANDBOX", {0, 3.6f, 0}, X, Y, 0.8f, {1.0f, 0.8f, 0.2f}, 2.2f);
+        b.text("break as many as you like", {0, 2.9f, 0}, X, Y, 0.2f, vec3(0.9f), 1.4f);
+    }
+    m.mark("spawn", {9, 0, 13}, 0);
+    for (int i = 0; i < 7; ++i) {   // where the dummies stand
+        const float x = 3.6f + i * 1.8f, z = i % 2 ? 6.2f : 8.0f;
+        m.mark("dummy", {x, 0, z}, 0);
+        b.torus({x, 0.02f, z}, Y, 0.45f, 0.02f, 26, 5, Glow({1.0f, 0.75f, 0.15f}, 2));
+        d.taken.push_back({x, z, 0.8f, 0});
+    }
+    m.mark("sandpanel", {4.6f, 1.5f, 11.0f}, 1.14f);
+    d.taken.push_back({4.6f, 11.0f, 1.3f, 0});
+    {
+        auto q = b.at({4.6f, 0, 11.0f}, 1.14f);
+        b.box({0, 0.35f, -0.08f}, {0.05f, 0.35f, 0.04f}, prop::Dark, 0.01f);
+        b.box({0, 0.02f, -0.06f}, {0.35f, 0.02f, 0.22f}, prop::Dark, 0.01f);
+    }
+    // the way out: the ape statue of the regular game
+    const vec3 p(9, 0, 16);
+    d.taken.push_back({p.x, p.z, 1.3f, 0});
+    {
+        auto q = b.at(p, 3.14159f);
+        b.lathe({0, 0, 0}, {{1.0f, 0}, {1.0f, 0.12f}, {0.85f, 0.18f}, {0.75f, 0.45f}, {0, 0.45f}}, 28, Mat(M_PANEL, vec3(0.7f, 0.68f, 0.62f), 0.1f, 1.2f));
+        b.cbox({0, 0.22f, 0}, {0.65f, 0.23f, 0.65f});
+        b.torus({0, 0.18f, 0}, Y, 0.9f, 0.025f, 30, 5, Glow({0.4f, 1.0f, 0.55f}, 4));
+    }
+    m.mark("home", p + Y * 0.45f, 3.14159f);
+    m.mark("homepanel", {p.x + 2.1f, 1.35f, p.z - 0.4f}, -2.9f);
+    d.taken.push_back({p.x + 2.1f, p.z - 0.4f, 0.8f, 0});
+    d.many(5, 0.7f, [&] { prop::crate(b, g.range(0.8f, 1.1f), g); }, true);
+    d.many(4, 0.9f, [&] { prop::barrier(b); }, true);
+    d.many(4, 0.4f, [&] { prop::barrel(b, {0.6f, 0.45f, 0.08f}, true); }, true);
+    m.finish();
+}
+
 void btm::buildArena(Map& m, int which) {
     m.name = kMapNames[which];
     static const char* files[3] = {"arena0.olv", "arena1.olv", "arena2.olv"};

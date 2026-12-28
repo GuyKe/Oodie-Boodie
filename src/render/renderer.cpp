@@ -18,7 +18,7 @@ using glm::vec3;
 using glm::vec4;
 
 const char* const kModelNames[MODEL_COUNT] = {"husk", "plush", "player", "needle", "plushie"};
-const char* const kSkinNames[MODEL_COUNT][kSkinsPerModel] = {{"rust", "moss", "ash", "-"}, {"crimson", "black", "mould", "-"}, {"brown", "charcoal", "blue", "-"}, {"rag", "ash", "rust", "-"}, {"crimson", "black", "teal", "mould"}};
+const char* const kSkinNames[MODEL_COUNT][kSkinsPerModel] = {{"rust", "moss", "ash", "-"}, {"crimson", "black", "mould", "-"}, {"brown", "charcoal", "blue", "dummy"}, {"rag", "ash", "rust", "-"}, {"crimson", "black", "teal", "mould"}};
 
 namespace {
 constexpr uint32_t kDynVerts = 140000, kDynIndices = 360000;

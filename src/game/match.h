@@ -19,6 +19,7 @@ struct Ape {
     float stamina = 1, think = 0, cry = 0, stun = 0, blood = 0;
     bool fleeing = false;
     int vote = -1, kills = 0;
+    float down = 0;               // a sandbox dummy: how long it has been dead
     // being held
     int holder = -1;
     glm::vec3 eye{0};
@@ -53,7 +54,12 @@ public:
     int earned = 0;
 
     void enter(const Map& lobby, const Save& s, Rng& r);                       // walks into the lobby
-    void leave() { active = false; apes.clear(); }
+    void leave() { active = sandbox = false; apes.clear(); }
+    // the sandbox: you are a monster, the others are dummies that are stood up again
+    bool sandbox = false, dummiesWalk = true;
+    int sandPick = 0;                              // which monster (any of them, for nothing)
+    void startSandbox(const Map& m, int pick, Gore& gore, Rng& r);
+    void wear(int pick, Gore& gore);
     // returns true when the whole party has to move to another map (see wantZone)
     bool update(float dt, const Map& m, Gore& gore, Rng& r, const PlayerView& p, Save& save, std::vector<GameEvent>& ev);
     int wantZone() const { return state == LOBBY || state == PICK ? 1 : 2 + map; }
@@ -89,6 +95,8 @@ private:
     void finish(const std::string& s, bool monsterWon, Save& save, std::vector<GameEvent>& ev);
     bool sees(const Map& m, int a, int b) const;
     glm::vec3 headOf(int i) const { return apes[i].eye; }
+    void standUp(int i, const Map& m, Rng& r);
+    void dummies(float dt, const Map& m, Gore& gore, Rng& r, std::vector<GameEvent>& ev);
     void release(Gore& gore, const glm::vec3& vel);   // whatever is on a needle comes off
     uint32_t spike_ = 0;                             // the body on the player's needle
     float spikeT_ = 0;
