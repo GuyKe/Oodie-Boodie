@@ -5,7 +5,7 @@
 
 // Be the Monster. Slot 0 is the player, the other seats are bots.
 constexpr int kSeats = 8;
-enum RipKind { RIP_ARM_L, RIP_ARM_R, RIP_HEAD, RIP_HALF };
+enum RipKind { RIP_ARM_L, RIP_ARM_R, RIP_HEAD, RIP_HALF, RIP_IMPALE };
 
 struct Ape {
     std::string name;
@@ -44,6 +44,8 @@ public:
     State state = LOBBY;
     float timer = 0;
     int map = 0, monster = -1, round = 0;
+    int beast = MODEL_PLUSH, beastSkin = 0;          // which monster this round's monster is
+    float chance() const { return std::min(1.0f, 0.34f * (sinceMonster_ + 1)); }   // that the player is picked next: more every time they are not
     bool active = false;                           // the player is in this mode
     std::vector<Ape> apes;
     int spin = 0;                                  // name shown while the monster is being picked
@@ -66,6 +68,8 @@ public:
     void rip(int victim, RipKind k, const glm::vec3& pull, Gore& gore, Rng& r, std::vector<GameEvent>& ev, int by, int hand = -1, bool eaten = false);
     void smash(int victim, const glm::vec3& p, const glm::vec3& n, Gore& gore, const CollisionWorld& w, Rng& r, std::vector<GameEvent>& ev, int by);   // thrown against something so hard that nothing holds
 
+    void impale(int victim, const glm::vec3& dir, Gore& gore, Rng& r, std::vector<GameEvent>& ev, int by, int holder);   // run through: the body stays on the needle
+
     // the player is being held (by a bot monster)
     bool holding = false;
     glm::vec3 hold{0};
@@ -85,6 +89,9 @@ private:
     void finish(const std::string& s, bool monsterWon, Save& save, std::vector<GameEvent>& ev);
     bool sees(const Map& m, int a, int b) const;
     glm::vec3 headOf(int i) const { return apes[i].eye; }
+    void release(Gore& gore, const glm::vec3& vel);   // whatever is on a needle comes off
+    uint32_t spike_ = 0;                             // the body on the player's needle
+    float spikeT_ = 0;
     int target_ = -1, victim_ = -1, sinceMonster_ = 0, lastSec_ = -1;
     RipKind plan_ = RIP_HEAD;
     float killT_ = 0, lost_ = 0, hint_ = 0, step_ = 0;

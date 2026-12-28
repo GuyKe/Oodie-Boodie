@@ -10,7 +10,8 @@ prev = sys.argv[3] if len(sys.argv) > 3 else None
 MODELS = [("husk", "husk/HuskApe/HuskApe", ["rust", "moss", "ash"], []),
           ("plush", "plush/PlushMonster/PlushMonster", ["crimson", "black", "mould"], ["normal", "glow"]),
           ("player", "player/GorillaPlayer/GorillaPlayer", ["brown", "charcoal", "blue"], ["normal"]),
-          ("plushie", "plushie/MonsterPlushie/MonsterPlushie", ["crimson", "black", "teal", "mould"], ["normal"])]   # no skeleton
+          ("plushie", "plushie/MonsterPlushie/MonsterPlushie", ["crimson", "black", "teal", "mould"], ["normal"]),   # no skeleton
+          ("needle", "needle/NeedleMonster/NeedleMonster", ["rag", "ash", "rust"], ["normal", "glow"])]
 def yup(v): return (v[0], v[2], -v[1])
 for name, path, skins, extra in MODELS:
     if not os.path.exists(os.path.join(src, path + ".fbx")): continue   # only what was handed in is converted again

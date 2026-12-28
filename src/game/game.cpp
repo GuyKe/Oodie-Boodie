@@ -164,7 +164,7 @@ void Game::arrive() {   // the fade is black: swap maps
         if (zone_ == Z_LOBBY) { items_.clear(); match_.enter(maps_[Z_LOBBY], save_, rng_); p = maps_[Z_LOBBY].marker("spawn")->pos; }
         else match_.arrive(maps_[zone_], rng_, p, yaw);
         tp.pos = p;
-        if (zone_ != Z_LOBBY) say(match_.monster == 0 ? "YOU ARE THE MONSTER. Grip a victim and pull." : match_.apes[match_.monster].name + " is the monster. Hide.", 6);
+        if (zone_ != Z_LOBBY) say(match_.monster == 0 ? match_.beast == MODEL_NEEDLE ? "YOU ARE THE NEEDLE. Stab with your right hand." : "YOU ARE THE MONSTER. Grip a victim and pull." : match_.apes[match_.monster].name + " is " + (match_.beast == MODEL_NEEDLE ? "THE NEEDLE" : match_.beast == MODEL_HUSK ? "THE HUSK" : "THE PLUSH") + ". Hide.", 6);
         else saveWanted_ = true;
     }
     music_ = -2;
@@ -479,6 +479,7 @@ void Game::update(const Input& in) {
     ambient_.update(dt, maps_[zone_], in_.head, zone_ == Z_LOBBY || (zone_ == Z_FACILITY && !danger()) || caught(), ev_);
     for (size_t i = 0; i < lens_.size();) { Splat& q = lens_[i]; q.age += dt; q.y -= dt * 0.02f * q.size * 8; if (q.age > 5) { q = lens_.back(); lens_.pop_back(); } else ++i; }
     gore_.update(dt, w, rng_, &ev_);
+    for (const Piece& p : gore_.pieces) if (p.heldBy == 20) bloody_[1] = 1;
     for (Piece& p : gore_.pieces) if (p.heldBy == 0 || p.heldBy == 1) {
         const HandIn& h = in_.hands[p.heldBy];
         if (!p.gripSet) { p.gripSet = true; p.grip = glm::inverse(h.rot) * p.rot; }
@@ -571,12 +572,16 @@ void Game::panels() {
     auto price = [&](uint32_t owned, int worn, int k, const ShopItem& it) { return worn == k ? std::string("WORN") : owned >> k & 1u ? std::string("WEAR") : std::to_string(it.cost) + " COINS"; };
     auto coins = [&](float x, float y) { ui_.text(x, y, 0.05f, std::to_string(save_.coins) + " COINS", amber, 0, 1.2f); };
     if (const Marker* k = near("wardrobe", 9)) {
-        ui_.begin(b, k->pos, k->yaw, 2.7f, 1.95f, "WARDROBE", amber);
-        coins(1.0f, 0.90f);
+        ui_.begin(b, k->pos, k->yaw, 2.7f, 2.2f, "WARDROBE", amber);
+        coins(1.0f, 1.02f);
         for (int i = 0; i < kHats; ++i) {
-            const float x = -1.06f + (i % 5) * 0.53f, y = 0.42f - (i / 5) * 0.34f;
-            if (ui_.button(x, y, 0.48f, 0.15f, kHatShop[i].name, save_.hat == i ? green : save_.hats >> i & 1u ? blue : amber, true, save_.hat == i)) buy(save_.hats, save_.hat, i, kHatShop[i], k->pos);
-            ui_.text(x, y - 0.12f, 0.035f, price(save_.hats, save_.hat, i, kHatShop[i]), grey);
+            const float x = -1.10f + (i % 6) * 0.44f, y = 0.42f - (i / 6) * 0.34f;
+            const bool locked = i == kEarlyHat && !save_.early;
+            if (ui_.button(x, y, 0.41f, 0.15f, kHatShop[i].name, save_.hat == i ? green : save_.hats >> i & 1u ? blue : amber, true, save_.hat == i)) {
+                if (locked) { sfx(ev_, SND_BUZZ, k->pos, 0.8f); say("It comes in the early access pack, below", 2.5f); }
+                else buy(save_.hats, save_.hat, i, kHatShop[i], k->pos);
+            }
+            ui_.text(x, y - 0.12f, 0.035f, locked ? std::string("IN THE PACK") : price(save_.hats, save_.hat, i, kHatShop[i]), grey);
         }
         ui_.text(0, -0.27f, 0.05f, "FUR", amber);
         for (int i = 0; i < kFurs; ++i) {
@@ -598,14 +603,25 @@ void Game::panels() {
             }
         }
         if (save_.buddy && ui_.button(0.85f, -0.73f, 0.8f, 0.17f, std::string("COLOUR: ") + kPlushieNames[save_.buddySkin], blue)) { save_.buddySkin = (save_.buddySkin + 1) % kPlushieSkins; saveWanted_ = true; sfx(ev_, SND_CONFIRM, k->pos, 0.6f, 1.2f); }
-        ui_.text(0, -0.89f, 0.035f, "the mirror is behind you", grey);
+        if (ui_.button(0, -0.93f, 2.2f, 0.17f, !save_.early ? "EARLY ACCESS PACK:  BADGE + CAP + PLUSHIE   FREE" : save_.badge ? std::string("EARLY ACCESS BADGE: ON") : std::string("EARLY ACCESS BADGE: OFF"), !save_.early ? amber : save_.badge ? green : grey, true, !save_.early)) {
+            if (!save_.early) {
+                save_.early = save_.badge = save_.buddy = save_.buddyOn = 1;
+                save_.hats |= 1u << kEarlyHat;
+                save_.hat = kEarlyHat;
+                pet_.place(in_.head);
+                sfx(ev_, SND_LEVELUP, k->pos, 0.9f);
+                say("Welcome, early one. Badge, cap and plushie are yours", 4);
+            } else { save_.badge = !save_.badge; sfx(ev_, SND_CONFIRM, k->pos, 0.7f); }
+            saveWanted_ = true;
+        }
+        ui_.text(0, -1.06f, 0.033f, "the mirror is behind you", grey);
         ui_.end();
     }
     if (const Marker* k = near("monsters", 9)) {
-        ui_.begin(b, k->pos, k->yaw, 1.7f, 1.4f, "YOUR MONSTER", red);
+        ui_.begin(b, k->pos, k->yaw, 2.4f, 1.4f, "YOUR MONSTER", red);
         coins(0, 0.50f);
         for (int i = 0; i < kMonsters; ++i) {
-            const float x = i < 3 ? -0.42f : 0.42f, y = 0.28f - (i % 3) * 0.32f;
+            const float x = (i / 3 - 1) * 0.77f, y = 0.28f - (i % 3) * 0.32f;
             if (ui_.button(x, y, 0.74f, 0.17f, kMonsterShop[i].name, save_.monster == i ? green : save_.monsters >> i & 1u ? blue : red, true, save_.monster == i)) buy(save_.monsters, save_.monster, i, kMonsterShop[i], k->pos);
             ui_.text(x, y - 0.125f, 0.035f, price(save_.monsters, save_.monster, i, kMonsterShop[i]), grey);
         }
@@ -742,6 +758,7 @@ void Game::statues(std::vector<CharDraw>& out, Builder& b, float t) {
         rig.pose(r, p);
         out.push_back(character(model, skin, p, PART_ALL, 1, m.roomAt(k.pos + Y * 0.5f)));
         if (hat) { auto s = b.with(rig.hatFrame(p)); drawHat(b, hat, t); }
+        if (model == MODEL_PLAYER && save_.badge && zone_ == Z_LOBBY) { auto s = b.with(rig.badgeFrame(p)); drawBadge(b); }
     };
     if (zone_ == Z_FACILITY) {
         if (const Marker* k = m.marker("plush")) stand(*k, monsterModel(save_.monster), monsterSkin(save_.monster), 0, 1.45f, true);
@@ -789,6 +806,10 @@ void Game::hud(Builder& b, float t) {
             const bool pick = match_.state == Match::PICK;
             b.box(k->pos, {pick ? 2.6f : 1.5f, 0.38f, 0.04f}, Mat(M_PLAIN, vec3(0.03f)), 0.02f);
             b.text(pick ? match_.apes[match_.spin].name + (match_.timer < 1.6f ? (match_.spin == 0 ? " - THAT IS YOU" : " IS THE MONSTER") : "") : "VOTE  0:" + std::string(s < 10 ? "0" : "") + std::to_string(s), k->pos + vec3(0, 0, 0.05f), X, Y, pick ? 0.24f : 0.3f, pick ? red : amber, 3);
+            if (!pick) {
+                b.box(k->pos + vec3(0, -0.56f, 0.20f), {1.75f, 0.14f, 0.02f}, Mat(M_PLAIN, vec3(0.03f)), 0.02f);
+                b.text("YOUR CHANCE TO BE THE MONSTER  " + std::to_string((int)std::lround(match_.chance() * 100)) + "%", k->pos + vec3(0, -0.56f, 0.23f), X, Y, 0.15f, vec3(1.0f, 0.5f, 0.4f), 2.2f);
+            }
         }
         for (int k = 0; k < btm::kMaps; ++k) { const Marker* v = m.marker("vote", k); const int n = match_.votes(k); b.text(std::to_string(n) + (n == 1 ? " VOTE" : " VOTES"), {v->pos.x + 0.75f, 2.0f, kWall + 0.24f}, X, Y, 0.16f, vec3(1), 1.8f); }
     }
@@ -834,6 +855,7 @@ void Game::picture(SceneFrame& s, MeshData& dyn) {
         { const int h = bloody_[1] > bloody_[0]; if (bloody_[h] > 0.1f) me.wound = glm::vec4(in_.hands[h].pos, 0.05f + 0.13f * bloody_[h]); }
         if (!mon && match_.playerParts() != PART_ALL) me.blood = 0.35f;
         s.chars.push_back(me);
+        if (!mon && save_.badge) { auto sc = b.with(Rig::get(model).badgeFrame(me_)); drawBadge(b); }
         if (s.mirror.enabled) {
             CharDraw r = character(model, skin, me_, PART_ALL, 1, -1);
             r.inWorld = false;
@@ -854,7 +876,7 @@ void Game::picture(SceneFrame& s, MeshData& dyn) {
         const Ape& a = match_.apes[i];
         if (!a.alive) continue;
         const int room = m.roomAt({a.eye.x, 0.5f, a.eye.z});
-        CharDraw c = a.monster ? character(MODEL_PLUSH, i % 3, a.pose, PART_ALL, 1.4f, room) : character(MODEL_PLAYER, a.fur, a.pose, a.parts, 1, room);
+        CharDraw c = a.monster ? character(match_.beast, match_.beastSkin, a.pose, PART_ALL, 1.4f, room) : character(MODEL_PLAYER, a.fur, a.pose, a.parts, 1, room);
         c.radius = 2.2f;
         c.blood = a.monster ? std::min(0.6f, 0.2f + a.kills * 0.09f) : a.parts != PART_ALL ? 0.46f : 0;
         const Rig& pr = Rig::get(MODEL_PLAYER);

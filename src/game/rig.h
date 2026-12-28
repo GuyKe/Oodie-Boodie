@@ -44,9 +44,15 @@ public:
     void droop(RigPose& p, const glm::vec3& down, float k) const;                  // a head nobody holds up any more
     void pull(RigPose& p, int part, const glm::vec3& d) const;                     // moves one part away from the body: the skin between them stretches
     glm::vec3 headTop(const RigPose& p) const;             // hats sit here (use world[head()] for the rotation)
+    glm::vec3 tip(const RigPose& p, int h) const;           // where that arm touches: the hand, or the point of the needle
+    float needle() const { return glm::length(tip_); }
+    glm::mat4 badgeFrame(const RigPose& p) const;          // on the left of the chest, +z out
     glm::mat4 hatFrame(const RigPose& p) const;            // origin on the crown, +y up, +z forward
 
 private:
+    bool needle_ = false;
+    glm::vec3 tip_{0};
+    float front_ = 0;
     explicit Rig(int model);
     SkinModel m_;
     int model_ = 0;

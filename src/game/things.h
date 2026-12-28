@@ -11,6 +11,7 @@ extern const LootDef kLoot[L_COUNT];
 int rollLoot(int tier, Rng& r);
 void drawLoot(Builder& b, int type, float t, uint32_t seed);   // around the origin
 void drawHat(Builder& b, int hat, float t);                    // origin = crown of the head, +z forward
+void drawBadge(Builder& b);                                   // the early access badge: origin on the chest, +z out
 
 struct Item {
     int type = 0, spot = -1, held = -1;     // held: hand, or -1

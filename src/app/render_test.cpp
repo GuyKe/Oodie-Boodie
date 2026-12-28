@@ -196,7 +196,7 @@ int runRenderScene(int argc, char** argv) {
         sv.hat = 8;
         sv.hats = 1023;
         sv.furs = 7;
-        sv.monsters = 63;
+        sv.monsters = 511;
         sv.name = "APE";
         Sim s(31, sv);
         const auto num = [&](size_t at) { return n.size() > at ? (float)std::atof(n.c_str() + at) : 0.0f; };
@@ -248,6 +248,26 @@ int runRenderScene(int argc, char** argv) {
         } else if (n == "lobby") { s.g.travel(Z_LOBBY); s.step(120 + 90 * 14); s.look = glm::normalize(vec3(0.05f, 0.08f, -1)); s.go({10.5f, 1.6f, 12}); s.step(3); }
         else if (n == "home") { s.g.travel(Z_LOBBY); s.step(200); s.look = glm::normalize(vec3(0, 0.02f, 1)); s.go({10.5f, 1.4f, 9.6f}); s.step(3); }
         else if (n.rfind("arena", 0) == 0) { toMatch(2, (int)num(5)); s.step(40); const Ape& b = s.g.match().apes[2]; third = true; at = b.eye - vec3(0, 0.2f, 0); const vec3 f = b.walk.look; cam = b.eye + f * 2.4f + vec3(f.z, 0.15f, -f.x) * 0.7f; }
+        else if (n == "badge") { s.g.setHusk(false); s.g.save().early = s.g.save().badge = s.g.save().buddy = s.g.save().buddyOn = 1; s.g.save().hats |= 1u << kEarlyHat; s.g.save().hat = kEarlyHat; const Marker* mr = s.g.map().marker("wardrobe"); s.go({29.5f, 0.9f, 68}); const vec3 mc = s.g.map().mirror.center; s.go({mc.x + 1.6f, 0.95f, mc.z}); s.look = glm::normalize(vec3(-1, -0.1f, 0)); s.step(30); (void)mr; }
+        else if (n.rfind("needle", 0) == 0) {   // needle0: a bot's needle monster at rest; needle1: it spears an ape
+            toMatch(2, 0);
+            Match& m = s.g.match();
+            m.beast = MODEL_NEEDLE;
+            m.beastSkin = 0;
+            const Map& mp = s.g.map();
+            const vec3 p = mp.nav.nearest(mp.rooms[0].r.mid());
+            s.go(p + vec3(0, 40, 0));
+            Ape& mon = m.apes[2];
+            mon.walk.pos = p;
+            mon.walk.path.clear();
+            mon.walk.yaw = 0;
+            mon.stun = 0;
+            if (num(6) > 0) { Ape& v = m.apes[1]; v.walk.pos = p + vec3(0, 0, 0.8f); v.walk.path.clear(); v.eye = v.walk.pos + vec3(0, 0.95f, 0); s.step((int)(90 * 1.7f)); }
+            else { mon.stun = 100; s.step(20); }
+            s.go(p + vec3(-2.0f, 1.2f, 1.6f));
+            s.look = glm::normalize(p + vec3(0, 0.9f, 0.4f) - s.in.head);
+            s.step(1);
+        }
         else if (n.rfind("rip", 0) == 0) {   // the player as the monster: rip0..rip2 = arm, head, half
             toMatch(0, 0);
             Match& m = s.g.match();

@@ -21,7 +21,7 @@ void Match::enter(const Map& lobby, const Save& s, Rng& r) {
         apes.resize(kSeats);
         std::vector<int> pool;
         for (int i = 0; i < (int)(sizeof(kNames) / sizeof(kNames[0])); ++i) pool.push_back(i);
-        for (int i = 1; i < kSeats; ++i) { const int k = r.i((int)pool.size()); apes[i].name = kNames[pool[k]]; pool.erase(pool.begin() + k); apes[i].fur = r.i(kFurs); apes[i].hat = r.chance(0.7f) ? 1 + r.i(kHats - 1) : 0; }
+        for (int i = 1; i < kSeats; ++i) { const int k = r.i((int)pool.size()); apes[i].name = kNames[pool[k]]; pool.erase(pool.begin() + k); apes[i].fur = r.i(kFurs); apes[i].hat = r.chance(0.7f) ? 1 + r.i(kEarlyHat - 1) : 0; }
     }
     apes[0].name = s.name;
     vec3 sp;
@@ -48,6 +48,7 @@ void Match::arrive(const Map& m, Rng& r, vec3& spawn, float& yaw) {
     }
     target_ = victim_ = -1;
     holding = false;
+    spike_ = 0;
     if (state == LOBBY) {
         const Marker* s = m.marker("spawn");
         spawn = s->pos;
@@ -113,9 +114,8 @@ bool Match::update(float dt, const Map& m, Gore& gore, Rng& r, const PlayerView&
             for (int k = 0; k < btm::kMaps; ++k) { const int v = votes(k); if (v > best) { best = v; top = {k}; } else if (v == best) top.push_back(k); }
             map = top[r.i((int)top.size())];
             // the player is picked often enough to be worth waiting for
-            ++sinceMonster_;
-            monster = r.chance(sinceMonster_ >= 3 ? 1.0f : 0.34f) ? 0 : 1 + r.i(kSeats - 1);
-            if (monster == 0) sinceMonster_ = 0;
+            monster = r.chance(chance()) ? 0 : 1 + r.i(kSeats - 1);
+            sinceMonster_ = monster == 0 ? 0 : sinceMonster_ + 1;
             state = PICK;
             timer = kPickTime;
             step_ = 0;
@@ -128,6 +128,11 @@ bool Match::update(float dt, const Map& m, Gore& gore, Rng& r, const PlayerView&
         for (int i = 1; i < kSeats; ++i) moveBot(i, dt, m, r, ev);
         if (timer > 1.6f) { if ((step_ -= dt) <= 0) { step_ = 0.05f + 0.35f * std::pow(1 - (timer - 1.6f) / (kPickTime - 1.6f), 2.0f); spin = (spin + 1) % kSeats; ev.push_back({GameEvent::Sfx, SND_CLICK, {}, 1.2f, 0.5f}); } }
         else if (spin != monster || step_ < 5) { spin = monster; step_ = 9; ev.push_back({GameEvent::Sfx, monster == 0 ? SND_ROAR : SND_ALARM, {}, 1, 0.7f}); }
+        if (timer <= 0) {   // and which monster they will be: yours is the one you chose, a bot's is luck
+            static const int kinds[3] = {MODEL_PLUSH, MODEL_HUSK, MODEL_NEEDLE};
+            beast = monster == 0 ? monsterModel(save.monster) : kinds[r.i(3)];
+            beastSkin = monster == 0 ? monsterSkin(save.monster) : r.i(3);
+        }
         if (timer <= 0) { state = HIDE; timer = kHideTime; ++round; ++save.rounds; earned = 0; ev.push_back({GameEvent::Music, MUS_BASE}); move = true; }
         break;
     case HIDE:
@@ -206,6 +211,7 @@ void Match::finish(const std::string& s, bool monsterWon, Save& save, std::vecto
     holding = false;
     for (Grab& g : grabs) g = Grab();
     victim_ = -1;
+    spike_ = 0;
     for (Ape& a : apes) if (a.holder >= 0) { a.holder = -1; a.walk.pos.y = 0; }
     earned = 10;
     if (monster == 0) { earned += apes[0].kills * 20 + (monsterWon ? 60 : 0); save.kills += apes[0].kills; }
@@ -368,6 +374,35 @@ void Match::smash(int v, const vec3& p, const vec3& n, Gore& gore, const Collisi
     sfx(ev, SND_SQUELCH, p, 1, 0.7f);
 }
 
+void Match::impale(int v, const vec3& dir, Gore& gore, Rng& r, std::vector<GameEvent>& ev, int by, int holder) {
+    Ape& a = apes[v];
+    if (!a.alive) return;
+    const Rig& rig = Rig::get(MODEL_PLAYER);
+    const vec3 d = glm::length(dir) > 0.01f ? glm::normalize(dir) : Y, c = rig.point(a.pose, rig.chest());
+    Piece p = torn(a, a.parts, c + d * 0.13f, r);   // the hole is where the point came out
+    p.heldBy = holder;
+    p.spin *= 0.2f;
+    const uint32_t id = gore.add(p);
+    if (holder == 20) { spike_ = id; spikeT_ = 0; }
+    gore.burst(c + d * 0.15f, d, 110, 3.6f, r);
+    gore.burst(c - d * 0.12f, -d + Y * 0.4f, 45, 2.0f, r);
+    gore.chunks(c + d * 0.15f, d + Y * 0.3f, 14, 2.8f, r);
+    for (int i = 0; i < 3; ++i) gore.stain(vec3(c.x + r.range(-0.7f, 0.7f), 0, c.z + r.range(-0.7f, 0.7f)), Y, r.range(0.5f, 1.1f), i == 2 ? D_SPECK : D_BLOOD, r);
+    sfx(ev, SND_RIP, c, 1, 1.15f);
+    sfx(ev, SND_SQUELCH, c, 1, 0.7f);
+    sfx(ev, SND_BONE, c, 1, 1.1f);
+    sfx(ev, SND_GURGLE, c, 1);
+    a.alive = false;
+    a.holder = -1;
+    a.pullPart = 0;
+    if (by >= 0) ++apes[by].kills;
+    if (v == 0) { red = 1; timer = std::min(timer, 45.0f); }
+}
+void Match::release(Gore& gore, const vec3& vel) {
+    for (Piece& q : gore.pieces) if (q.heldBy >= 20) { q.heldBy = -1; q.vel = vel; }
+    spike_ = 0;
+}
+
 // The player is the monster: grip takes hold of a body part, pulling tears it.
 void Match::playerHands(float dt, const Map& m, Gore& gore, Rng& r, const PlayerView& p, std::vector<GameEvent>& ev) {
     const Rig& rig = Rig::get(MODEL_PLAYER);
@@ -384,6 +419,7 @@ void Match::playerHands(float dt, const Map& m, Gore& gore, Rng& r, const Player
     for (int h = 0; h < 2; ++h) {
         const HandIn& in = p.hands[h];
         Grab& g = grabs[h];
+        if (beast == MODEL_NEEDLE && h == 1) continue;   // that arm is a needle: it holds nothing
         if (!in.gripping() || (g.seat >= 0 && (!apes[g.seat].alive || !(apes[g.seat].parts & g.part)))) {
             const bool drop = !in.gripping();
             g = Grab();
@@ -408,6 +444,25 @@ void Match::playerHands(float dt, const Map& m, Gore& gore, Rng& r, const Player
                 if (o.seat == g.seat) { g.start = d; grabs[1 - h].start = d; }
             }
         } else g.t += dt;
+    }
+    if (beast == MODEL_NEEDLE) {   // stab: the point of the needle is where the right hand is
+        const HandIn& in = p.hands[1];
+        const vec3 tip = in.pos, along = in.rot * glm::normalize(vec3(0, -0.25f, -1));
+        if (!spike_) {
+            if (glm::length(in.vel) > 1.4f) for (int i = 1; i < kSeats; ++i) {
+                if (!apes[i].alive) continue;
+                if (glm::length(point(apes[i], PART_UPPER) - tip) > 0.3f && glm::length(point(apes[i], PART_HEAD) - tip) > 0.22f && glm::length(point(apes[i], PART_LOWER) - tip) > 0.25f) continue;
+                for (Grab& g : grabs) if (g.seat == i) g = Grab();
+                impale(i, in.vel, gore, r, ev, 0, 20);
+                sfx(ev, r.chance(0.5f) ? SND_SCREAM_A : SND_SCREAM_B, tip, 1, r.range(1.0f, 1.25f));
+                ev.push_back({GameEvent::Haptic, 1, {}, 1.0f});
+                break;
+            }
+        } else {
+            spikeT_ += dt;
+            for (Piece& q : gore.pieces) if (q.id == spike_) { q.pos = glm::mix(q.pos, tip - along * 0.22f, std::min(1.0f, dt * 30)); q.rest = false; q.vel = in.vel; }
+            if ((spikeT_ > 0.4f && glm::length(in.vel) > 3.2f) || spikeT_ > 4) release(gore, in.vel);   // flick it off
+        }
     }
     // carry whoever is held
     for (int h = 0; h < 2; ++h) {
@@ -484,7 +539,7 @@ void Match::playerHands(float dt, const Map& m, Gore& gore, Rng& r, const Player
 // ---------------------------------------------------------------------------------------------- a bot as the monster
 void Match::moveMonster(float dt, const Map& m, Gore& gore, Rng& r, const PlayerView& p, std::vector<GameEvent>& ev) {
     Ape& a = apes[monster];
-    const Rig& rig = Rig::get(MODEL_PLUSH);
+    const Rig& rig = Rig::get(beast);
     const float S = kPlushScale;
     a.stun = std::max(0.0f, a.stun - dt);
     float jaw = 0.25f + 0.2f * std::sin(a.gait.t * 3);
@@ -494,7 +549,8 @@ void Match::moveMonster(float dt, const Map& m, Gore& gore, Rng& r, const Player
         const vec3 l = glm::cross(Y, killFace_);
         const vec3 face = killEye_ + killFace_ * (0.80f * S) + vec3(0, -0.02f, 0);
         const float up = smooth01(killT_ / 0.7f);
-        const float ripAt = 2.1f, end = plan_ == RIP_HEAD ? 3.5f : 3.0f;
+        const bool spear = plan_ == RIP_IMPALE;
+        const float ripAt = spear ? 0.8f : 2.1f, end = plan_ == RIP_HEAD ? 3.5f : spear ? 2.8f : 3.0f;
         vec3 at = glm::mix(camFrom_, face, up);
         const float strain = killT_ > 1.4f && killT_ < ripAt ? (killT_ - 1.4f) / (ripAt - 1.4f) : 0;
         at += l * (0.02f * strain * std::sin(killT_ * 60));
@@ -503,7 +559,14 @@ void Match::moveMonster(float dt, const Map& m, Gore& gore, Rng& r, const Player
         if (bite_) jaw = killT_ < ripAt - 0.06f ? std::max(jaw, 0.3f + 0.7f * smooth01(strain * 1.6f)) : 0.05f + 0.25f * std::fabs(std::sin((killT_ - ripAt) * 7)) * (killT_ < ripAt + 1.2f);
         vec3 h0 = at + l * 0.24f + vec3(0, -0.34f, 0), h1 = at - l * 0.24f + vec3(0, -0.34f, 0);
         const float apart = killT_ > ripAt ? smooth01((killT_ - ripAt) / 0.18f) : strain * 0.12f;
-        if (bite_) { h0 = at + l * 0.2f + vec3(0, -0.36f, 0); h1 = at - l * 0.2f + vec3(0, -0.36f, 0); }
+        const float lift = spear ? smooth01((killT_ - ripAt - 0.25f) / 0.7f) * 0.4f : 0;
+        if (spear) {   // it draws the needle back, runs them through and holds them up on it
+            const vec3 chest = at + vec3(0, -0.36f, 0);
+            jaw = killT_ < ripAt ? smooth01(killT_ / 0.6f) : 0.55f + 0.2f * std::sin(killT_ * 9);
+            h0 = at + l * 0.24f + vec3(0, -0.34f, 0);
+            h1 = glm::mix(chest - killFace_ * 0.45f - l * 0.3f, chest + killFace_ * 0.3f, smooth01((killT_ - ripAt + 0.14f) / 0.14f)) + vec3(0, lift, 0);
+            at.y += lift;
+        } else if (bite_) { h0 = at + l * 0.2f + vec3(0, -0.36f, 0); h1 = at - l * 0.2f + vec3(0, -0.36f, 0); }
         else switch (plan_) {   // the monster faces the victim, so its left hand is on the victim's right
         case RIP_ARM_R: h0 = at + l * (0.45f + apart * 0.6f) + vec3(0, -0.35f - 0.2f * apart, 0); break;
         case RIP_ARM_L: h1 = at - l * (0.45f + apart * 0.6f) + vec3(0, -0.35f - 0.2f * apart, 0); break;
@@ -513,7 +576,7 @@ void Match::moveMonster(float dt, const Map& m, Gore& gore, Rng& r, const Player
         if (killT_ < ripAt) {
             if (victim_ == 0) { holding = true; hold = at; }
             else poseHeld(victim_, dt, at, yawOf(-killFace_));
-            if (strain > 0 && !bite_) {
+            if (strain > 0 && !bite_ && !spear) {
                 const int part = plan_ == RIP_ARM_L ? PART_ARM_L : plan_ == RIP_ARM_R ? PART_ARM_R : plan_ == RIP_HEAD ? PART_HEAD : PART_LOWER;
                 const vec3 out = plan_ == RIP_HEAD ? Y : plan_ == RIP_ARM_L ? -l : plan_ == RIP_ARM_R ? l : -Y;
                 if (v.parts & part) {
@@ -527,13 +590,14 @@ void Match::moveMonster(float dt, const Map& m, Gore& gore, Rng& r, const Player
             }
         } else if (!ripped_) {
             ripped_ = true;
-            rip(victim_, plan_, plan_ == RIP_HEAD ? Y : plan_ == RIP_ARM_L ? -l : plan_ == RIP_ARM_R ? l : -Y, gore, r, ev, monster, 10 + (plan_ == RIP_ARM_L || plan_ == RIP_HALF), bite_);
+            if (spear) impale(victim_, killFace_, gore, r, ev, monster, 21);
+            else rip(victim_, plan_, plan_ == RIP_HEAD ? Y : plan_ == RIP_ARM_L ? -l : plan_ == RIP_ARM_R ? l : -Y, gore, r, ev, monster, 10 + (plan_ == RIP_ARM_L || plan_ == RIP_HALF), bite_);
             if (victim_ == 0) ev.push_back({GameEvent::Haptic, -1, {}, 1.0f});
             sfx(ev, SND_ROAR, a.eye, 1, 1.1f);
             if (v.alive) { v.stun = 0.5f; v.holder = -1; v.fleeing = true; v.think = 0; if (victim_ != 0) { v.gait = Gait(); v.walk.path.clear(); v.walk.wp = 0; v.walk.pos.y = 0; v.heldT = 0; } else holding = false; }
         } else if (victim_ == 0 && !v.alive) {   // the last thing they see
             holding = true;
-            hold = bite_ ? at : plan_ == RIP_HEAD ? h0 : vec3(at.x, std::max(0.25f, at.y - 4.9f * (killT_ - ripAt) * (killT_ - ripAt)), at.z);
+            hold = bite_ || spear ? at : plan_ == RIP_HEAD ? h0 : vec3(at.x, std::max(0.25f, at.y - 4.9f * (killT_ - ripAt) * (killT_ - ripAt)), at.z);
             black = smooth01((killT_ - ripAt - (bite_ ? 0.05f : 0.35f)) / (bite_ ? 0.15f : 0.8f));
         }
         a.in = RigInput();
@@ -543,14 +607,16 @@ void Match::moveMonster(float dt, const Map& m, Gore& gore, Rng& r, const Player
         a.in.eye = killEye_ + killFace_ * (0.1f * up);
         a.in.headRot = lookRot(glm::normalize(at - a.in.eye)) * glm::angleAxis(0.25f * std::sin(killT_ * 2.2f), vec3(0, 0, 1));
         a.in.hand[0] = h0 - killFace_ * 0.12f;
-        a.in.hand[1] = h1 - killFace_ * 0.12f;
+        a.in.hand[1] = spear ? h1 : h1 - killFace_ * 0.12f;
         a.in.handBasis[0] = basisFT(killFace_, Y, 0);
         a.in.handBasis[1] = basisFT(killFace_, Y, 1);
         a.in.curl[0] = a.in.curl[1] = 0.7f;
         a.in.jaw = jaw;
         rig.pose(a.in, a.pose);
         if (bite_ && killT_ > ripAt && killT_ < ripAt + 1.2f && r.chance(dt * 12)) { gore.burst(a.in.eye + killFace_ * (0.3f * S) + vec3(0, -0.2f, 0), killFace_ * 0.3f - Y * 0.4f, 5, 1.4f, r); if (r.chance(0.35f)) { gore.chunks(a.in.eye + killFace_ * (0.3f * S) + vec3(0, -0.2f, 0), -Y, 1, 1, r); sfx(ev, SND_CRUNCH, a.in.eye, 0.6f, r.range(0.9f, 1.3f)); } }
-        for (Piece& q : gore.pieces) if (q.heldBy >= 10) { const int h = q.heldBy - 10; q.pos = glm::mix(q.pos, rig.point(a.pose, rig.hand(h)) + killFace_ * 0.12f, std::min(1.0f, dt * 25)); if (killT_ > end) { q.heldBy = -1; q.vel = killFace_ * 1.2f + (h ? -l : l) * 1.5f; } }
+        for (Piece& q : gore.pieces) if (q.heldBy == 21) { q.pos = glm::mix(q.pos, rig.tip(a.pose, 1) - killFace_ * 0.25f, std::min(1.0f, dt * 30)); q.rest = false; }
+        if (spear && killT_ > end) release(gore, killFace_ * 2.5f + Y);
+        for (Piece& q : gore.pieces) if (q.heldBy >= 10 && q.heldBy < 20) { const int h = q.heldBy - 10; q.pos = glm::mix(q.pos, rig.point(a.pose, rig.hand(h)) + killFace_ * 0.12f, std::min(1.0f, dt * 25)); if (killT_ > end) { q.heldBy = -1; q.vel = killFace_ * 1.2f + (h ? -l : l) * 1.5f; } }
         if (killT_ > end) {
             if (victim_ == 0 && !v.alive) { holding = false; black = 0; }
             victim_ = target_ = -1;
@@ -604,6 +670,7 @@ void Match::moveMonster(float dt, const Map& m, Gore& gore, Rng& r, const Player
             const bool two = (apes[i].parts & PART_ARM_L) && (apes[i].parts & PART_ARM_R);
             plan_ = two && r.chance(0.4f) ? (r.chance(0.5f) ? RIP_ARM_L : RIP_ARM_R) : r.chance(0.5f) ? RIP_HEAD : RIP_HALF;
             bite_ = plan_ == RIP_HEAD && r.chance(0.5f);
+            if (beast == MODEL_NEEDLE) { plan_ = RIP_IMPALE; bite_ = false; }
             camFrom_ = headOf(i);
             vec3 f = flatDir(a.walk.pos, headOf(i));
             if (i == 0) {   // always in view: it steps in front of the player's eyes when there is room
@@ -627,6 +694,7 @@ void Match::moveMonster(float dt, const Map& m, Gore& gore, Rng& r, const Player
     a.in = RigInput();
     a.gait.apply(a.in, a.walk.pos, a.walk.yaw, a.walk.look + vec3(0, -0.08f, 0), rig.eyeHeight(), S);
     a.in.jaw = target_ >= 0 ? 0.7f + 0.3f * std::sin(a.gait.t * 9) : jaw;
+    if (beast == MODEL_NEEDLE) a.in.handBasis[1] = basisFT(dirOf(a.walk.yaw) - Y * 0.9f, Y, 1);   // it walks on the point
     a.eye = a.in.eye;
     rig.pose(a.in, a.pose);
 }

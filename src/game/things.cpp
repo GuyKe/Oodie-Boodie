@@ -154,8 +154,24 @@ void drawHat(Builder& b, int hat, float t) {
         b.torus({0, -0.09f, 0}, Z, 0.155f, 0.012f, 20, 6, black, 3.1416f);
         for (int i = -1; i <= 1; i += 2) { b.sphere({i * 0.115f, 0.07f, 0}, {0.062f, 0.066f, 0.03f}, Mat(M_FABRIC, {0.55f, 0.08f, 0.1f}, 0, 0.2f), 8, 12); b.sphere({i * 0.115f, 0.068f, 0.016f}, {0.036f, 0.04f, 0.02f}, Mat(M_FABRIC, {0.8f, 0.45f, 0.4f}, 0, 0.2f), 6, 9); }
         break;
+    case 10: {   // the early access cap
+        const Mat teal(M_FABRIC, {0.05f, 0.5f, 0.52f}, 0, 0.3f);
+        b.lathe({0, -0.055f, 0}, {{0.15f, 0}, {0.147f, 0.05f}, {0.11f, 0.105f}, {0.05f, 0.13f}, {0, 0.135f}}, 20, teal);
+        b.torus({0, -0.052f, 0}, Y, 0.15f, 0.011f, 22, 6, gold);
+        b.box({0, -0.05f, 0.18f}, {0.09f, 0.008f, 0.06f}, gold, 0.008f);
+        b.sphere({0, 0.14f, 0}, vec3(0.018f), gold, 6, 8);
+        b.box({0, 0.01f, 0.142f}, {0.07f, 0.03f, 0.006f}, black, 0.004f);
+        b.text("EARLY", {0, 0.01f, 0.151f}, X, Y, 0.038f, {1.0f, 0.8f, 0.25f}, 2.0f);
+        break;
+    }
     default: break;
     }
+}
+void drawBadge(Builder& b) {
+    b.cyl({0, 0, -0.01f}, {0, 0, 0.008f}, 0.048f, 0.048f, 20, Mat(M_GOLD, vec3(1), 0.9f, 0.5f));
+    b.cyl({0, 0, 0.008f}, {0, 0, 0.011f}, 0.037f, 0.037f, 20, Mat(M_PLAIN, {0.04f, 0.3f, 0.34f}));
+    b.text("EA", {0, 0.004f, 0.013f}, X, Y, 0.034f, {1.0f, 0.85f, 0.3f}, 2.2f);
+    b.text("EARLY ACCESS", {0, -0.066f, 0.014f}, X, Y, 0.017f, {1.0f, 0.85f, 0.3f}, 1.8f);
 }
 
 // ---------------------------------------------------------------------------------------------- items

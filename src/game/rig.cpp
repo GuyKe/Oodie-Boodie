@@ -29,7 +29,7 @@ mat3 basisFT(const vec3& f, const vec3& thumb, int hand) {
 mat3 basisFromGrip(const quat& c, int hand) { return basisFT(c * vec3(0, -0.25f, -1), c * vec3(0, 1, -0.25f), hand); }
 
 const Rig& Rig::get(int model) {
-    static const Rig rigs[kRigged] = {Rig(0), Rig(1), Rig(2)};
+    static const Rig rigs[kRigged] = {Rig(0), Rig(1), Rig(2), Rig(3)};
     return rigs[std::clamp(model, 0, kRigged - 1)];
 }
 
@@ -48,6 +48,20 @@ Rig::Rig(int model) : model_(model) {
         handRest_[h] = basisFT(vec3(fw.x, 0, fw.z), th, h);
     }
     eye_ = m_.bones[eyes_].head;
+    needle_ = model == MODEL_NEEDLE;
+    if (needle_) {   // the right arm ends in a needle: its point is what goes where the hand is aimed
+        const vec3 h = m_.bones[hand_[1]].head;
+        for (const SkinVertex& v : m_.v) {
+            int j = 0;
+            for (int k = 1; k < 4; ++k) if (v.weights[k] > v.weights[j]) j = k;
+            bool mine = false;
+            for (int b = v.joints[j]; b >= 0; b = m_.bones[b].parent) mine |= b == hand_[1];
+            if (mine && glm::length(v.pos - h) > glm::length(tip_)) tip_ = v.pos - h;
+        }
+        handRest_[1] = basisFT(tip_, m_.bones[finger_[1][0][0]].head - m_.bones[finger_[1][2][0]].head, 1);
+    }
+    front_ = 0;
+    for (const SkinVertex& v : m_.v) if (std::fabs(v.pos.x - 0.07f) < 0.07f && std::fabs(v.pos.y - m_.bones[chest_].head.y) < 0.06f) front_ = std::max(front_, v.pos.z);
     crown_ = 0;
     for (const SkinVertex& v : m_.v) if (std::fabs(v.pos.x) < 0.06f && std::fabs(v.pos.z - m_.bones[head_].head.z) < 0.08f) crown_ = std::max(crown_, v.pos.y);
     for (int i = 0; i < bones(); ++i) {
@@ -94,7 +108,8 @@ void Rig::pose(const RigInput& in, RigPose& out) const {
         const float side = h ? -1.0f : 1.0f;   // the left arm is on +x
         const vec3 ru = rest(upper_[h]), rf = rest(fore_[h]), rh = rest(hand_[h]);
         vec3 root = vec3(out.world[chest_][3]) + body * ((ru - rest(chest_)) * s);
-        const vec3 target = in.hand[h];
+        const mat3 hb = in.handBasis[h] * glm::transpose(handRest_[h]);
+        const vec3 target = needle_ && h == 1 ? in.hand[h] - hb * (tip_ * s) : in.hand[h];
         const float l1 = glm::length(rf - ru) * s, l2 = glm::length(rh - rf) * s;
         vec3 d = target - root;
         float len = glm::length(d);
@@ -108,7 +123,6 @@ void Rig::pose(const RigInput& in, RigPose& out) const {
         const vec3 hint = body * vec3(side * 0.8f, -0.1f, -0.6f), pole = unit(hint - dir * glm::dot(hint, dir), body * vec3(side, 0, 0));
         const vec3 elbow = root + dir * x + pole * y;
         const vec3 rhint(side * 0.8f, -0.1f, -0.6f);
-        const mat3 hb = in.handBasis[h] * glm::transpose(handRest_[h]);
         out.world[shoulder_[h]] = make(vec3(out.world[chest_][3]) + body * ((rest(shoulder_[h]) - rest(chest_)) * s) + (root - (vec3(out.world[chest_][3]) + body * ((ru - rest(chest_)) * s))) * 0.6f, body, s);
         out.world[upper_[h]] = make(root, frame(elbow - root, pole) * glm::transpose(frame(rf - ru, rhint)), s);
         out.world[fore_[h]] = make(elbow, frame(target - elbow, pole) * glm::transpose(frame(rh - rf, rhint)), s);
@@ -126,6 +140,8 @@ void Rig::pose(const RigInput& in, RigPose& out) const {
     }
 }
 
+vec3 Rig::tip(const RigPose& p, int h) const { return needle_ && h == 1 ? vec3(p.world[hand_[1]] * glm::vec4(tip_, 1)) : point(p, hand_[h]); }
+mat4 Rig::badgeFrame(const RigPose& p) const { return p.world[chest_] * glm::translate(mat4(1), vec3(0.07f, 0, front_ - m_.bones[chest_].head.z + 0.004f)); }
 vec3 Rig::wound(const RigPose& p, int part) const {
     switch (part) {
     case PART_HEAD: return vec3(p.world[neck_][3]);

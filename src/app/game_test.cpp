@@ -294,8 +294,92 @@ static void toRound(Sim& s, int monster) {
     for (int i = 0; i < 300 && s.g.zone() == Z_LOBBY; ++i) s.step();
     for (int i = 0; i < 90 && s.g.travelling(); ++i) s.step();
 }
+static void testNeedle() {
+    const Rig& rig = Rig::get(MODEL_PLAYER);
+    check(Rig::get(MODEL_NEEDLE).needle() > 0.2f && Rig::get(MODEL_NEEDLE).needle() < 0.9f, "the needle arm has its point (" + std::to_string(Rig::get(MODEL_NEEDLE).needle()) + " m)");
+    {   // yours: stab with the right hand
+        Sim s(12);
+        s.g.save().monsters |= 1u << kNeedle;
+        s.g.save().monster = kNeedle;
+        toRound(s, 0);
+        Match& m = s.g.match();
+        check(m.beast == MODEL_NEEDLE, "you can be the needle monster");
+        m.timer = 0.01f;
+        s.step(3);
+        Ape& a = m.apes[1];
+        const vec3 p = s.g.map().nav.nearest(s.g.map().rooms[0].r.mid());
+        s.go(p + Y * 0.9f);
+        a.walk.pos = p + vec3(0, 0, -0.9f);
+        a.walk.path.clear();
+        s.step(2);
+        const vec3 chest = rig.point(a.pose, rig.chest());
+        s.in.hands[1].pos = chest + vec3(0, 0, 0.5f);
+        s.step(3);
+        check(a.alive, "a needle held out of reach does nothing");
+        for (int i = 0; i < 8 && a.alive; ++i) { a.walk.pos = p + vec3(0, 0, -0.9f); s.in.hands[1].pos.z -= 0.07f; s.step(); }
+        check(!a.alive && m.apes[0].kills == 1, "a stab runs them through");
+        s.in.hands[1].pos = p + vec3(0.3f, 1.1f, -0.4f);
+        s.step(30);
+        bool on = false;
+        for (const Piece& q : s.g.gore().pieces) if (q.heldBy == 20) on = glm::length(q.pos - s.in.hands[1].pos) < 0.45f;
+        check(on, "the body stays on the needle");
+        s.step(30);
+        for (int i = 0; i < 6; ++i) { s.in.hands[1].pos.x += 0.08f; s.step(); }
+        bool off = true;
+        for (const Piece& q : s.g.gore().pieces) off &= q.heldBy != 20;
+        check(off, "and a flick throws it off");
+    }
+    {   // a bot's: it impales you too
+        Sim s(13);
+        toRound(s, 2);
+        Match& m = s.g.match();
+        m.beast = MODEL_NEEDLE;
+        m.timer = 0.01f;
+        s.step(3);
+        Ape& mon = m.apes[2];
+        mon.walk.pos = flat(s.in.head) + vec3(0, 0, 0.8f);
+        mon.walk.path.clear();
+        bool speared = false;
+        for (int i = 0; i < 90 * 4; ++i) { s.step(); for (const Piece& q : s.g.gore().pieces) speared |= q.heldBy == 21; }
+        check(speared && !m.apes[0].alive, "a bot needle monster impales its victim");
+        bool left = false;
+        for (const Piece& q : s.g.gore().pieces) left |= q.heldBy >= 20;
+        check(!left, "and then lets the body fall");
+    }
+    {   // which monster a bot turns out to be is luck
+        Sim s(14);
+        lobby(s);
+        int n[MODEL_COUNT] = {};
+        for (int k = 0; k < 60; ++k) {
+            Match& m = s.g.match();
+            m.state = Match::PICK;
+            m.monster = 3;
+            m.timer = 0;
+            s.step();
+            ++n[m.beast];
+            s.g.travel(Z_LOBBY);
+            s.step(100);
+        }
+        check(n[MODEL_PLUSH] > 5 && n[MODEL_HUSK] > 5 && n[MODEL_NEEDLE] > 5, "bot monsters are random (" + std::to_string(n[MODEL_PLUSH]) + " plush, " + std::to_string(n[MODEL_HUSK]) + " husk, " + std::to_string(n[MODEL_NEEDLE]) + " needle)");
+    }
+}
 static void testMatch() {
     std::printf("Be the Monster\n");
+    testNeedle();
+    {   // your chance grows until you are picked
+        Sim s(9);
+        lobby(s);
+        bool right = true;
+        for (int k = 0; k < 30; ++k) {
+            Match& m = s.g.match();
+            const float was = m.chance();
+            m.state = Match::LOBBY;
+            m.timer = 0;
+            s.step();
+            right &= m.monster == 0 ? m.chance() < 0.35f : m.chance() > was;
+        }
+        check(right, "the chance to be the monster rises every time you are not");
+    }
     {
         Sim s(6);
         lobby(s);
@@ -450,10 +534,10 @@ static void testMatch() {
             int n = 0;
             for (; n < 90 * 200 && m.state == Match::ROUND; ++n) {
                 s.step();
-                for (const Ape& a : m.apes) { torn |= a.parts != PART_ALL; if (a.alive) out |= s.g.map().roomAt({a.walk.pos.x, 0.5f, a.walk.pos.z}) < 0; }
+                for (const Ape& a : m.apes) { torn |= a.parts != PART_ALL || !a.alive; if (a.alive) out |= s.g.map().roomAt({a.walk.pos.x, 0.5f, a.walk.pos.z}) < 0; }
             }
             check(m.state == Match::RESULT, s.g.map().name + ": a bot monster plays a full round (" + std::to_string(n / 90) + " s, " + std::to_string(m.alive()) + " survivors: " + m.result + ")");
-            check(torn && !out, s.g.map().name + ": it catches and tears apes, nobody leaves the map");
+            check(torn && !out, s.g.map().name + ": it catches and kills apes, nobody leaves the map");
         }
     }
     {   // the player is caught by the bot
@@ -463,6 +547,7 @@ static void testMatch() {
             Sim s(40 + seed);
             toRound(s, 2);
             Match& m = s.g.match();
+            m.beast = MODEL_PLUSH;   // the one that tears
             m.timer = 0.01f;
             s.step(2);
             const vec3 p = s.g.map().nav.nearest(s.g.map().rooms[0].r.mid());
@@ -523,15 +608,15 @@ static void testMisc() {
         s.g.save().coins = 100;
         s.click("wardrobe", -0.53f, 0.42f);
         check(s.g.save().hat == 1 && s.g.save().coins == 60, "a hat costs coins and is worn at once");
-        s.click("wardrobe", 0.53f, 0.42f - 0.34f);
+        s.click("wardrobe", 0.22f, 0.42f - 0.34f);
         check(s.g.save().hat == 1 && s.g.save().coins == 60, "too expensive: nothing happens");
-        s.click("wardrobe", -1.06f, 0.42f);
-        s.click("wardrobe", -0.53f, 0.42f);
+        s.click("wardrobe", -1.10f, 0.42f);
+        s.click("wardrobe", -0.66f, 0.42f);
         check(s.g.save().hat == 1 && s.g.save().coins == 60, "things you own are free to change");
         s.g.save().coins = 1000;
         s.click("wardrobe", 0.8f, -0.43f);
         check(s.g.save().fur == 2, "fur can be bought");
-        s.click("monsters", 0.42f, 0.28f);
+        s.click("monsters", 0.0f, 0.28f);
         check(s.g.save().monster == 3 && s.g.save().coins == 250, "The Husk can be bought as your monster");
         s.click("computer", -0.33f, 0.50f);
         s.click("computer", -1.0f, 0.10f);
@@ -672,6 +757,21 @@ static void testMisc() {
         toRound(s, 0);
         check(!s.g.petOut(), "but not in Be the Monster");
     }
+    {   // the early access pack
+        Sim s(23);
+        s.g.setHusk(false);
+        s.go({33, 0.5f, 73});
+        s.click("wardrobe", 1.10f, 0.08f);
+        check(s.g.save().hat != kEarlyHat && s.g.save().hats == 1u, "the early cap cannot be had without the pack");
+        s.click("wardrobe", 0, -0.93f);
+        const Save& v = s.g.save();
+        check(v.early == 1 && v.badge == 1 && v.hat == kEarlyHat && (v.hats >> kEarlyHat & 1u) && v.buddy == 1 && v.buddyOn == 1 && v.coins == 0, "the pack gives the badge, the cap and the plushie for nothing");
+        s.click("wardrobe", 0, -0.93f);
+        check(v.badge == 0 && v.early == 1, "the badge can be taken off");
+        Save b;
+        check(storeSave("early_test.txt", v) && loadSave("early_test.txt", b) && b.early == 1 && b.hat == kEarlyHat && b.badge == 0, "and it is remembered");
+        std::remove("early_test.txt");
+    }
     {   // contracts
         Sim s(17);
         const vec3 bowl = s.g.map(0).marker("sell")->pos;
@@ -711,7 +811,7 @@ static void testMisc() {
             in.hand[1] = {2.0f, 1.9f, 3.0f};
             RigPose p;
             r.pose(in, p);
-            check(glm::length(r.point(p, r.hand(0)) - in.hand[0]) < 1e-3f && glm::length(r.point(p, r.hand(1)) - in.hand[1]) < 1e-3f, std::string(kModelNames[k]) + ": the hands are exactly where they should be");
+            check(glm::length(r.tip(p, 0) - in.hand[0]) < 1e-3f && glm::length(r.tip(p, 1) - in.hand[1]) < 1e-3f, std::string(kModelNames[k]) + ": the hands are exactly where they should be");
             CharDraw d;
             r.skin(p, d, PART_ALL & ~PART_HEAD);
             bool ok = true;
