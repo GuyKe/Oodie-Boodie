@@ -163,13 +163,13 @@ static void testPlanets() {
         s.tapWatch();
         s.step(90 * 4);
         check(s.g.hobsOpen() && s.g.hobsPage() == Game::HOBS_GAMES, "the watch works there too");
-        s.press(-0.475f, -0.11f);
+        s.press(-1.175f, -0.11f);
         s.press(-0.19f, -0.405f);
         s.step(90 * 2);
         check(s.g.zone() == Z_HUB, "and takes you back to the lobby");
         s.tapWatch();
         s.step(90 * 4);
-        s.press(0.475f, -0.11f);
+        s.press(-0.705f, -0.11f);
         check(s.g.hobsGame() == 1 && s.g.hobsPage() == Game::HOBS_GAME, "the second card is Planets Collide");
         s.press(0.54f, -0.405f);
         s.step(90 * 2);
@@ -209,7 +209,7 @@ static void testHobs() {
         check(s.g.hobsOpen() && s.g.hobsBooting(), "a tap on the watch starts H.O.B.S.");
         s.step(90 * 4);
         check(!s.g.hobsBooting() && s.g.hobsPage() == Game::HOBS_GAMES, "it boots into the games");
-        s.press(-0.475f, -0.11f);
+        s.press(-1.175f, -0.11f);
         check(s.g.hobsPage() == Game::HOBS_GAME, "the facility's picture opens its page");
         s.press(-0.70f, -0.405f);
         check(s.g.hobsPage() == Game::HOBS_GAMES, "and back");
@@ -218,7 +218,7 @@ static void testHobs() {
         s.tapWatch();
         s.step(90);
         check(s.g.hobsOpen() && !s.g.hobsBooting(), "it is quicker the second time");
-        s.press(-0.475f, -0.11f);
+        s.press(-1.175f, -0.11f);
         s.press(0.54f, -0.405f);
         s.step(90 * 2);
         check(s.g.zone() == Z_FACILITY && !s.g.hobsOpen() && !s.g.items().list.empty(), "PLAY goes to the facility");
@@ -228,7 +228,7 @@ static void testHobs() {
         s.tapWatch();
         s.step(90 * 2);
         check(s.g.hobsOpen(), "the watch works in the safe zone");
-        s.press(-0.475f, -0.11f);
+        s.press(-1.175f, -0.11f);
         s.press(-0.19f, -0.405f);
         s.step(90 * 2);
         check(s.g.zone() == Z_HUB, "and leads back to the lobby");
@@ -1104,7 +1104,7 @@ static void testMisc() {
             std::vector<GameEvent> ev;
             const vec3 eye = m.rooms[m.rooms.size() / 2].r.mid() + Y;
             for (int i = 0; i < 90 * 20; ++i) a.update(1 / 90.0f, m, eye, false, ev);
-            if (z == Z_LOBBY || z == Z_SANDBOX || z == Z_HUB || z == Z_PLANETS) { check(a.bodies().empty() && a.rats() == 0, m.name + " is clean"); continue; }
+            if (z == Z_LOBBY || z == Z_SANDBOX || z == Z_HUB || z == Z_PLANETS || arcadeZone(z)) { check(a.bodies().empty() && a.rats() == 0, m.name + " is clean"); continue; }
             int out = 0;
             for (const auto& q : a.bodies()) { if (q.room < 0) ++out; for (const glm::mat4& w : q.pose.world) (void)w; }
             check(a.bodies().size() >= 4 && out == 0 && ev.size() < 400, m.name + ": " + std::to_string(a.bodies().size()) + " bodies, " + std::to_string(a.rats()) + " rats");
@@ -1415,6 +1415,274 @@ static void testNights() {
     }
 }
 
+// ------------------------------------------------------------------------------------------------ the monkey games
+static void testArcade() {
+    std::printf("monkey games\n");
+    auto finite = [](Sim& s) {
+        SceneFrame f;
+        MeshData d;
+        f.eye[0] = f.eye[1] = s.in.head;
+        f.viewProj[0] = f.viewProj[1] = glm::mat4(1);
+        s.g.picture(f, d);
+        for (const CharDraw& c : f.chars) if (!std::isfinite(c.joints[0][3].x)) return false;
+        for (const Vertex& v : d.v) if (!std::isfinite(v.pos.x + v.pos.y + v.pos.z)) return false;
+        return (int)f.chars.size() <= kMaxChars && d.v.size() < 140000 && d.solid.size() + d.blend.size() < 360000 && d.v.size() > 1000;
+    };
+    auto put = [](Sim& s, const vec3& head, const vec3& hand, float grip) {
+        s.in.head = head;
+        s.restHands();
+        s.in.hands[1].pos = hand;
+        s.in.hands[1].squeeze = grip;
+    };
+    {   // Vine Tower
+        using arcade::Tower;
+        Sim s(70, {}, true);
+        s.g.travel(Z_TOWER);
+        s.step(90 * 3);
+        check(s.g.zone() == Z_TOWER && finite(s), "you arrive at the foot of the great tree");
+        bool gaps = true;
+        for (int i = 1; i < Tower::kSteps; ++i) {
+            const Tower::Step a = Tower::step(i - 1), b = Tower::step(i);
+            const float flat = glm::length(vec3(b.top.x - a.top.x, 0, b.top.z - a.top.z)) - a.half - b.half;
+            gaps &= flat < 0.9f && b.top.y - a.top.y < 0.7f;
+        }
+        check(gaps, "no jump on the way up is too far or too high");
+        Tower& t = s.g.tower();
+        auto stand = [&](const vec3& floor) { s.in.head = floor + Y * 0.5f; s.restHands(); for (HandIn& h : s.in.hands) h.pos.y = floor.y + 0.4f; s.step(2); };
+        stand(Tower::step(8).top);
+        check(t.checkpoint == 8 && s.g.save().coins == 15, "the first banana flag is yours, and pays");
+        s.in.head = vec3(5, 0.5f, 5);
+        s.restHands();
+        s.step(3);
+        check(s.saw(GameEvent::Teleport, 0), "falling puts you back on your flag");
+        stand(Tower::step(8).top);
+        s.step(90 * 2);
+        t.nuts.clear();
+        for (int i : {17, 26, 35}) stand(Tower::step(i).top);
+        check(t.checkpoint == 35 && t.won && s.g.save().towerWins == 1 && s.g.save().towerBest > 0 && s.g.save().coins == 60 + 300, "the golden banana: won, timed and paid");
+        check(finite(s), "the tower draws");
+    }
+    {   // Banana Heist
+        using arcade::Heist;
+        Sim s(71, {}, true);
+        s.g.travel(Z_HEIST);
+        s.step(90 * 3);
+        Heist& h = s.g.heist();
+        check(s.g.zone() == Z_HEIST && h.idols.size() >= 5 && finite(s), "the market is open, with idols on the belt");
+        const vec3 home = Heist::base(0) + vec3(0, 0.5f, -0.6f);
+        auto quiet = [&] { for (Heist::Rival& r : h.rival) { r.job = 0; r.think = 1e9f; r.bananas = 0; r.body.walk.path.clear(); } };
+        auto grab = [&](int i, const vec3& head) {
+            put(s, head, h.idols[i].pos, 0);
+            s.step(1);
+            put(s, head, h.idols[i].pos, 1);
+            s.step(1);
+        };
+        quiet();
+        h.bananas = 100;
+        int cheap = -1;
+        for (int i = 0; i < (int)h.idols.size(); ++i) if (h.idols[i].kind == 0 && cheap < 0) cheap = i;
+        check(cheap >= 0, "there is something cheap to start with");
+        grab(cheap, h.idols[cheap].pos + vec3(0, 0.3f, 0.6f));
+        check(h.held >= 0 && h.bananas < 60, "gripping one on the belt buys it");
+        put(s, home, home + vec3(0.2f, -0.1f, -0.2f), 1);
+        s.step(3);
+        check(h.held < 0 && h.income(0) > 2, "carried home, it earns");
+        // one of theirs
+        h.idols.push_back({2, 1, 0, -1, Heist::pedestal(1, 0) + Y * 0.72f, true});
+        quiet();
+        h.rival[0].body.place(vec3(25, 0, 25), 0, 0, 0);
+        const int theirs = (int)h.idols.size() - 1, had = h.income(0);
+        grab(theirs, Heist::pedestal(1, 0) + vec3(0.6f, 0.6f, 0));
+        check(h.held >= 0 && h.idols[h.held].base == 1, "you can lift a neighbour's idol");
+        quiet();
+        put(s, home, home + vec3(0.2f, -0.1f, -0.2f), 1);
+        s.step(3);
+        check(h.income(0) == had + Heist::kind[2].rate, "and keep it once you are home");
+        while (h.freeSlot(0) >= 0) h.idols.push_back({0, 0, h.freeSlot(0), -1, Heist::pedestal(0, h.freeSlot(0)) + Y * 0.72f, true});
+        h.idols.push_back({3, 1, 1, -1, Heist::pedestal(1, 1) + Y * 0.72f, true});
+        quiet();
+        h.rival[0].body.place(vec3(25, 0, 25), 0, 0, 0);
+        const size_t n = h.idols.size();
+        grab((int)h.idols.size() - 1, Heist::pedestal(1, 1) + vec3(0.6f, 0.6f, 0));
+        check(h.held < 0 && h.idols.size() >= n, "with a full den there is nothing to steal into, and nothing is lost");
+        quiet();
+        // a thief, and a slap
+        h.idols.erase(h.idols.begin(), h.idols.end());
+        h.idols.push_back({1, 0, 0, 1, Heist::pedestal(0, 0), true});
+        Heist::Rival& v = h.rival[0];
+        v.body.place(vec3(15, 0, 20), 0, 0, 0);
+        v.stun = 0;
+        put(s, v.body.walk.pos + vec3(0, 0.6f, 0.9f), v.body.walk.pos + Y * 0.55f, 0);
+        s.in.hands[1].vel = vec3(3, 0, 0);
+        s.step(1);
+        s.in.hands[1].vel = vec3(0);
+        check(!h.idols.empty() && h.idols[0].carrier < 0 && h.idols[0].base == 0 && v.stun > 0, "a slap makes a thief drop your idol");
+        h.bananas = Heist::kGoal;
+        s.step(2);
+        check(h.winner == 0 && s.g.save().heistWins == 1, "ten thousand bananas wins");
+        s.step(90 * 12);
+        check(h.winner < 0 && h.bananas < 1000, "and a new market opens");
+    }
+    {   // Banana Heist left to itself: the neighbours play without anything going wrong
+        Sim s(72, {}, true);
+        s.g.travel(Z_HEIST);
+        s.step(90 * 3);
+        bool ok = true;
+        for (int i = 0; i < 30 * 240; ++i) {
+            s.in.dt = 1 / 30.0f;
+            s.step();
+            for (const auto& d : s.g.heist().idols) ok &= d.base >= -1 && d.base < 4 && d.carrier >= -1 && d.carrier < 4 && d.slot < 6;
+            if (i % 300 == 0) ok &= finite(s);
+        }
+        int theirs = 0;
+        for (const auto& d : s.g.heist().idols) theirs += d.base > 0;
+        check(ok && (theirs > 0 || s.g.heist().winner > 0), "four minutes of the neighbours shopping and robbing (" + std::to_string(theirs) + " idols in their dens)");
+    }
+    {   // Jungle Nights
+        using arcade::Jungle;
+        Sim s(73, {}, true);
+        s.g.travel(Z_JUNGLE);
+        s.step(90 * 3);
+        Jungle& j = s.g.jungle();
+        check(s.g.zone() == Z_JUNGLE && j.state == 0 && j.night == 1 && finite(s), "you arrive by the fire, by day");
+        auto carry = [&](const vec3& from, const vec3& to) {
+            put(s, from + vec3(0, 0.6f, 0.4f), from, 0);
+            s.step(1);
+            put(s, from + vec3(0, 0.6f, 0.4f), from, 1);
+            s.step(1);
+            put(s, to + vec3(0, 0.6f, 0.4f), to, 1);
+            s.step(1);
+        };
+        const float fuel = j.fuel;
+        carry(j.logs[0].pos, Jungle::fire() + Y * 0.5f);
+        check(j.fuel > fuel + 15 && j.logs[0].back > 0, "a log on the fire feeds it");
+        carry(j.babies[0].pos + Y * 0.45f, Jungle::fire() + vec3(2.0f, 0.5f, 0));
+        check(j.babies[0].saved && s.g.save().coins == 80, "a lost baby carried home is saved");
+        // night, and caught in the dark with the other one in your arms
+        j.left = 0.01f;
+        s.step(2);
+        check(j.state == 1, "the sun goes down");
+        const vec3 far(34, 0.5f, 34);
+        const vec3 where = j.babies[1].pos + Y * 0.45f;
+        put(s, where + vec3(0, 0.3f, 0.4f), where, 0);
+        s.step(1);
+        put(s, where + vec3(0, 0.3f, 0.4f), where, 1);
+        s.step(1);
+        put(s, far, far + vec3(0.2f, -0.1f, -0.3f), 1);
+        j.away = 0;
+        j.beast.pos = vec3(far.x + 0.6f, 0, far.z);
+        j.beast.path.clear();
+        s.step(2);
+        check(j.hearts == 2 && !j.babies[1].saved && j.babies[1].hand < 0, "it catches you, and the baby stays out there");
+        // safe by the fire
+        j.fuel = 100;
+        put(s, Jungle::fire() + vec3(0, 0.5f, 1.8f), Jungle::fire() + vec3(0.3f, 0.3f, 1.5f), 0);
+        bool out = true;
+        for (int i = 0; i < 90 * 30; ++i) { s.step(1); j.fuel = 100; out &= glm::length(glm::vec2(j.beast.pos.x - 22, j.beast.pos.z - 22)) >= j.light() - 0.05f; }
+        check(out && j.hearts == 2, "it will not come into the light");
+        for (int night = 1; night <= Jungle::kNights && j.state < 2; ++night) {
+            j.fuel = 100;
+            if (j.state == 0) { j.left = 0.01f; s.step(2); }
+            j.left = 0.01f;
+            s.step(2);
+        }
+        check(j.state == 2 && s.g.save().jungleWins == 1 && s.g.save().jungleBest == Jungle::kNights && finite(s), "five mornings and you have made it");
+        s.step(90 * 12);
+        check(j.state == 0 && j.night == 1 && j.hearts == Jungle::kHearts, "and it starts again");
+        j.left = 0.01f;
+        s.step(2);
+        j.fuel = 0;
+        for (int i = 0; i < 3; ++i) {
+            put(s, far, far + vec3(0.2f, -0.1f, -0.3f), 0);
+            j.away = 0;
+            j.beast.pos = vec3(far.x + 0.6f, 0, far.z);
+            j.beast.path.clear();
+            s.step(2);
+        }
+        check(j.state == 3 && j.hearts == 0, "three times caught and it is over");
+    }
+    {   // Banana Bandit
+        using arcade::Bandit;
+        Sim s(74, {}, true);
+        s.g.travel(Z_BANDIT);
+        s.step(90 * 3);
+        Bandit& q = s.g.bandit();
+        check(s.g.zone() == Z_BANDIT && finite(s), "you arrive in the village");
+        int bad = 0, rangers = 0;
+        for (const Bandit::One& o : q.who) { bad += o.role == Bandit::BANDIT; rangers += o.role == Bandit::RANGER; }
+        check(bad == 1 && rangers == 1, "one bandit, one ranger");
+        // bots on their own, many rounds: how long they last and who wins
+        int rounds = 0, byBandit = 0, state = q.state;
+        float t = 0, shortest = 1e9f, total = 0;
+        for (int i = 0; i < 30 * 60 * 45 && rounds < 20; ++i) {
+            s.in.dt = 1 / 30.0f;
+            s.in.head = vec3(14, 40, 14);   // out of everybody's way
+            s.restHands();
+            if (q.state != Bandit::OVER) q.who[0].out = true;   // you sit this one out
+            s.step();
+            if (q.state == Bandit::PLAY) t += 1 / 30.0f;
+            if (q.state == Bandit::OVER && state != Bandit::OVER) { ++rounds; byBandit += q.winner == Bandit::BANDIT; shortest = std::min(shortest, t); total += t; t = 0; }
+            state = q.state;
+        }
+        check(rounds == 20 && shortest > 12 && total / 20 > 30 && byBandit >= 3 && byBandit <= 15, "twenty rounds: " + std::to_string((int)(total / std::max(1, rounds))) + " s each on average, shortest " + std::to_string((int)shortest) + " s, bandit won " + std::to_string(byBandit));
+        s.in.dt = 1 / 90.0f;
+        // you as ranger, and the wrong monkey
+        arcade::Ctx c;
+        std::vector<GameEvent> ev;
+        Rng rng(5);
+        Save sv;
+        c.rng = &rng;
+        c.save = &sv;
+        c.ev = &ev;
+        const Map& m = s.g.map(Z_BANDIT);
+        q.deal(c, m, Bandit::RANGER);
+        q.state = Bandit::PLAY;
+        q.left = 100;
+        int wrong = q.bandit == 1 ? 2 : 1;
+        const vec3 from(14, 0.8f, 16);
+        c.head = from;
+        q.who[wrong].body.place(vec3(14, 0, 18), 0, 0, 0);
+        for (int i = 1; i < Bandit::kMonkeys; ++i) if (i != wrong) q.who[i].body.place(vec3(3, 0, 3 + i), 0, 0, 0);
+        const int hit = q.shoot(c, m, 0, from, glm::normalize(vec3(14, 0.6f, 18) - from));
+        check(hit == wrong && q.who[wrong].out && !q.who[0].sling && q.slingDown, "sling the wrong monkey and you drop the sling");
+        q.cool = 0;
+        for (Bandit::One& o : q.who) o.cool = 100;
+        c.hands[1].active = true;
+        c.hands[1].pos = q.slingAt;
+        q.update(c, m);
+        check(!q.who[0].sling && q.slingDown, "and you cannot snatch it straight back");
+        q.deal(c, m, Bandit::RANGER);
+        q.state = Bandit::PLAY;
+        q.left = 100;
+        q.who[q.bandit].body.place(vec3(14, 0, 18), 0, 0, 0);
+        for (int i = 1; i < Bandit::kMonkeys; ++i) if (i != q.bandit) q.who[i].body.place(vec3(3, 0, 3 + i), 0, 0, 0);
+        q.shoot(c, m, 0, from, glm::normalize(vec3(14, 0.6f, 18) - from));
+        check(q.state == Bandit::OVER && q.winner == Bandit::VILLAGER && sv.banditWins == 1, "sling the bandit and the village wins");
+        q.deal(c, m, Bandit::BANDIT);
+        q.state = Bandit::PLAY;
+        q.left = 100;
+        for (int i = 1; i < Bandit::kMonkeys; ++i) {
+            q.cool = 0;
+            c.hands[1].pos = q.who[i].body.walk.pos + Y * 0.6f;
+            for (Bandit::One& o : q.who) o.cool = 100;
+            q.update(c, m);
+        }
+        check(q.state == Bandit::OVER && q.winner == Bandit::BANDIT && sv.banditWins == 2, "as the bandit, splat everyone and you win");
+        s.tapWatch();
+        s.step(90 * 4);
+        check(s.g.hobsOpen(), "the watch works in the village");
+    }
+    {   // what you have won is kept
+        Save a;
+        a.towerBest = 91; a.towerWins = 2; a.heistWins = 3; a.jungleBest = 4; a.jungleWins = 5; a.banditWins = 6;
+        storeSave("arcade_test.sav", a);
+        Save b;
+        check(loadSave("arcade_test.sav", b), "the save file reads back");
+        std::remove("arcade_test.sav");
+        check(b.towerBest == 91 && b.towerWins == 2 && b.heistWins == 3 && b.jungleBest == 4 && b.jungleWins == 5 && b.banditWins == 6, "records and wins survive the save file");
+    }
+}
+
 int runGameTest(const char* group) {
     const std::string g = group;
     if (g.empty() || g == "maps") testMaps();
@@ -1424,6 +1692,7 @@ int runGameTest(const char* group) {
     if (g.empty() || g == "nights") testNights();
     if (g.empty() || g == "hobs") testHobs();
     if (g.empty() || g == "planets") testPlanets();
+    if (g.empty() || g == "arcade") testArcade();
     std::printf("%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

@@ -151,9 +151,122 @@ def checker():
 def soil(): a, b = fbm(54, 1.2), fbm(55, .6, 12); return lerp(rgb(.25, .19, .14), rgb(.46, .37, .28), a) * (.7 + .6 * b)[..., None], a * 1.8 + b * 1.2, np.ones((N, N)) * .97
 def gold():
     a, b = fbm(56, 1.6), streak(57, 1.5, 40, .9); return rgb(.96, .74, .26) * (.78 + .24 * a + .14 * b)[..., None], a * .4 + b * .3, .16 + .16 * a
-MATS = [plain, concrete_wall, concrete_floor, panel, metal, tread, grate, tile_floor, tile_wall, rust, wood, hazard, corrugated, ceiling, cardboard, fabric, brick, vent, rubber, rock, server, flesh, circuit, wallpaper, checker, soil, gold]
+# ---------------------------------------------------------------- whole worlds: longitude across, latitude down, noise on the sphere so there is no seam
+def sphere():
+    v, u = np.mgrid[0:N, 0:N].astype(float)
+    a = np.pi * (v + .5) / N; o = 2 * np.pi * u / N
+    return np.stack([np.sin(a) * np.cos(o), np.cos(a), np.sin(a) * np.sin(o)], -1)
+def hash3(i, j, k, seed):
+    h = (i.astype(np.uint64) * np.uint64(374761393) + j.astype(np.uint64) * np.uint64(668265263) + k.astype(np.uint64) * np.uint64(1442695041) + np.uint64(seed * 7919)) & np.uint64(0xffffffff)
+    h = ((h ^ (h >> np.uint64(13))) * np.uint64(1274126177)) & np.uint64(0xffffffff)
+    return ((h ^ (h >> np.uint64(16))) & np.uint64(0xffff)).astype(float) / 65535
+def vnoise(p, seed):
+    f = np.floor(p); t = p - f; s = t * t * (3 - 2 * t); c = f.astype(np.int64) + 1000
+    r = 0
+    for dx in (0, 1):
+        for dy in (0, 1):
+            for dz in (0, 1):
+                w = (s[..., 0] if dx else 1 - s[..., 0]) * (s[..., 1] if dy else 1 - s[..., 1]) * (s[..., 2] if dz else 1 - s[..., 2])
+                r = r + w * hash3(c[..., 0] + dx, c[..., 1] + dy, c[..., 2] + dz, seed)
+    return r
+TURN = np.array([[.36, .48, -.8], [-.8, .6, 0], [.48, .64, .6]])
+def nfbm(p, seed, octaves=6, gain=.55):
+    s, a, tot = 0, 1.0, 0
+    for i in range(octaves):
+        s = s + a * vnoise(p, seed + i); tot += a; a *= gain; p = p @ TURN * 2.07
+    return s / tot
+def ridged(p, seed, octaves=5): return 1 - np.abs(nfbm(p, seed, octaves) - .5) * 2
+def mix(a, b, t): return np.asarray(a) * (1 - t[..., None]) + np.asarray(b) * t[..., None]
+def craters(n, cells, seed, share=.4):
+    p = n * cells; f = np.floor(p); c = f.astype(np.int64) + 1000; h = np.zeros(n.shape[:2])
+    for i in (-1, 0, 1):
+        for j in (-1, 0, 1):
+            for k in (-1, 0, 1):
+                x, y, z = c[..., 0] + i, c[..., 1] + j, c[..., 2] + k
+                on = hash3(x, y, z, seed) < share
+                centre = np.stack([x - 1000 + hash3(x, y, z, seed + 1), y - 1000 + hash3(x, y, z, seed + 2), z - 1000 + hash3(x, y, z, seed + 3)], -1)
+                r = .2 + .6 * hash3(x, y, z, seed + 4) ** 2; d = np.linalg.norm(p - centre, axis=-1) / r
+                bowl = np.where(d < .85, -(1 - d * d / .72), 0); rim = np.where((d >= .85) & (d < 1.25), 1 - np.abs(d - 1.02) / .23, 0)
+                h += np.where(on, bowl * .7 + np.clip(rim, 0, 1), 0)
+    return h
+def shade_relief(al, h, k):   # a little hillshade painted in, so mountains and craters read from far off
+    dx = np.roll(h, -1, 1) - np.roll(h, 1, 1); dy = np.roll(h, -1, 0) - np.roll(h, 1, 0)
+    return al * np.clip(1 + k * (dx + dy), .55, 1.45)[..., None]
+def p_moon():
+    n = sphere(); v = nfbm(n * 2.4, 201); seas = ss(.50, .40, nfbm(n * 1.6, 202, 5))
+    h = craters(n, 3.0, 203) + .55 * craters(n, 7.0, 213) + .3 * craters(n, 17.0, 223, .5) + .2 * craters(n, 40.0, 233, .5)
+    al = mix((.50, .49, .50), (.80, .78, .75), ss(.35, .65, v)) * (.82 + .36 * nfbm(n * 22, 204, 3))[..., None]
+    al = mix(al, al * np.array([.52, .53, .58]), seas)
+    al = al * (1 + .16 * np.clip(h, -1, 1))[..., None]
+    rays = ss(.86, .97, ridged(n * 7, 205)) * ss(.55, .7, nfbm(n * 3, 206, 4))
+    al = shade_relief(al + .16 * rays[..., None], h, .30)
+    return al, 0 * v, 0 * v
+def p_earth():
+    n = sphere(); warp = np.stack([nfbm(n * 2.0, 210 + i, 4) - .5 for i in range(3)], -1)
+    land = nfbm(n * 1.9 + warp * 1.3, 214, 7, .58); sea = .515
+    wet = nfbm(n * 3.1, 215, 5); mtn = np.clip((ridged(n * 5.0 + warp, 216) - .80) * 5, 0, 1) * ss(sea + .015, sea + .07, land)
+    lat = np.abs(n[..., 1]) + (wet - .5) * .25
+    ground = mix((.10, .34, .11), (.30, .46, .14), ss(.45, .6, nfbm(n * 9, 217, 4)))
+    ground = mix(ground, (.80, .66, .38), ss(.50, .60, wet) * ss(.55, .25, lat))
+    ground = mix(ground, (.04, .24, .09), ss(.52, .40, wet) * ss(.5, .2, lat))
+    ground = mix(ground, (.50, .48, .36), ss(.55, .75, lat))
+    ground = mix(ground, (.44, .34, .27), ss(.02, .35, mtn))
+    ground = mix(ground, (.96, .97, 1.0), ss(.55, .85, mtn))
+    ground = shade_relief(ground * (.85 + .3 * nfbm(n * 24, 218, 3))[..., None], mtn + land, 2.2)
+    deep = mix((.02, .08, .27), (.04, .26, .52), ss(sea - .14, sea - .015, land))
+    deep = mix(deep, (.10, .55, .68), ss(sea - .018, sea, land))
+    isl = land > sea
+    al = np.where(isl[..., None], mix((.86, .77, .50), ground, ss(sea, sea + .008, land)), deep)
+    cap = ss(.83, .87, np.abs(n[..., 1]) + (nfbm(n * 7, 219, 4) - .5) * .22)
+    al = mix(al, (.92, .95, .98), cap)
+    towns = np.where(isl, ss(.66, .80, vnoise(n * 70, 220)) * ss(.50, .66, nfbm(n * 8, 221, 3)), 0) * (1 - cap) * (1 - ss(.1, .4, mtn))
+    towns = np.maximum(towns, np.where(isl, ss(.90, .97, ridged(n * 11, 222, 3)) * ss(.56, .70, nfbm(n * 5, 223, 3)) * .5, 0))
+    return al, np.where(isl, 0.0, 1.0) * (1 - cap), towns
+def p_ice():
+    n = sphere(); v = nfbm(n * 2.2, 230); w = np.stack([nfbm(n * 3, 231 + i, 3) - .5 for i in range(3)], -1)
+    al = mix((.46, .70, .86), (.96, .98, 1.0), ss(.36, .66, v)) * (.90 + .2 * nfbm(n * 26, 234, 3))[..., None]
+    deep = ss(.93, .985, ridged(n * 3.2 + w, 235)); fine = ss(.94, .99, ridged(n * 9 + w * 2, 236, 4))
+    al = mix(al, (.50, .74, .90), fine * .8); al = mix(al, (.04, .22, .48), deep)
+    al = shade_relief(al, v - deep * .4, 2.0)
+    return al, ss(.42, .30, v) * .7 + deep * .5, deep * ss(.55, .7, nfbm(n * 6, 237, 3)) * .25
+def p_lava():
+    n = sphere(); v = nfbm(n * 2.4, 240); w = np.stack([nfbm(n * 4, 241 + i, 3) - .5 for i in range(3)], -1)
+    rock = mix((.10, .07, .07), (.30, .20, .17), ss(.35, .7, nfbm(n * 8, 244, 5)))
+    big = ss(.91, .975, ridged(n * 2.6 + w, 245)); fine = ss(.93, .99, ridged(n * 8 + w * 2, 246, 4)); seas = ss(.42, .36, v)
+    hot = np.clip(np.maximum(np.maximum(big, fine * .75), seas), 0, 1)
+    fire = mix((.80, .10, .0), (1.0, .82, .18), ss(.35, .75, nfbm(n * 14 + w * 3, 247, 4)) * hot)
+    al = shade_relief(rock, v + nfbm(n * 12, 248, 4) * .3, 3.0)
+    al = mix(al, (.35, .08, .03), ss(.0, .5, hot)); al = mix(al, fire, ss(.35, .9, hot))
+    return al, 0 * v, ss(.3, .9, hot)
+def giant(seed, c0, c1, c2, storm, eye):
+    n = sphere(); w = nfbm(n * 2.0, seed, 5) - .5; w2 = nfbm(n * 6.0, seed + 9, 4) - .5
+    y = n[..., 1] + w * .20 + w2 * .045
+    al = mix(c0, c1, .5 + .5 * np.sin(y * 23)); al = mix(al, c2, ss(.3, 1, np.sin(y * 9 + 1.7)) * .8)
+    al = al * (1 + .10 * np.sin(y * 71) + .14 * (nfbm(np.stack([n[..., 0] * 5, y * 30, n[..., 2] * 5], -1), seed + 20, 4) - .5) * 2)[..., None]
+    e = np.array(eye) / np.linalg.norm(eye); d = (n - e) * np.array([1, 2.1, 1]); d = np.linalg.norm(d, axis=-1)
+    swirl = np.sin(d * 60 - np.arctan2(n[..., 1] - e[1], n[..., 0] - e[0]) * 3)
+    al = mix(al, storm, ss(.36, .20, d) * (.65 + .35 * swirl)); al = mix(al, (1, .97, .9), ss(.07, .0, np.abs(d - .37)) * .4)
+    pole = ss(.70, .95, np.abs(n[..., 1])); al = al * (1 - .35 * pole)[..., None]
+    return al, 0 * w, 0 * w
+def p_giant(): return giant(250, (.34, .30, .62), (.80, .79, .98), (.18, .42, .70), (.95, .95, 1.0), (-.5, -.3, .7))
+def p_giant2(): return giant(270, (.70, .38, .18), (.98, .90, .68), (.55, .22, .12), (.82, .16, .08), (.6, -.3, .7))
+def p_dark():
+    n = sphere(); v = nfbm(n * 2.4, 260); w = np.stack([nfbm(n * 3.5, 261 + i, 3) - .5 for i in range(3)], -1)
+    h = craters(n, 4.0, 264) + .5 * craters(n, 10.0, 274)
+    al = mix((.09, .05, .14), (.25, .16, .33), ss(.35, .7, v)) * (.8 + .4 * nfbm(n * 20, 265, 3))[..., None] * (1 + .2 * np.clip(h, -1, 1))[..., None]
+    k = ss(.92, .985, ridged(n * 2.8 + w, 266)); fine = ss(.945, .993, ridged(n * 9 + w * 2, 267, 4))
+    hot = np.clip(np.maximum(k, fine * .6), 0, 1)
+    al = shade_relief(al, h, .25); al = mix(al, (.78, .12, 1.0), hot); al = mix(al, (1.0, .75, 1.0), ss(.75, 1, k))
+    return al, 0 * v, hot
+PLANETS = [p_moon, p_earth, p_ice, p_lava, p_giant, p_giant2, p_dark]
+MATS = [plain, concrete_wall, concrete_floor, panel, metal, tread, grate, tile_floor, tile_wall, rust, wood, hazard, corrugated, ceiling, cardboard, fabric, brick, vent, rubber, rock, server, flesh, circuit, wallpaper, checker, soil, gold] + PLANETS
 
 def do_mat(i):
+    if MATS[i] in PLANETS:
+        al, water, glow = MATS[i]()
+        Image.fromarray((np.clip(al, 0, 1) * 255).astype(np.uint8)).save(f"{OUT}/mat_{i:02d}.jpg", quality=92, subsampling=0)
+        Image.fromarray((np.clip(np.stack([water, 0 * water, glow], -1), 0, 1) * 255).astype(np.uint8)).save(f"{OUT}/nrm_{i:02d}.jpg", quality=92, subsampling=0)
+        return
     al, h, ro = MATS[i](); s = {"rock": 3.2, "tread": 2.2, "corrugated": 3.0}.get(MATS[i].__name__, 2.0)
     h = np.broadcast_to(h, (N, N)); gx = (np.roll(h, -1, 1) - np.roll(h, 1, 1)) * s; gy = (np.roll(h, -1, 0) - np.roll(h, 1, 0)) * s
     l = np.sqrt(gx * gx + gy * gy + 1); n = np.stack([-gx / l * .5 + .5, -gy / l * .5 + .5, np.broadcast_to(np.clip(ro, 0, 1), (N, N))], -1)
@@ -273,10 +386,24 @@ def d_keep():   # the picture of the facility: a screenshot (--render-scene thum
     return np.asarray(Image.open(f"{OUT}/dec_32.png").convert("RGBA")) / 255
 def d_keep2():   # the picture of Planets Collide: --render-scene pcthumb, squeezed to a square
     return np.asarray(Image.open(f"{OUT}/dec_34.png").convert("RGBA")) / 255
+def d_keep3(): return np.asarray(Image.open(f"{OUT}/dec_35.png").convert("RGBA")) / 255   # the monkey games: --render-scene towerthumb etc.
+def d_keep4(): return np.asarray(Image.open(f"{OUT}/dec_36.png").convert("RGBA")) / 255
+def d_keep5(): return np.asarray(Image.open(f"{OUT}/dec_37.png").convert("RGBA")) / 255
+def d_keep6(): return np.asarray(Image.open(f"{OUT}/dec_38.png").convert("RGBA")) / 255
+def d_clouds():   # weather round a whole world: swirled, longitude across
+    n = sphere(); w = np.stack([nfbm(n * 2.2, 280 + i, 4) - .5 for i in range(3)], -1)
+    q = n * np.array([1.0, 2.4, 1.0]) * 2.4 + w * 3.2
+    a = ss(.50, .74, nfbm(q, 284, 7, .6)) * (.55 + .45 * ss(.35, .65, nfbm(n * 9, 285, 4)))
+    return rgba((1, 1, 1), a)
+def d_halo():   # air round a world: fills the disc to 0.8 and dies away outside it
+    return rgba((1, 1, 1), np.where(R < .8, ss(.55, .8, R), np.exp(-(R - .8) * 17)) * ss(1.0, .94, R))
+def d_nebula():
+    a = ss(.42, .80, fbm(286, 1.9)) * ss(1.0, .25, R + (fbm(287, 1.6) - .5) * .9)
+    return rgba((1, 1, 1), a * (.6 + .8 * fbm(288, 1.1)) * ss(1.0, .6, R))
 def d_pane():   # the pane of a hologram: white, with scan lines
     a = .80 + .20 * (np.floor(Y * 128) % 2) - .10 * np.abs(X - .5)
     return np.dstack([np.ones((N, N))] * 3 + [a])
-DECS = [d_soft, d_cone, d_grime, d_stain, d_rust, d_blood, d_smear, d_hand, d_claw, d_crack, d_scorch, d_puddle, d_edge, d_shadow, d_web, d_paper, d_glass, d_moss, d_spark] + [(lambda q, i: (lambda: poster(q[0], q[1], q[2], q[3], q[4], 200 + i * 2, q[5])))(q, i) for i, q in enumerate(POST)] + [d_pool, d_spray, d_drip, d_speck, d_trail, d_keep, d_pane, d_keep2]
+DECS = [d_soft, d_cone, d_grime, d_stain, d_rust, d_blood, d_smear, d_hand, d_claw, d_crack, d_scorch, d_puddle, d_edge, d_shadow, d_web, d_paper, d_glass, d_moss, d_spark] + [(lambda q, i: (lambda: poster(q[0], q[1], q[2], q[3], q[4], 200 + i * 2, q[5])))(q, i) for i, q in enumerate(POST)] + [d_pool, d_spray, d_drip, d_speck, d_trail, d_keep, d_pane, d_keep2, d_keep3, d_keep4, d_keep5, d_keep6, d_clouds, d_halo, d_nebula]
 def do_dec(i):
     o = DECS[i](); im = Image.fromarray((np.clip(o, 0, 1) * 255).astype(np.uint8), "RGBA")
     im.save(f"{OUT}/dec_{i:02d}.png", optimize=True)

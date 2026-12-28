@@ -6,7 +6,7 @@ Swing your arms to move like a gorilla. You are a legless ape.
 ## H.O.B.S.
 The game opens in the **H.O.B.S. room** (Helpful Oodie Boodie Services): an inventor's workshop over a city at night, with turning rings,
 holograms, three apes in display bays and a robot arm at the bench. Tap the watch on your left wrist with your right hand and a curved screen
-of light unfolds: **GAMES** (Sector 9: the facility and Planets Collide, each with its description and PLAY), **AVATAR** (hats, fur, monster, plushie, badge), **SETTINGS** and **STATS**.
+of light unfolds: **GAMES** (a row of six cards: Sector 9: the facility, Planets Collide and four monkey games, each with its description and PLAY), **AVATAR** (hats, fur, monster, plushie, badge), **SETTINGS** and **STATS**.
 Point and pull the trigger, or push a fingertip through a button. The watch also works in the facility's safe zone and on the Planets Collide
 rooftop, where the games page has LEAVE TO LOBBY.
 
@@ -18,6 +18,17 @@ You are a flying ape hero, and two worlds are falling into each other. You start
 - **Or break one**: punch it until its core gives out.
 - They have mass and pull on each other, so bigger worlds are much harder to move.
 - **Hero training** board: spend coins on SPEED and STRENGTH. **Borrow a power**: Comet Kid (speed), Titan Tess (might), Nova (beam, B/Y), Warden Frost (freeze, B/Y), each unlocked by saving more worlds.
+
+## The monkey games
+Four original games behind the same screen. Each has its own map; the watch shows how it stands and takes you back.
+- **Vine Tower**: climb a giant tree round and round (36 platforms, 4 banana-flag checkpoints). Thorns, swinging vines and falling coconuts
+  (swat them) send you back. The golden banana at the top pays 300 coins the first time, and your best time is kept.
+- **Banana Heist**: GRIP an idol on the belt to buy it and carry it to your blue den, where it earns bananas. MOMO, BIG TONY and PICKLES
+  shop and rob too: slap a thief to make them drop it, push LOCK DEN to shut them out for 20 seconds. First to 10000 wins.
+- **Jungle Nights**: keep the campfire fed with logs and stay in its light while something walks round in the dark. Fruit heals, two lost
+  babies pay and make the fire burn slower. Last five nights.
+- **Banana Bandit**: eight monkeys, one secret bandit with a sticky banana and one ranger with a coconut sling. You may be a villager,
+  the bandit or the ranger. Sling the wrong monkey and you lose the sling.
 
 ## The facility
 You arrive in the **safe zone**: the atrium, the **wardrobe** (hats on stands, fur, monsters, a mirror), the **computer room**

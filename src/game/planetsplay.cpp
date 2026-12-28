@@ -399,41 +399,65 @@ const Skin& skinOf(int look, int which) {
     return s;
 }
 vec3 airOf(int look) { return look == LOOK_EARTH ? vec3(0.30f, 0.60f, 1.0f) : look == LOOK_LAVA ? vec3(1.0f, 0.36f, 0.06f) : look == LOOK_DARK ? vec3(0.65f, 0.12f, 1.0f) : look == LOOK_ICE ? vec3(0.55f, 0.85f, 1.0f) : look == LOOK_GIANT ? vec3(0.9f, 0.75f, 0.6f) : vec3(0.45f, 0.45f, 0.5f); }
-void put(MeshData& m, const vec3& p, const vec3& col) {
-    Vertex v{};
-    v.pos = p;
-    v.n[1] = 127;
-    v.uv = {0.5f, 0.5f};
-    for (int k = 0; k < 3; ++k) v.color[k] = (uint8_t)std::clamp(col[k] * 0.5f * 255.0f, 0.0f, 255.0f);
-    v.color[3] = 255;
-    v.mat[0] = M_PLAIN;
-    v.mat[1] = 64;   // twice the tint, and no lamps on it
-    m.v.push_back(v);
+uint8_t layerOf(int look, int which) {
+    return look == LOOK_MOON ? M_P_MOON : look == LOOK_EARTH ? M_P_EARTH : look == LOOK_ICE ? M_P_ICE : look == LOOK_LAVA ? M_P_LAVA : look == LOOK_GIANT ? (which ? M_P_GIANT2 : M_P_GIANT) : M_P_DARK;
 }
-// a sphere straight into the mesh, lit by the sun here rather than by the shader
-void globe(MeshData& m, const vec3& c, float R, const Skin& s, int look, const vec3& eye, float damage, float spin, float relief, const vec3& tint = vec3(1), const vec3& sun = kSun, int stride = 1) {
+// a sphere straight into the mesh: its shape and its sunlight here, its face from the texture, the rest in the shader
+void globe(MeshData& m, const vec3& c, float R, const Skin& s, int look, int which, float damage, float spin, float relief, const vec3& tint = vec3(1), const vec3& sun = kSun, int stride = 1) {
     const uint32_t base = (uint32_t)m.v.size();
     const float cs = std::cos(spin), sn = std::sin(spin);
-    const vec3 air = airOf(look);
-    const float thick = look == LOOK_MOON ? 0.25f : 0.75f;
     const int rows = kLat / stride, cols = kLon / stride;
     for (int la = 0; la <= rows; ++la)
       for (int lo = 0; lo <= cols; ++lo) {
         const size_t i = (size_t)(la * stride) * (kLon + 1) + lo * stride;
         const vec3& u = s.n[i];
         const vec3 n(u.x * cs - u.z * sn, u.y, u.x * sn + u.z * cs), p = c + n * (R * (1 + s.high[i] * relief));
-        const float facing = glm::dot(n, sun), day = std::clamp(facing * 0.9f + 0.3f, 0.0f, 1.0f);
-        vec3 col = s.col[i] * tint * glm::mix(0.22f + day * 0.9f, 1.0f, s.glow[i]);
-        if (s.lights[i] > 0 && facing < -0.15f) col = vec3(1.0f, 0.82f, 0.4f);   // towns on the night side
-        if (damage > 0.02f && s.crack[i] > 1 - damage * 0.28f) col = vec3(1.0f, 0.45f + 0.2f * s.crack[i], 0.05f);
-        const float rim = 1 - std::fabs(glm::dot(n, glm::normalize(eye - p)));   // air seen edge on
-        col = glm::mix(col, air * (0.35f + 0.65f * day), rim * rim * rim * thick);
-        put(m, p, col);
-    }
+        const float day = std::clamp(glm::dot(n, sun) * 0.9f + 0.3f, 0.0f, 1.0f), lit = 0.16f + day * 0.9f;
+        Vertex v{};
+        v.pos = p;
+        for (int k = 0; k < 3; ++k) v.n[k] = (int8_t)std::lround(std::clamp(n[k], -1.0f, 1.0f) * 127.0f);
+        v.uv = {(float)lo / cols + which * 0.37f, (float)la / rows};
+        for (int k = 0; k < 3; ++k) v.color[k] = (uint8_t)std::clamp(lit * tint[k] * 0.75f * 255.0f, 0.0f, 255.0f);
+        const float crack = damage > 0.02f ? std::clamp((s.crack[i] - (1 - damage * 0.30f)) * 14 + 0.5f, 0.0f, 1.0f) : 0.0f;
+        v.color[3] = (uint8_t)(crack * 0.72f * 255.0f);
+        v.mat[0] = layerOf(look, which);
+        v.mat[1] = 64;
+        m.v.push_back(v);
+      }
     for (int la = 0; la < rows; ++la)
         for (int lo = 0; lo < cols; ++lo) {
             const uint32_t i = base + la * (cols + 1) + lo;
             for (const uint32_t k : {i, i + 1, i + cols + 2, i, i + cols + 2, i + cols + 1}) m.solid.push_back(k);
+        }
+}
+// the weather: a second, thinner shell that turns on its own
+void clouds(MeshData& m, const vec3& c, float R, const vec3& eye, float spin, const vec3& sun, float amount) {
+    constexpr int rows = 24, cols = 48;
+    const uint32_t base = (uint32_t)m.v.size();
+    float facing[(rows + 1) * (cols + 1)];
+    for (int la = 0; la <= rows; ++la)
+        for (int lo = 0; lo <= cols; ++lo) {
+            const float a = 3.14159265f * la / rows, o = 6.2831853f * lo / cols + spin;
+            const vec3 n(std::sin(a) * std::cos(o), std::cos(a), std::sin(a) * std::sin(o)), p = c + n * (R * 1.035f);
+            const float day = std::clamp(glm::dot(n, sun) * 0.9f + 0.35f, 0.0f, 1.0f), face = glm::dot(n, glm::normalize(eye - p));
+            facing[la * (cols + 1) + lo] = face;
+            Vertex v{};
+            v.pos = p;
+            for (int k = 0; k < 3; ++k) v.n[k] = (int8_t)std::lround(std::clamp(n[k], -1.0f, 1.0f) * 127.0f);
+            v.uv = {(float)lo / cols, (float)la / rows};
+            const uint8_t shade = (uint8_t)((0.10f + 0.90f * day) * 255.0f);
+            v.color[0] = v.color[1] = v.color[2] = shade;
+            v.color[3] = (uint8_t)(amount * std::clamp(face * 2.2f, 0.0f, 1.0f) * 255.0f);
+            v.mat[0] = D_CLOUDS;
+            v.mat[1] = 2;    // unlit
+            m.v.push_back(v);
+        }
+    for (int la = 0; la < rows; ++la)
+        for (int lo = 0; lo < cols; ++lo) {
+            const int q = la * (cols + 1) + lo;
+            if (facing[q] < -0.05f && facing[q + cols + 2] < -0.05f) continue;
+            const uint32_t i = base + q;
+            for (const uint32_t k : {i, i + 1, i + cols + 2, i, i + cols + 2, i + cols + 1}) m.blend.push_back(k);
         }
 }
 // trees, boulders, shards: each has its own place on the world, so they stay put as you pass over
@@ -490,10 +514,10 @@ void ground(MeshData& m, const vec3& c, float R, const vec3& under, int look, co
             Vertex vx{};
             vx.pos = c + n * (R + 0.02f + (1 - edge * edge) * (fine - 0.35f) * 0.45f);
             vx.n[1] = 127;
-            vx.uv = {0.5f, 0.5f};
-            for (int k = 0; k < 3; ++k) vx.color[k] = (uint8_t)std::clamp(col[k] * 0.5f * 255.0f, 0.0f, 255.0f);
+            vx.uv = {u * 0.55f, v * 0.55f};
+            for (int k = 0; k < 3; ++k) vx.color[k] = (uint8_t)std::clamp(col[k] * 0.5f * 2.1f * 255.0f, 0.0f, 255.0f);
             vx.color[3] = 255;
-            vx.mat[0] = M_PLAIN;
+            vx.mat[0] = M_ROCK;
             vx.mat[1] = 64;
             m.v.push_back(vx);
         }
@@ -561,12 +585,24 @@ void Game::planetsPicture(SceneFrame& s, Builder& b) {
             b.box(eye + n * 153.0f, vec3(size * 0.5f), Glow(tint, bright * space), 0);
         }
     }
+    if (space > 0.15f) {
+        struct Gas { vec3 dir; float size; vec3 col; };
+        static const Gas gas[9] = {{{-0.7f, 0.2f, -0.7f}, 120, {0.45f, 0.12f, 0.65f}}, {{-0.5f, 0.35f, -0.8f}, 70, {0.9f, 0.25f, 0.45f}}, {{0.8f, -0.1f, -0.55f}, 100, {0.08f, 0.45f, 0.60f}},
+            {{0.9f, 0.1f, -0.3f}, 60, {0.2f, 0.75f, 0.7f}}, {{0.3f, 0.8f, 0.5f}, 130, {0.14f, 0.18f, 0.60f}}, {{-0.9f, -0.3f, 0.3f}, 90, {0.55f, 0.20f, 0.10f}},
+            {{0.1f, -0.85f, -0.5f}, 110, {0.20f, 0.10f, 0.45f}}, {{0.2f, 0.15f, 1.0f}, 110, {0.10f, 0.30f, 0.55f}}, {{-0.15f, 0.5f, -0.85f}, 50, {0.95f, 0.6f, 0.3f}}};
+        for (int i = 0; i < 9; ++i) {   // the corners stay inside the far plane
+            const float k = gas[i].size / 298.0f, far = 150.0f / std::sqrt(1 + 2 * k * k);
+            b.billboard(eye + glm::normalize(gas[i].dir) * far, eye, 2 * k * far, D_NEBULA, gas[i].col, 0.34f * space, 3);
+        }
+    }
     b.sphere(eye + kSun * 150.0f, vec3(5.5f), Glow({1.0f, 0.93f, 0.72f}, 4.0f), 8, 14);
     b.decal(eye + kSun * 143.0f, -kSun, Y, 42, 42, D_SOFT, {1.0f, 0.75f, 0.4f}, 0.7f, 3, 2);
     // ---- your own earth
     if (alt > 30) {
         const Seen g = seen(eye, kGlobe);
-        globe(mesh, g.pos, kGlobeR * g.k, skinOf(LOOK_EARTH, 1), LOOK_EARTH, eye, 0, t * 0.004f, 0, vec3(1), kSun, 2);
+        b.billboard(g.pos, eye, kGlobeR * g.k * 2.5f, D_HALO, {0.3f, 0.6f, 1.0f}, 0.75f, 3);
+        globe(mesh, g.pos, kGlobeR * g.k, skinOf(LOOK_EARTH, 1), LOOK_EARTH, 1, 0, t * 0.004f, 0, vec3(1), kSun, 2);
+        clouds(mesh, g.pos, kGlobeR * g.k, eye, t * 0.006f, kSun, 0.9f);
     }
     // ---- the two worlds of the mission
     if (pc_.state != Pc::NONE) {
@@ -580,23 +616,10 @@ void Game::planetsPicture(SceneFrame& s, Builder& b) {
             const float spin = t * (i ? -0.03f : 0.025f), above = glm::length(eye - q.pos) - q.r;
             // mountains and craters flatten as you come down; where you stand the whole world sits a little low, under the finer ground
             const float relief = smooth01((above - 4) / 20);
-            globe(mesh, at.pos, above < 4 ? R - 0.35f : R, skinOf(m.look, i), m.look, eye, hurt, spin, relief, pc_.frozen > 0 ? vec3(0.6f, 0.85f, 1.2f) : vec3(1), sun, above > q.r * 2.5f || above > 140 ? 2 : 1);
+            if (above >= 4) b.billboard(at.pos, eye, R * 2.5f, D_HALO, airOf(m.look), m.look == LOOK_MOON ? 0.14f : 0.6f, 3);
+            globe(mesh, at.pos, above < 4 ? R - 0.35f : R, skinOf(m.look, i), m.look, i, hurt, spin, relief, pc_.frozen > 0 ? vec3(0.6f, 0.85f, 1.2f) : vec3(1), sun, above > q.r * 2.5f || above > 140 ? 2 : 1);
             if (above < 4) { ground(mesh, q.pos, q.r, eye - q.pos, m.look, sun); scenery(b, q.pos, q.r, eye - q.pos, m.look, sun); }
-            else if (m.look == LOOK_EARTH || m.look == LOOK_ICE) {   // weather drifting over it
-                for (int c = 0; c < 170; ++c) {
-                    const float y = 1 - 2 * (c + 0.5f) / 170, rr = std::sqrt(1 - y * y), o = c * 2.39996f + t * 0.012f;
-                    const vec3 n(rr * std::cos(o), y, rr * std::sin(o));
-                    const float thick = fbm(vec3(rr * std::cos(c * 2.39996f), y, rr * std::sin(c * 2.39996f)) * 2.6f + vec3(50.0f + i * 9));
-                    const float facing = glm::dot(n, glm::normalize(eye - (q.pos + n * q.r)));
-                    if (thick < 0.52f || facing < 0.3f) continue;
-                    const float size = R * (0.12f + 0.4f * (thick - 0.52f));
-                    const vec3 east = glm::normalize(glm::cross(Y, n)), north = glm::cross(n, east), shade(glm::mix(0.35f, 1.0f, std::clamp(glm::dot(n, sun) + 0.4f, 0.0f, 1.0f)));
-                    for (int puff = 0; puff < 3; ++puff) {   // drawn out along the winds
-                        const vec3 o = east * (size * 0.6f * (puff - 1)) + north * (size * 0.18f * std::sin(c * 1.7f + puff * 2.3f));
-                        b.decal(at.pos + glm::normalize(n * R + o) * (R * 1.04f), n, north, size * 1.6f, size * 0.5f, D_SOFT, shade, std::min(0.55f, (thick - 0.5f) * 4) * smooth01((facing - 0.3f) * 3), 2, 1.0f);
-                    }
-                }
-            }
+            else if (m.look == LOOK_EARTH || m.look == LOOK_ICE) clouds(mesh, at.pos, R, eye, t * 0.012f + i * 2, sun, m.look == LOOK_ICE ? 0.55f : 0.9f);
             if (m.look == LOOK_LAVA && above >= 4) for (int c = 0; c < 6; ++c) {   // eruptions
                 const vec3 n = glm::normalize(vec3(std::sin(c * 2.1f + i), std::cos(c * 1.3f), std::sin(c * 3.7f)));
                 const float k = std::fmod(t * 0.35f + c * 0.31f, 1.0f);
@@ -726,6 +749,7 @@ void Game::planetsPicture(SceneFrame& s, Builder& b) {
         const vec3 p = eye + look * 1.5f + up * 0.36f;
         const bool safe = pc_.miss > 0.12f * pc_.pair.b[0].r;
         const std::string when = pc_.wait > 0 ? "GET THERE!" : safe ? "THEY WILL MISS  -  LET GO" : "IMPACT IN " + clockOf(pc_.when);
+        for (int k = 0; k < 2; ++k) b.decal(p - up * 0.035f + look * (0.01f + 0.002f * k), -look, up, 1.15f, 0.34f, D_SOFT, vec3(0), 0.9f, 2);   // readable over a bright world
         b.text(when, p, right, up, 0.055f, safe ? green : red, 1.6f);
         if (!safe && pc_.wait <= 0) b.text(pc_.miss <= 0 ? std::string("ON COURSE TO HIT") : "NEARLY CLEAR: " + std::to_string((int)std::lround(pc_.miss)) + " m", p - up * 0.075f, right, up, 0.034f, amber, 1.4f);
         float worst = 1e9f;

@@ -20,6 +20,10 @@ void Game::init(const Save& s, uint32_t seed, bool startInHub) {
         btm::buildSandbox(shared[Z_SANDBOX]);
         hub::build(shared[Z_HUB]);
         planets::build(shared[Z_PLANETS]);
+        arcade::Tower::build(shared[Z_TOWER]);
+        arcade::Heist::build(shared[Z_HEIST]);
+        arcade::Jungle::build(shared[Z_JUNGLE]);
+        arcade::Bandit::build(shared[Z_BANDIT]);
         for (int k = 0; k < btm::kMaps; ++k) btm::buildArena(shared[Z_ARENA0 + k], k);
     }
     maps_ = shared;
@@ -74,7 +78,7 @@ bool Game::held(vec3& h) const {
 }
 float Game::restHeight() const {
     if (zone_ == Z_FACILITY) return room_ >= 0 && maps_[0].rooms[room_].safe ? 0.5f : 0.35f;
-    return zone_ == Z_LOBBY || zone_ == Z_SANDBOX || zone_ == Z_HUB || zone_ == Z_PLANETS ? 0.5f : 0.35f;
+    return zone_ == Z_LOBBY || zone_ == Z_SANDBOX || zone_ == Z_HUB || zone_ == Z_PLANETS || arcadeZone(zone_) ? 0.5f : 0.35f;
 }
 void Game::travel(int z) { if (travel_ < 0) { travel_ = z; ev_.push_back({GameEvent::Sfx, SND_ELEVATOR}); } }
 void Game::placeNotes() {   // one to a room, each in its own corner
@@ -167,7 +171,7 @@ void Game::arrive() {   // the fade is black: swap maps
     if (zone_ == Z_FACILITY) {
         match_.leave();
         tp.pos = maps_[0].marker("spawn")->pos;
-        if (from != Z_FACILITY && from != Z_HUB && from != Z_PLANETS) if (const Marker* k = maps_[0].marker("btm")) tp.pos = flat(k->pos) + vec3(-2.2f, 0, 2.6f);
+        if (from != Z_FACILITY && from != Z_HUB && from != Z_PLANETS && !arcadeZone(from)) if (const Marker* k = maps_[0].marker("btm")) tp.pos = flat(k->pos) + vec3(-2.2f, 0, 2.6f);
         husk_.reset(maps_[0], rng_, tp.pos);
         items_.fill(maps_[0], rng_);
         placeHeart();
@@ -190,6 +194,14 @@ void Game::arrive() {   // the fade is black: swap maps
         items_.clear();
         tp.pos = maps_[Z_PLANETS].marker("spawn")->pos;
         planetsEnter();
+        saveWanted_ = true;
+    } else if (arcadeZone(zone_)) {
+        match_.leave();
+        items_.clear();
+        tp.pos = maps_[zone_].marker("spawn")->pos;
+        arcade::Ctx a = arcadeCtx(0);
+        mini(zone_)->enter(a, maps_[zone_]);
+        arcadeApply(a);
         saveWanted_ = true;
     } else {
         vec3 p{0};
@@ -533,7 +545,7 @@ void Game::update(const Input& in) {
         sfx(ev_, SND_HEARTBEAT, heartAt, heart ? 0.9f : 0.5f, 1.15f);
         if (heart) { if (danger()) feedNoise(in_.head, 7.5f); ev_.push_back({GameEvent::Haptic, -1, {}, 0.25f}); }
     }
-    ambient_.update(dt, maps_[zone_], in_.head, zone_ == Z_LOBBY || zone_ == Z_SANDBOX || zone_ == Z_PLANETS || (zone_ == Z_FACILITY && !danger()) || caught(), ev_);
+    ambient_.update(dt, maps_[zone_], in_.head, zone_ == Z_LOBBY || zone_ == Z_SANDBOX || zone_ == Z_PLANETS || arcadeZone(zone_) || (zone_ == Z_FACILITY && !danger()) || caught(), ev_);
     for (size_t i = 0; i < lens_.size();) { Splat& q = lens_[i]; q.age += dt; q.y -= dt * 0.02f * q.size * 8; if (q.age > 5) { q = lens_.back(); lens_.pop_back(); } else ++i; }
     gore_.update(dt, w, rng_, &ev_);
     for (const Piece& p : gore_.pieces) if (p.heldBy == 20) bloody_[1] = 1;
@@ -621,6 +633,8 @@ void Game::update(const Input& in) {
     } else if (zone_ == Z_PLANETS) {
         const int want = pc_.state == Pc::RUN ? MUS_CHASE : MUS_GAMES;
         if (music_ != want) { music_ = want; ev_.push_back({GameEvent::Music, want}); }
+    } else if (arcadeZone(zone_)) {
+        arcadeUpdate(dt);
     } else {
         PlayerView pv{in_.head, in_.look, in_.hands, &me_, &meIn_};
         const float red0 = match_.red;
@@ -914,6 +928,17 @@ void Game::hud(Builder& b, float t) {
     // a small display on the back of the left wrist
     if (zone_ == Z_HUB || (zone_ == Z_PLANETS && !pc_.flying)) watch(b);
     else if (zone_ == Z_PLANETS) {}
+    else if (arcadeZone(zone_)) {   // the watch, and beside it how the game stands
+        watch(b);
+        if (in_.hands[0].active) {
+            std::string big, small;
+            mini(zone_)->wrist(big, small);
+            const glm::mat3 h = basisFromGrip(in_.hands[0].rot, 0);
+            const vec3 p = watchPos() + Y * 0.085f, to = flatDir(in_.head, p), side(-to.z, 0, to.x);
+            b.text(big, p + Y * 0.012f, side, Y, 0.022f, amber, 1.8f);
+            b.text(small, p - Y * 0.016f, side, Y, 0.0115f, vec3(0.95f), 1.2f);
+        }
+    }
     else if (!handMissing(0) && in_.hands[0].active && match_.playerAlive()) {
         const glm::mat3 h = basisFromGrip(in_.hands[0].rot, 0);
         const vec3 up = h[2], n = h[1], rt = glm::cross(up, n), p = watchPos();
@@ -1052,6 +1077,10 @@ void Game::picture(SceneFrame& s, MeshData& dyn) {
     hobsPicture(s, b);
     hubPicture(s, b);
     planetsPicture(s, b);
+    if (arcadeZone(zone_)) {
+        arcade::Ctx a = arcadeCtx(0);
+        mini(zone_)->draw(a, maps_[zone_], s, b);
+    }
     hud(b, t);
     shiftHud(b);
     if ((int)s.chars.size() > kMaxChars) s.chars.resize(kMaxChars);

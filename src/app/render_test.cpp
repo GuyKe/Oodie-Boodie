@@ -113,7 +113,7 @@ ShotStage::~ShotStage() {
     vk.destroy();
 }
 
-void buildMap(Map& m, int zone) { if (zone == 0) facility::build(m); else if (zone == Z_LOBBY) btm::buildLobby(m); else if (zone == Z_SANDBOX) btm::buildSandbox(m); else if (zone == Z_HUB) hub::build(m); else if (zone == Z_PLANETS) planets::build(m); else btm::buildArena(m, zone - Z_ARENA0); }
+void buildMap(Map& m, int zone) { if (zone == 0) facility::build(m); else if (zone == Z_LOBBY) btm::buildLobby(m); else if (zone == Z_SANDBOX) btm::buildSandbox(m); else if (zone == Z_HUB) hub::build(m); else if (zone == Z_PLANETS) planets::build(m); else if (zone == Z_TOWER) arcade::Tower::build(m); else if (zone == Z_HEIST) arcade::Heist::build(m); else if (zone == Z_JUNGLE) arcade::Jungle::build(m); else if (zone == Z_BANDIT) arcade::Bandit::build(m); else btm::buildArena(m, zone - Z_ARENA0); }
 
 int runBake(int argc, char** argv) {   // --bake-light <folder> [zone]
     if (argc < 1) return 1;
@@ -370,7 +370,7 @@ int runRenderScene(int argc, char** argv) {
             if (n != "hobswatch") s.look = glm::normalize(vec3(0, 0, -1));
             if (n != "hobswatch") {
                 s.tapWatch(); s.step(n == "hobsboot" ? 130 : 90 * 4);
-                if (n == "hobsgame") s.press(0.475f, -0.11f);
+                if (n == "hobsgame") s.press(-0.705f, -0.11f);
                 if (n == "hobsavatar") s.press(-0.20f, 0.34f);
                 s.in.hands[0].pos = s.in.head + vec3(-0.3f, -0.3f, -0.3f); s.in.hands[1].pos = s.in.head + vec3(0.3f, -0.3f, -0.3f); s.in.hands[1].rot = glm::quat(1, 0, 0, 0); s.step(3);
             }
@@ -415,6 +415,40 @@ int runRenderScene(int argc, char** argv) {
                 } else for (int i = 0; i < 4; ++i) { lookAt(n == "pcearth" || n == "pcmoon" || n == "pcice" || n == "pclava" || n == "pcdark" ? p.pair.b[0].pos : mid); s.step(n.size() > 4 && i == 3 ? 90 * 6 : 2); }
                 if (n == "pcthumb") { p.state = Game::Pc::WON; p.broken = -1; p.vel = vec3(0); for (auto& q : p.pair.b) q.vel = vec3(0); s.step(90 * 10); p.bare = true; put(s.in.head); lookAt(mid); s.in.hands[0].pos = s.in.hands[1].pos = s.in.head - vec3(0, 3, 0); s.step(2); }
             }
+        }
+        else if (n.rfind("tower", 0) == 0 || n.rfind("heist", 0) == 0 || n.rfind("jungle", 0) == 0 || n.rfind("bandit", 0) == 0) {   // the monkey games: name, name2, name3, namethumb
+            const int z = n[0] == 't' ? Z_TOWER : n[0] == 'h' ? Z_HEIST : n[0] == 'j' ? Z_JUNGLE : Z_BANDIT;
+            s.g.travel(z);
+            s.step(90 * 7);
+            auto view = [&](const vec3& head, const vec3& at) { s.in.head = head; s.look = glm::normalize(at - head); s.in.hands[0].pos = head + vec3(-0.3f, -0.45f, -0.1f); s.in.hands[1].pos = head + vec3(0.3f, -0.45f, -0.1f); };
+            const bool thumb = n.find("thumb") != std::string::npos, two = n.back() == '2', three = n.back() == '3';
+            if (z == Z_TOWER) {
+                const arcade::Tower::Step q = arcade::Tower::step(12);
+                if (thumb) { view({24.5f, 9.0f, 27.0f}, {15, 11.0f, 15}); }
+                else if (two) view(q.top + vec3(0, 0.7f, 0), arcade::Tower::step(15).top);
+                else if (three) { const vec3 g = arcade::Tower::goal(); view(g + vec3(2.4f, 0.4f, 2.0f), g); }
+                else view({15, 0.6f, 23.5f}, {15, 4.5f, 17});
+            } else if (z == Z_HEIST) {
+                s.step(90 * 30);
+                if (thumb) view({18.5f, 3.2f, 21.0f}, {14, 0.6f, 14});
+                else if (two) view(arcade::Heist::base(0) + vec3(0, 1.0f, 1.0f), arcade::Heist::base(0) + vec3(0, 0.5f, -3));
+                else if (three) view({13, 1.0f, 17.6f}, {14.5f, 0.6f, 15});
+                else view({15, 0.6f, 24.5f}, {15, 0.7f, 15});
+            } else if (z == Z_JUNGLE) {
+                arcade::Jungle& j = s.g.jungle();
+                if (two || thumb || three) { j.state = 1; j.left = 40; j.away = 0; j.beast.pos = {22.0f - (thumb ? 0.6f : 3.0f), 0, 22.0f - 6.5f}; j.fuel = 45; }
+                s.step(3);
+                if (thumb) { j.beast.pos = {22.6f, 0, 16.2f}; j.beast.yaw = 0; j.beast.look = {0, 0, 1}; view({22.4f, 1.0f, 23.6f}, {22.3f, 1.0f, 17}); s.step(2); }
+                else if (two) view({22, 0.6f, 27}, {20, 1.0f, 17});
+                else if (three) view(j.babies[0].pos + vec3(2.0f, 0.8f, -1.6f), j.babies[0].pos + vec3(0, 0.4f, 0));
+                else view({22, 0.6f, 26.5f}, {22, 0.8f, 20});
+            } else {
+                s.step(90 * 3);
+                if (thumb) { arcade::Bandit& q = s.g.bandit(); for (int i = 1; i < 4; ++i) q.who[i].body.place({12.3f + i * 0.9f, 0, 11.4f + (i == 2 ? 0.5f : 0.0f)}, 0.0f, i % 3, i); q.who[2].body.reach = true; q.who[2].body.reachAt = vec3(14.1f, 1.0f, 12.6f); q.who[2].role = arcade::Bandit::BANDIT; view({14.1f, 1.1f, 14.6f}, {14.1f, 0.75f, 11.6f}); s.step(1); }
+                else if (two) view({19.5f, 4.5f, 19.5f}, {12, 0.3f, 12});
+                else view({14, 0.6f, 17.4f}, {14, 0.7f, 10});
+            }
+            s.step(thumb ? 0 : 3);
         }
         else if (n.rfind("at:", 0) == 0) { float v[6] = {}; std::sscanf(n.c_str() + 3, "%f,%f,%f,%f,%f,%f", v, v + 1, v + 2, v + 3, v + 4, v + 5); s.g.setHusk(false); s.go({v[0], v[1], v[2]}); s.look = glm::normalize(vec3(v[3], v[4], v[5]) - s.in.head); s.step(200); }
         else { LOGE("no scene called %s", n.c_str()); return 1; }

@@ -48,7 +48,7 @@ void Save::clean() {
     std::string n;
     for (char c : name) if (((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) && n.size() < 10) n += c;
     name = n.empty() ? "APE" : n;
-    for (int* v : {&deaths, &soldValue, &kills, &wins, &rounds, &bestHaul, &contract, &progress, &contracts, &notes, &buddy, &buddyOn, &buddySkin}) *v = std::max(0, *v);
+    for (int* v : {&deaths, &soldValue, &kills, &wins, &rounds, &bestHaul, &contract, &progress, &contracts, &notes, &buddy, &buddyOn, &buddySkin, &towerBest, &towerWins, &heistWins, &jungleBest, &jungleWins, &banditWins}) *v = std::max(0, *v);
     buddy = std::min(buddy, 1);
     buddyOn = buddy ? std::min(buddyOn, 1) : 0;
     buddySkin = std::min(buddySkin, kPlushieSkins - 1);
@@ -66,7 +66,7 @@ bool loadSave(const std::string& file, Save& s) {
         else if (k == "sfx") i >> s.sfx; else if (k == "comfort") i >> s.comfort; else if (k == "name") i >> s.name; else if (k == "deaths") i >> s.deaths;
         else if (k == "sold") i >> s.soldValue; else if (k == "kills") i >> s.kills; else if (k == "wins") i >> s.wins; else if (k == "rounds") i >> s.rounds; else if (k == "haul") i >> s.bestHaul; else if (k == "notes") i >> s.notes; else if (k == "early") i >> s.early; else if (k == "badge") i >> s.badge; else if (k == "buddy") i >> s.buddy; else if (k == "buddyon") i >> s.buddyOn; else if (k == "buddyskin") i >> s.buddySkin;
         else if (k == "night") i >> s.night; else if (k == "best") i >> s.best; else if (k == "gear") i >> s.gear; else if (k == "charms") i >> s.charms;
-        else if (k == "pcdone") i >> s.pcDone; else if (k == "pcspeed") i >> s.pcSpeed; else if (k == "pcstrength") i >> s.pcStrength; else if (k == "pcpower") i >> s.pcPower; else if (k == "contract") i >> s.contract; else if (k == "progress") i >> s.progress; else if (k == "contracts") i >> s.contracts;
+        else if (k == "towerbest") i >> s.towerBest; else if (k == "towerwins") i >> s.towerWins; else if (k == "heistwins") i >> s.heistWins; else if (k == "junglebest") i >> s.jungleBest; else if (k == "junglewins") i >> s.jungleWins; else if (k == "banditwins") i >> s.banditWins; else if (k == "pcdone") i >> s.pcDone; else if (k == "pcspeed") i >> s.pcSpeed; else if (k == "pcstrength") i >> s.pcStrength; else if (k == "pcpower") i >> s.pcPower; else if (k == "contract") i >> s.contract; else if (k == "progress") i >> s.progress; else if (k == "contracts") i >> s.contracts;
     }
     s.clean();
     return true;
@@ -77,7 +77,7 @@ bool storeSave(const std::string& file, const Save& s) {
         std::ofstream f(tmp, std::ios::trunc);
         f << "FACILITY1\ncoins " << s.coins << "\nhats " << s.hats << "\nfurs " << s.furs << "\nmonsters " << s.monsters << "\nhat " << s.hat << "\nfur " << s.fur << "\nmonster " << s.monster
           << "\nmusic " << s.music << "\nsfx " << s.sfx << "\ncomfort " << s.comfort << "\nname " << s.name << "\ndeaths " << s.deaths << "\nsold " << s.soldValue << "\nkills " << s.kills
-          << "\nwins " << s.wins << "\nrounds " << s.rounds << "\nhaul " << s.bestHaul << "\ncontract " << s.contract << "\nprogress " << s.progress << "\ncontracts " << s.contracts << "\nnotes " << s.notes << "\nearly " << s.early << "\nbadge " << s.badge << "\nbuddy " << s.buddy << "\nbuddyon " << s.buddyOn << "\nbuddyskin " << s.buddySkin << "\nnight " << s.night << "\nbest " << s.best << "\ngear " << s.gear << "\ncharms " << s.charms << "\npcdone " << s.pcDone << "\npcspeed " << s.pcSpeed << "\npcstrength " << s.pcStrength << "\npcpower " << s.pcPower << "\n";
+          << "\nwins " << s.wins << "\nrounds " << s.rounds << "\nhaul " << s.bestHaul << "\ncontract " << s.contract << "\nprogress " << s.progress << "\ncontracts " << s.contracts << "\nnotes " << s.notes << "\nearly " << s.early << "\nbadge " << s.badge << "\nbuddy " << s.buddy << "\nbuddyon " << s.buddyOn << "\nbuddyskin " << s.buddySkin << "\nnight " << s.night << "\nbest " << s.best << "\ngear " << s.gear << "\ncharms " << s.charms << "\npcdone " << s.pcDone << "\npcspeed " << s.pcSpeed << "\npcstrength " << s.pcStrength << "\npcpower " << s.pcPower << "\ntowerbest " << s.towerBest << "\ntowerwins " << s.towerWins << "\nheistwins " << s.heistWins << "\njunglebest " << s.jungleBest << "\njunglewins " << s.jungleWins << "\nbanditwins " << s.banditWins << "\n";
         f.flush();
         if (!f) return false;
     }

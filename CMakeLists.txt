@@ -111,6 +111,12 @@ add_library(oodie_core STATIC
   src/game/hublive.cpp
   src/game/planets.cpp
   src/game/planetsplay.cpp
+  src/game/arcade.cpp
+  src/game/arcadeglue.cpp
+  src/game/tower.cpp
+  src/game/heist.cpp
+  src/game/jungle.cpp
+  src/game/bandit.cpp
   src/game/match.cpp
   src/game/game.cpp
   src/locomotion/collision_world.cpp
