@@ -117,6 +117,7 @@ add_library(oodie_core STATIC
   src/game/heist.cpp
   src/game/jungle.cpp
   src/game/bandit.cpp src/game/scribble.cpp src/game/bongo.cpp src/game/canopy.cpp
+  src/game/party.cpp src/game/board.cpp src/game/fights.cpp src/game/battles.cpp src/game/night.cpp src/game/puzzles.cpp src/game/boxes.cpp src/game/oddities.cpp src/game/battery.cpp src/game/underroot.cpp
   src/game/match.cpp
   src/game/game.cpp
   src/locomotion/collision_world.cpp

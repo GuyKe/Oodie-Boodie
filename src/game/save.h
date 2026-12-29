@@ -40,6 +40,7 @@ struct Save {
     int pcDone = 0, pcSpeed = 0, pcStrength = 0, pcPower = 0;   // Planets Collide: missions won, training, borrowed power
     int towerBest = 0, towerWins = 0, heistWins = 0, jungleBest = 0, jungleWins = 0, banditWins = 0;   // the monkey games
     int scribbleBest = 0, scribbleWins = 0, bongoBeat = 0, bongoWins = 0, bongoBest = 0, canopyBest = 0, canopyWins = 0;
+    int moreBest[16] = {}, moreWins[16] = {};    // the sixteen games of party.h
     void clean();                                // repairs anything out of range
 };
 bool loadSave(const std::string& file, Save& s);

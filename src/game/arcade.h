@@ -61,7 +61,7 @@ struct ApeLook {
     bool arm[2] = {};                                     // hands somewhere else than on the floor
     glm::vec3 hand[2]{};
 };
-void ape(SceneFrame& s, Builder& b, const Map& m, float t, const ApeLook& q);
+glm::vec3 ape(SceneFrame& s, Builder& b, const Map& m, float t, const ApeLook& q);
 void daylight(SceneFrame& s, const glm::vec3& mid, const glm::vec3& col, float power);   // one great lamp for whoever is not painted
 
 void sign(Builder& b, const glm::vec3& viewer, const glm::vec3& at, const std::string& s, float height, const glm::vec3& col, float glow = 1.4f);
@@ -81,6 +81,9 @@ struct Mini {
     virtual void wrist(std::string& big, std::string& small) const = 0;
     virtual std::string objective() const = 0;
     virtual bool tense() const { return false; }   // the faster music
+    virtual int tune() const { return 5; }         // MUS_GAMES
+    virtual void walls(Builder&) const {}          // what is in the way and can move (collision only); count wallsNow up when it does
+    int wallsNow = 0;
     virtual bool band() const { return false; }    // it makes its own music
 };
 

@@ -1,11 +1,14 @@
 #include "game_test.h"
 
+#include <chrono>
+#include <functional>
 #include <cstdio>
 #include <cstring>
 #include <memory>
 
 #include "audio/audio.h"
 #include "audio/songs.h"
+#include "game/chess.h"
 #include "locomotion/arm_locomotion.h"
 
 using glm::vec3;
@@ -234,6 +237,35 @@ static void testHobs() {
         s.step(90 * 2);
         check(s.g.zone() == Z_HUB, "and leads back to the lobby");
     }
+    {   // the second and third page: every one of the sixteen, from its card
+        Sim s(62, {}, true);
+        s.step(30);
+        int came = 0, stood = 0, home = 0;
+        for (int k = 0; k < arcade::kMore; ++k) {
+            s.tapWatch();
+            s.step(90 * 4);
+            const int leaf = 1 + k / 9, i = k % 9, second = leaf == 1 ? 4 : 2;
+            for (int n = 0; n < leaf && s.g.hobsLeaf() != leaf; ++n) { s.press(1.08f, -0.295f); s.step(10); }
+            s.press(i < 5 ? -0.94f + 0.47f * i : (i - 5 - (second - 1) / 2.0f) * 0.47f, i < 5 ? 0.095f : -0.30f);
+            s.press(0.54f, -0.405f);
+            s.step(90 * 3);
+            const bool there = s.g.zone() == Z_MORE0 + k;
+            came += there;
+            if (!there) { std::printf("    card %d led to zone %d\n", k, s.g.zone()); s.g.travel(Z_HUB); s.step(60); continue; }
+            stood += s.g.map().nav.walkable(flat(s.in.head)) && s.in.head.y > 0.2f && s.in.head.y < 2.5f;
+            s.tapWatch();
+            s.step(90 * 2);
+            for (int n = 0; n < 3 && s.g.hobsLeaf() != leaf; ++n) { s.press(1.08f, -0.295f); s.step(10); }
+            s.press(i < 5 ? -0.94f + 0.47f * i : (i - 5 - (second - 1) / 2.0f) * 0.47f, i < 5 ? 0.095f : -0.30f);
+            s.press(-0.19f, -0.405f);
+            if (s.g.zone() != Z_HUB) { s.step(90); }
+            home += s.g.zone() == Z_HUB;
+            if (s.g.zone() != Z_HUB) { std::printf("    no way home from %d\n", k); s.g.travel(Z_HUB); s.step(60); }
+        }
+        check(came == arcade::kMore, "every new card starts its own game");
+        check(stood == arcade::kMore, "with room to stand");
+        check(home == arcade::kMore, "and the watch leads home from each");
+    }
     {
         Sim s(61, {}, true);
         s.g.travel(Z_FACILITY);
@@ -278,7 +310,11 @@ static void testHobs() {
 // ------------------------------------------------------------------------------------------------ maps
 static void testMaps() {
     std::printf("Maps\n");
+    const auto t0 = std::chrono::steady_clock::now();
     static Sim s;
+    size_t verts = 0, tris = 0;
+    for (int z = 0; z < Z_COUNT; ++z) { verts += s.g.map(z).mesh.v.size(); tris += s.g.map(z).triangles(); }
+    std::printf("    %d maps in %.1f s: %zu vertices, %zu triangles\n", (int)Z_COUNT, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), verts, tris);
     for (int z = 0; z < Z_COUNT; ++z) {
         const Map& m = s.g.map(z);
         const std::string n = m.name + ": ";
@@ -292,7 +328,7 @@ static void testMaps() {
             if (m.roomAt(p + Y * 0.5f) != (int)r) ++bad;
             const bool blast = z == 0 && !m.rooms[r].safe;   // the airlock doors are shut in the static map
             const vec3 from = blast ? m.nav.nearest({50, 0, 54}) : hub;
-            if (!m.nav.connected(from, p)) { ++cut; names += " " + m.rooms[r].name; }
+            if (m.rooms[r].s.ceiling != CEIL_SKY && !m.nav.connected(from, p)) { ++cut; names += " " + m.rooms[r].name; }   // a room under the sky is only looked at
         }
         check(bad == 0, n + "every room has walkable floor");
         const bool outdoors = m.rooms[0].s.ceiling == CEIL_SKY;   // the rooftop: you fly, so there is nothing to seal
@@ -309,7 +345,7 @@ static void testMaps() {
         // sealed: rays from the middle of every room, in every direction, end on something
         int leak = 0;
         Rng g(11);
-        for (const Room& R : m.rooms) for (int k = 0; k < 90; ++k) { CastHit h; vec3 p = R.r.mid(); p.y = R.h - 0.45f; if (!m.bakeWorld.raycast(p, g.unit(), 200, h)) ++leak; }
+        for (const Room& R : m.rooms) for (int k = 0; k < 90; ++k) { CastHit h; vec3 p = R.r.mid(); p.y = R.h - 0.45f; const vec3 d = g.unit(); if (m.bakeWorld.raycast(p, d, 200, h)) continue; bool sky = false; for (float q = 0; q < 30 && !sky; q += 0.2f) { const int at = m.roomAt(p + d * q); sky = at >= 0 && m.rooms[at].s.ceiling == CEIL_SKY; } leak += !sky; }
         if (!outdoors) check(leak == 0, n + "no holes to fall out of (" + std::to_string(leak) + " rays escaped)");
         std::printf("        %zu triangles, %zu rooms, %zu lamps, %zu loot spots, %zu markers\n", m.triangles(), m.rooms.size(), m.lamps.size(), m.loot.size(), m.markers.size());
     }
@@ -1944,6 +1980,101 @@ static void testArcade() {
     }
 }
 
+// The sixteen of party.h: each is left alone, played by somebody who knows how, won, and started again.
+static void testParty(int only) {
+    if (only < 0 || only == 0) {   // the rules of chess
+        std::function<long(const chess::State&, int)> perft = [&](const chess::State& s, int d) -> long { long n = 0; const auto l = chess::legal(s); for (const chess::Move& m : l) { if (m.promo) n += 3 * (d == 1 ? 1 : perft(chess::after(s, m), d - 1)); n += d == 1 ? 1 : perft(chess::after(s, m), d - 1); } return n; };
+        check(perft(chess::start(), 3) == 8902 && perft(chess::start(), 4) == 197281, "chess: every opening of four half moves is there, and no other");
+        chess::State k{};   // castling, pins and taking in passing: the well-known test position, up to where it matters which piece a pawn becomes
+        static const char* const rows[8] = {"r...k..r", "p.ppqpb.", "bn..pnp.", "...PN...", ".p..P...", "..N..Q.p", "PPPBBPPP", "R...K..R"};
+        for (int y = 0; y < 8; ++y) for (int x = 0; x < 8; ++x) { static const std::string who = ".PNBRQK"; const char q = rows[7 - y][x]; const size_t w = who.find((char)std::toupper(q)); k.b[y * 8 + x] = (int8_t)(std::islower(q) ? -(int)w : (int)w); }
+        k.white = true; k.castle = 15; k.ep = -1;
+        check(perft(k, 1) == 48 && perft(k, 2) == 2039 && perft(k, 3) == 97862, "chess: castling, pins and taking in passing");
+        double worst = 0;   // Kong thinks about one move a frame
+        for (const chess::Move& m : chess::legal(k)) { const auto t0 = std::chrono::steady_clock::now(); chess::search(chess::after(k, m), 2, -32000, 32000); worst = std::max(worst, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count()); }
+        std::printf("    the longest Kong thinks about one move in a crowded position: %.1f ms\n", worst);
+    }
+    for (int g = 0; g < arcade::kMore; ++g) {
+        if (only >= 0 && only != g) continue;
+        Map m;
+        arcade::kMoreGame[g].build(m);
+        const Marker* spawn = m.marker("spawn");
+        check(spawn && m.nav.walkable(spawn->pos), m.name + ": there is somewhere to stand");
+        if (!spawn) continue;
+        std::unique_ptr<arcade::More> q(arcade::kMoreGame[g].make());
+        q->id = g;
+        std::vector<GameEvent> ev;
+        Rng rng(77 + g);
+        Save save;
+        arcade::Ctx c;
+        c.ev = &ev; c.rng = &rng; c.save = &save; c.dt = 1 / 60.0f;
+        size_t most = 0, folk = 0;
+        double slow = 0;
+        bool sound = true, words = true;
+        auto put = [&](const vec3& floor) { c.head = floor + Y * 0.75f; c.look = glm::angleAxis(3.14159f, Y); for (int h = 0; h < 2; ++h) { c.hands[h] = HandIn(); c.hands[h].active = true; c.hands[h].pos = c.head + vec3(h ? 0.3f : -0.3f, -0.4f, -0.2f); } };
+        auto look = [&] {
+            SceneFrame f;
+            MeshData d;
+            Builder b(&d);
+            q->draw(c, m, f, b);
+            for (const auto& v : d.v) sound &= std::isfinite(v.pos.x) && std::isfinite(v.pos.y) && std::isfinite(v.pos.z);
+            most = std::max(most, d.v.size());
+            folk = std::max(folk, f.chars.size());
+            std::string big, small;
+            q->wrist(big, small);
+            words &= !big.empty() && !small.empty() && big.size() <= 14 && small.size() <= 40 && !q->objective().empty();
+        };
+        auto run = [&](float seconds, bool plays) {
+            int n = 0;
+            for (float t = 0; t < seconds; t += c.dt, ++n) {
+                ev.clear();
+                c.grab[0] = c.grab[1] = false;
+                if (plays) q->bot(c, m);
+                const auto t0 = std::chrono::steady_clock::now();
+                q->update(c, m);
+                slow = std::max(slow, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+                c.time += c.dt;
+                for (const GameEvent& e : ev) if (e.type == GameEvent::Teleport) put(e.pos);
+                if (n % 60 == 0) look();
+                if (plays && q->phase == 1) return true;
+            }
+            return false;
+        };
+        put(spawn->pos);
+        q->enter(c, m);
+        run(45, false);
+        check(sound, m.name + ": left alone for a while, it stays in one piece");
+        put(spawn->pos);
+        q->enter(c, m);
+        check(q->phase == 0, m.name + ": it starts again");
+        const float from = c.time;
+        bool won = false;
+        int lost = 0;
+        for (int tries = 0; tries < 3 && !won; ++tries) {
+            const float t0 = c.time;
+            int was = 0;
+            while (c.time - t0 < (g == 0 ? 1500 : 600) && !won) { won = run(1, true); if (std::getenv("PARTY_LOG") && (int)(c.time - from) % 20 == 0) { std::string x, y; q->wrist(x, y); std::printf("%.0f %s | %s | %s  head %.1f %.1f %.1f hand %.1f %.1f %.1f\n", c.time - from, x.c_str(), y.c_str(), q->objective().c_str(), c.head.x, c.head.y, c.head.z, c.hands[1].pos.x, c.hands[1].pos.y, c.hands[1].pos.z); } lost += q->phase == 2 && was != 2; was = q->phase; }
+        }
+        std::printf("    %-18s won after %.0f s, %d lost; up to %zu vertices, %zu apes; slowest step %.1f ms\n", m.name.c_str(), won ? c.time - from : -1.0f, lost, most, folk, slow);
+        check(won, m.name + ": it can be won");
+        check(save.moreWins[g] == 1 && save.moreBest[g] > 0 && save.coins > 0, m.name + ": the win, the record and the coins are kept");
+        run(13, false);
+        check(q->phase == 0, m.name + ": and then there is another round");
+        check(sound && words, m.name + ": nothing drawn or written is broken");
+        check(most < 130000 && folk <= 36, m.name + ": the headset can draw it");
+        for (int w : {0, 1, 2, 9}) { put(spawn->pos); q->enter(c, m); vec3 h = c.head, a = h; q->shot(c, m, w, h, a); check(glm::length(a - h) > 0.1f, "a picture"); --g_pass; }
+    }
+    if (only >= 0) return;
+    Save a, b;
+    for (int i = 0; i < arcade::kMore; ++i) { a.moreBest[i] = 10 + i; a.moreWins[i] = i + 1; }
+    storeSave("party_test.sav", a);
+    check(loadSave("party_test.sav", b), "the save file reads back");
+    std::remove("party_test.sav");
+    bool same = true;
+    for (int i = 0; i < arcade::kMore; ++i) same &= b.moreBest[i] == a.moreBest[i] && b.moreWins[i] == a.moreWins[i];
+    check(same, "all sixteen records survive the save file");
+}
+
 int runGameTest(const char* group) {
     const std::string g = group;
     if (g.empty() || g == "maps") testMaps();
@@ -1954,6 +2085,7 @@ int runGameTest(const char* group) {
     if (g.empty() || g == "hobs") testHobs();
     if (g.empty() || g == "planets") testPlanets();
     if (g.empty() || g == "arcade") testArcade();
+    if (g.empty() || g.rfind("party", 0) == 0) testParty(g.size() > 5 ? std::atoi(g.c_str() + 5) : -1);
     std::printf("%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

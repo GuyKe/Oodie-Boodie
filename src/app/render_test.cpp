@@ -113,7 +113,7 @@ ShotStage::~ShotStage() {
     vk.destroy();
 }
 
-void buildMap(Map& m, int zone) { if (zone == 0) facility::build(m); else if (zone == Z_LOBBY) btm::buildLobby(m); else if (zone == Z_SANDBOX) btm::buildSandbox(m); else if (zone == Z_HUB) hub::build(m); else if (zone == Z_PLANETS) planets::build(m); else if (zone == Z_TOWER) arcade::Tower::build(m); else if (zone == Z_HEIST) arcade::Heist::build(m); else if (zone == Z_JUNGLE) arcade::Jungle::build(m); else if (zone == Z_BANDIT) arcade::Bandit::build(m); else if (zone == Z_SCRIBBLE) arcade::Scribble::build(m); else if (zone == Z_BONGO) arcade::Bongo::build(m); else if (zone == Z_CANOPY) arcade::Canopy::build(m); else btm::buildArena(m, zone - Z_ARENA0); }
+void buildMap(Map& m, int zone) { if (zone == 0) facility::build(m); else if (zone == Z_LOBBY) btm::buildLobby(m); else if (zone == Z_SANDBOX) btm::buildSandbox(m); else if (zone == Z_HUB) hub::build(m); else if (zone == Z_PLANETS) planets::build(m); else if (zone == Z_TOWER) arcade::Tower::build(m); else if (zone == Z_HEIST) arcade::Heist::build(m); else if (zone == Z_JUNGLE) arcade::Jungle::build(m); else if (zone == Z_BANDIT) arcade::Bandit::build(m); else if (zone == Z_SCRIBBLE) arcade::Scribble::build(m); else if (zone == Z_BONGO) arcade::Bongo::build(m); else if (zone == Z_CANOPY) arcade::Canopy::build(m); else if (zone >= Z_MORE0 && zone < Z_COUNT) arcade::kMoreGame[zone - Z_MORE0].build(m); else btm::buildArena(m, zone - Z_ARENA0); }
 
 int runBake(int argc, char** argv) {   // --bake-light <folder> [zone]
     if (argc < 1) return 1;
@@ -371,6 +371,9 @@ int runRenderScene(int argc, char** argv) {
             if (n != "hobswatch") {
                 s.tapWatch(); s.step(n == "hobsboot" ? 130 : 90 * 4);
                 if (n == "hobsgame") s.press(-0.47f, 0.095f);
+                if (n == "hobspage2" || n == "hobspage3") { s.press(1.08f, -0.295f); s.step(30); }
+                if (n == "hobspage3") { s.press(1.08f, -0.295f); s.step(30); }
+                if (n == "hobsmore") { s.press(1.08f, -0.295f); s.step(30); s.press(-0.94f, 0.095f); s.step(30); }
                 if (n == "hobsavatar") s.press(-0.20f, 0.34f);
                 s.in.hands[0].pos = s.in.head + vec3(-0.3f, -0.3f, -0.3f); s.in.hands[1].pos = s.in.head + vec3(0.3f, -0.3f, -0.3f); s.in.hands[1].rot = glm::quat(1, 0, 0, 0); s.step(3);
             }
@@ -510,6 +513,26 @@ int runRenderScene(int argc, char** argv) {
                 else view({7.25f, 0.75f, 9.0f}, {7.1f, 0.7f, 6});
             }
             s.step(thumb ? 0 : 1);
+        }
+        else if (n.rfind("more", 0) == 0) {   // more<game>_<scene>; scene 9 is the picture for the menu
+            int k = 0, which = 0;
+            if (std::sscanf(n.c_str(), "more%d_%d", &k, &which) < 1 || k < 0 || k >= arcade::kMore) { LOGE("no scene called %s", n.c_str()); return 1; }
+            s.g.travel(Z_MORE0 + k);
+            if (std::sscanf(n.c_str(), "more%*d_%d", &which) == 1 && which == 9) s.step(90 * 11); else s.step(90 * 2);   // the title has gone by then
+            arcade::Ctx c;
+            std::vector<GameEvent> ev;
+            Rng rng(5);
+            c.ev = &ev; c.rng = &rng; c.save = &s.g.save(); c.head = s.in.head; c.time = 3;
+            for (int h = 0; h < 2; ++h) c.hands[h] = s.in.hands[h];
+            vec3 head = s.in.head, at = head + s.look;
+            const glm::quat was = c.look;
+            s.g.more(k).shot(c, s.g.map(), which, head, at);
+            (void)was;
+            s.in.head = head;
+            s.look = glm::normalize(at - head);
+            for (int h = 0; h < 2; ++h) { s.in.hands[h] = c.hands[h]; s.in.hands[h].vel = vec3(0); if (which == 9) s.in.hands[h].pos = head - vec3(0, 3, 0); }
+            s.step(1);
+            s.in.head = head;
         }
         else if (n.rfind("at:", 0) == 0) { float v[6] = {}; std::sscanf(n.c_str() + 3, "%f,%f,%f,%f,%f,%f", v, v + 1, v + 2, v + 3, v + 4, v + 5); s.g.setHusk(false); s.go({v[0], v[1], v[2]}); s.look = glm::normalize(vec3(v[3], v[4], v[5]) - s.in.head); s.step(200); }
         else { LOGE("no scene called %s", n.c_str()); return 1; }

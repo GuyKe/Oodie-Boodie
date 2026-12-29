@@ -49,6 +49,7 @@ void Save::clean() {
     for (char c : name) if (((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) && n.size() < 10) n += c;
     name = n.empty() ? "APE" : n;
     for (int* v : {&deaths, &soldValue, &kills, &wins, &rounds, &bestHaul, &contract, &progress, &contracts, &notes, &buddy, &buddyOn, &buddySkin, &towerBest, &towerWins, &heistWins, &jungleBest, &jungleWins, &banditWins, &scribbleBest, &scribbleWins, &bongoBeat, &bongoWins, &bongoBest, &canopyBest, &canopyWins}) *v = std::max(0, *v);
+    for (int i = 0; i < 16; ++i) { moreBest[i] = std::max(0, moreBest[i]); moreWins[i] = std::max(0, moreWins[i]); }
     buddy = std::min(buddy, 1);
     buddyOn = buddy ? std::min(buddyOn, 1) : 0;
     buddySkin = std::min(buddySkin, kPlushieSkins - 1);
@@ -66,6 +67,7 @@ bool loadSave(const std::string& file, Save& s) {
         else if (k == "sfx") i >> s.sfx; else if (k == "comfort") i >> s.comfort; else if (k == "name") i >> s.name; else if (k == "deaths") i >> s.deaths;
         else if (k == "sold") i >> s.soldValue; else if (k == "kills") i >> s.kills; else if (k == "wins") i >> s.wins; else if (k == "rounds") i >> s.rounds; else if (k == "haul") i >> s.bestHaul; else if (k == "notes") i >> s.notes; else if (k == "early") i >> s.early; else if (k == "badge") i >> s.badge; else if (k == "buddy") i >> s.buddy; else if (k == "buddyon") i >> s.buddyOn; else if (k == "buddyskin") i >> s.buddySkin;
         else if (k == "night") i >> s.night; else if (k == "best") i >> s.best; else if (k == "gear") i >> s.gear; else if (k == "charms") i >> s.charms;
+        else if (k == "more") { int g = -1, a = 0, w = 0; i >> g >> a >> w; if (g >= 0 && g < 16) { s.moreBest[g] = a; s.moreWins[g] = w; } }
         else if (k == "scribblebest") i >> s.scribbleBest; else if (k == "scribblewins") i >> s.scribbleWins; else if (k == "bongobeat") i >> s.bongoBeat; else if (k == "bongowins") i >> s.bongoWins; else if (k == "bongobest") i >> s.bongoBest; else if (k == "canopybest") i >> s.canopyBest; else if (k == "canopywins") i >> s.canopyWins;
         else if (k == "towerbest") i >> s.towerBest; else if (k == "towerwins") i >> s.towerWins; else if (k == "heistwins") i >> s.heistWins; else if (k == "junglebest") i >> s.jungleBest; else if (k == "junglewins") i >> s.jungleWins; else if (k == "banditwins") i >> s.banditWins; else if (k == "pcdone") i >> s.pcDone; else if (k == "pcspeed") i >> s.pcSpeed; else if (k == "pcstrength") i >> s.pcStrength; else if (k == "pcpower") i >> s.pcPower; else if (k == "contract") i >> s.contract; else if (k == "progress") i >> s.progress; else if (k == "contracts") i >> s.contracts;
     }
@@ -80,6 +82,7 @@ bool storeSave(const std::string& file, const Save& s) {
           << "\nmusic " << s.music << "\nsfx " << s.sfx << "\ncomfort " << s.comfort << "\nname " << s.name << "\ndeaths " << s.deaths << "\nsold " << s.soldValue << "\nkills " << s.kills
           << "\nwins " << s.wins << "\nrounds " << s.rounds << "\nhaul " << s.bestHaul << "\ncontract " << s.contract << "\nprogress " << s.progress << "\ncontracts " << s.contracts << "\nnotes " << s.notes << "\nearly " << s.early << "\nbadge " << s.badge << "\nbuddy " << s.buddy << "\nbuddyon " << s.buddyOn << "\nbuddyskin " << s.buddySkin << "\nnight " << s.night << "\nbest " << s.best << "\ngear " << s.gear << "\ncharms " << s.charms << "\npcdone " << s.pcDone << "\npcspeed " << s.pcSpeed << "\npcstrength " << s.pcStrength << "\npcpower " << s.pcPower << "\ntowerbest " << s.towerBest << "\ntowerwins " << s.towerWins << "\nheistwins " << s.heistWins << "\njunglebest " << s.jungleBest << "\njunglewins " << s.jungleWins << "\nbanditwins " << s.banditWins
           << "\nscribblebest " << s.scribbleBest << "\nscribblewins " << s.scribbleWins << "\nbongobeat " << s.bongoBeat << "\nbongowins " << s.bongoWins << "\nbongobest " << s.bongoBest << "\ncanopybest " << s.canopyBest << "\ncanopywins " << s.canopyWins << "\n";
+        for (int g = 0; g < 16; ++g) if (s.moreBest[g] || s.moreWins[g]) f << "more " << g << " " << s.moreBest[g] << " " << s.moreWins[g] << "\n";
         f.flush();
         if (!f) return false;
     }

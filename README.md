@@ -6,7 +6,7 @@ Swing your arms to move like a gorilla. You are a legless ape.
 ## H.O.B.S.
 The game opens in the **H.O.B.S. room** (Helpful Oodie Boodie Services): an inventor's workshop over a city at night, with turning rings,
 holograms, three apes in display bays and a robot arm at the bench. Tap the watch on your left wrist with your right hand and a curved screen
-of light unfolds: **GAMES** (nine cards in two rows: Sector 9: the facility, Planets Collide and seven monkey games, each with its description and PLAY), **AVATAR** (hats, fur, monster, plushie, badge), **SETTINGS** and **STATS**.
+of light unfolds: **GAMES** (25 cards on three pages, turned with the < and > at the sides: Sector 9: the facility, Planets Collide and 23 monkey games, each with its description and PLAY), **AVATAR** (hats, fur, monster, plushie, badge), **SETTINGS** and **STATS**.
 Point and pull the trigger, or push a fingertip through a button. The watch also works in the facility's safe zone and on the Planets Collide
 rooftop, where the games page has LEAVE TO LOBBY.
 
@@ -35,6 +35,27 @@ Seven original games behind the same screen. Each has its own map; the watch sho
   babies pay and make the fire burn slower. Last five nights.
 - **Banana Bandit**: eight monkeys, one secret bandit with a sticky banana and one ranger with a coconut sling. You may be a villager,
   the bandit or the ranger. Sling the wrong monkey and you lose the sling.
+
+### Pages two and three
+
+Sixteen more, each with its own map, characters and record. They are our own takes on kinds of games, not copies.
+
+- **Banana Gambit**: chess with your hands against Professor Kong (easy, medium, hard; castling, en passant, draws).
+- **Banana Airways**: open the door, switch gravity off, throw twelve floppy passengers (with parachutes) out before landing.
+- **Portal Peel**: two portals and a blaster; send the jellies into the black hole before they eat the banana core.
+- **Cursed Knuckles**: duels with three masters. Palms together, then open them, for the great spark.
+- **Glitch Ape**: a double copies your hands; switch on the effects the judges ask for and strike the pose.
+- **Slice To Fit**: cut the jelly, then fit the pieces into the tray (12 levels).
+- **Hush**: five keys in a house with something blind in it that hears your hands.
+- **Spirit Apes**: a free-for-all in a canyon; wake a mask and its spirit fights with you.
+- **Last Battery**: your own charge runs out while you carry batteries from four lands to the lighthouse.
+- **Six Shiny Stones**: beat six guards, fill the glove, use every stone.
+- **Underroot**: five creatures under an old tree. Dodge with your heart in your hand; hit them or find out what they need. Three endings.
+- **Grandpa Grumble**: four locks, a wardrobe to hide in and a rolling pin after you.
+- **Splat Squad**: three against three with paint, first to 25.
+- **Fruit Isles**: eat a strange fruit, beat three captains, wake what sleeps under the last island.
+- **Porch Light**: a night in a cabin. The phone rings; what you do decides which of three endings you get.
+- **Pop And Plop**: pop the red blocks in the right order and keep the green one out of the water (12 levels).
 
 ## The facility
 You arrive in the **safe zone**: the atrium, the **wardrobe** (hats on stands, fur, monsters, a mirror), the **computer room**
@@ -80,7 +101,7 @@ Hands move you. Grip: hold. Trigger: press a panel you point at. B/Y: head lamp.
 
 ## Build / test
 Desktop: `mkdir build && cd build && cmake .. -G Ninja && ninja`
-Headless tests: `./oodie_boodie --game-test [maps|husk|match|misc|nights|hobs|planets|arcade]`, `./oodie_boodie --loco-test`
+Headless tests: `./oodie_boodie --game-test [maps|husk|match|misc|nights|hobs|planets|arcade|party]` (`party0` to `party15`: one game of pages two and three), `./oodie_boodie --loco-test`
 Pictures: `--render-map <zone> <out.ppm> ex ey ez ax ay az`, `--render-scene <name> <out.ppm>` (hunt, hub, hobsgames, scribble, bongo2, canopy2, hobsgame, hobsavatar, hobswatch, pchome, pcboard, pcheroes, pcfly, pcpush, pcsky, pcthumb, scare2.9, title, stalk3, bite1.0, closing3, behind, words, escape, wardrobe, statue, lobby, rip0, corpse4, own, at:x,y,z,tx,ty,tz, ...)
 After changing a map's shape or lamps, bake its light: `./oodie_boodie --bake-light ../assets/light [zone]`, then build again.
 Android (Quest): `cd android && ./gradlew assembleDebug`

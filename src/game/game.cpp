@@ -27,9 +27,11 @@ void Game::init(const Save& s, uint32_t seed, bool startInHub) {
         arcade::Scribble::build(shared[Z_SCRIBBLE]);
         arcade::Bongo::build(shared[Z_BONGO]);
         arcade::Canopy::build(shared[Z_CANOPY]);
+        for (int k = 0; k < arcade::kMore; ++k) arcade::kMoreGame[k].build(shared[Z_MORE0 + k]);
         for (int k = 0; k < btm::kMaps; ++k) btm::buildArena(shared[Z_ARENA0 + k], k);
     }
     maps_ = shared;
+    for (int k = 0; k < arcade::kMore; ++k) { more_[k].reset(arcade::kMoreGame[k].make()); more_[k]->id = k; }
     for (int z = 0; z < Z_COUNT; ++z) for (Door& d : maps_[z].doors) d.open = d.kind == DOOR_OPEN ? 1.0f : 0.0f;
     items_.fill(maps_[0], rng_);
     husk_.reset(maps_[0], rng_, maps_[0].marker("spawn")->pos);
@@ -63,6 +65,7 @@ bool Game::takeDoors(std::vector<vec3>& p, std::vector<uint32_t>& idx) {
     MeshData none;
     Builder b(&none);
     for (const Door& d : maps_[zone_].doors) drawDoor(b, d, true);
+    if (const arcade::Mini* g = mini(zone_)) g->walls(b);
     p.clear();
     idx.clear();
     static const int f[6][4] = {{0, 1, 3, 2}, {4, 6, 7, 5}, {0, 4, 5, 1}, {2, 3, 7, 6}, {0, 2, 6, 4}, {1, 5, 7, 3}};
@@ -926,7 +929,21 @@ void Game::hud(Builder& b, float t) {
     vec3 f = flat(look);
     f = glm::length(f) > 0.1f ? glm::normalize(f) : vec3(0, 0, 1);
     const vec3 r(-f.z, 0, f.x);
-    if (sayT_ > 0 && !caught()) b.text(say_, in_.head + f * 1.5f - Y * 0.24f, r, Y, std::min(0.046f, 1.5f / std::max(1.0f, Builder::textWidth(say_, 1.0f))), vec3(1, 0.93f, 0.8f) * std::min(1.0f, sayT_ * 2), 0.8f);
+    if (sayT_ > 0 && !caught()) {   // long ones in two or three lines; it closes up at the end
+        const int rows = say_.size() > 104 ? 3 : say_.size() > 52 ? 2 : 1;
+        std::string line[3];
+        size_t from = 0;
+        for (int i = 0; i < rows; ++i) {
+            size_t to = say_.size();
+            if (i + 1 < rows) { const size_t want = from + (say_.size() - from) / (rows - i), a = say_.rfind(' ', want), z = say_.find(' ', want); to = a != std::string::npos && a > from && (z == std::string::npos || want - a <= z - want) ? a : z == std::string::npos ? say_.size() : z; }
+            line[i] = say_.substr(from, to - from);
+            from = std::min(say_.size(), to + 1);
+        }
+        float h = 0.046f;
+        for (const std::string& q : line) h = std::min(h, 1.5f / std::max(1.0f, Builder::textWidth(q, 1.0f)));
+        const float open = std::min(1.0f, sayT_ * 5);
+        for (int i = 0; i < rows; ++i) if (!line[i].empty()) b.text(line[i], in_.head + f * 1.5f - Y * (0.24f + 1.5f * h * i), r, Y * std::max(0.02f, open), h, vec3(1, 0.93f, 0.8f), 0.8f);
+    }
     if (coinFx_ > 0) { const vec3 d = flatDir(in_.head, coinPos_); b.text(coinText_, coinPos_ + Y * (0.35f * (1.6f - coinFx_)), vec3(-d.z, 0, d.x), Y, 0.13f, amber, 2.5f); }
     // a small display on the back of the left wrist
     if (zone_ == Z_HUB || (zone_ == Z_PLANETS && !pc_.flying)) watch(b);
@@ -936,7 +953,6 @@ void Game::hud(Builder& b, float t) {
         if (in_.hands[0].active) {
             std::string big, small;
             mini(zone_)->wrist(big, small);
-            const glm::mat3 h = basisFromGrip(in_.hands[0].rot, 0);
             const vec3 p = watchPos() + Y * 0.085f, to = flatDir(in_.head, p), side(-to.z, 0, to.x);
             b.text(big, p + Y * 0.012f, side, Y, 0.022f, amber, 1.8f);
             b.text(small, p - Y * 0.016f, side, Y, 0.0115f, vec3(0.95f), 1.2f);

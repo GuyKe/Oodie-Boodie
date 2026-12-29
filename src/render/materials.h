@@ -16,7 +16,7 @@ enum DecalLayer : uint8_t {
     D_THUMB, D_PANE, D_THUMB2,
     D_THUMB3, D_THUMB4, D_THUMB5, D_THUMB6,
     D_CLOUDS, D_HALO, D_NEBULA,
-    D_THUMB7, D_THUMB8, D_THUMB9,   // a picture of the facility, and the pane of a hologram
+    D_THUMB7, D_THUMB8, D_THUMB9, D_MORE0, D_MORE15 = D_MORE0 + 15,   // a picture of the facility, and the pane of a hologram
     D_COUNT,
     D_FONT = 255   // glyphs come from the distance-field font instead
 };

@@ -48,7 +48,7 @@ void Monkey::draw(SceneFrame& s, Builder& b, const Map& m, float t, const vec3& 
     if (hat) { auto q = b.with(rig.hatFrame(pose)); drawHat(b, hat, t); }
 }
 
-void ape(SceneFrame& s, Builder& b, const Map& m, float t, const ApeLook& q) {
+vec3 ape(SceneFrame& s, Builder& b, const Map& m, float t, const ApeLook& q) {
     const Rig& rig = Rig::get(MODEL_PLAYER);
     RigInput in;
     const float k = q.scale;
@@ -74,6 +74,7 @@ void ape(SceneFrame& s, Builder& b, const Map& m, float t, const ApeLook& q) {
     d.radius = 2.2f * k;
     s.chars.push_back(d);
     if (q.hat) { auto f = b.with(rig.hatFrame(p)); drawHat(b, q.hat, t); }
+    return rig.headTop(p);
 }
 void daylight(SceneFrame& s, const vec3& mid, const vec3& col, float power) {
     DynLight& l = s.lights[2];

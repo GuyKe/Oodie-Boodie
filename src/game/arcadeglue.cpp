@@ -31,7 +31,8 @@ void Game::arcadeUpdate(float dt) {
     arcadeTrigger_ = pull;
     arcade::Mini* g = mini(zone_);
     if (travel_ < 0) g->update(c, maps_[zone_]);
+    if (arcadeWalls_ != g->wallsNow) { arcadeWalls_ = g->wallsNow; doorsDirty_ = true; }
     arcadeApply(c);
-    const int want = g->band() ? MUS_NONE : g->tense() ? MUS_CHASE : zone_ == Z_JUNGLE ? MUS_BASE : MUS_GAMES;
+    const int want = g->band() ? MUS_NONE : g->tense() ? MUS_CHASE : zone_ == Z_JUNGLE ? MUS_BASE : g->tune();
     if (music_ != want) { music_ = want; ev_.push_back({GameEvent::Music, want}); }
 }

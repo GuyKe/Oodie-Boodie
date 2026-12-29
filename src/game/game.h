@@ -1,6 +1,8 @@
 #pragma once
+#include <memory>
 #include "game/ambient.h"
 #include "game/arcade.h"
+#include "game/party.h"
 #include "game/fright.h"
 #include "game/husk.h"
 #include "game/stalker.h"
@@ -12,8 +14,8 @@
 #include "game/things.h"
 #include "game/ui.h"
 
-enum Zone { Z_FACILITY, Z_LOBBY, Z_ARENA0, Z_ARENA1, Z_ARENA2, Z_SANDBOX, Z_HUB, Z_PLANETS, Z_TOWER, Z_HEIST, Z_JUNGLE, Z_BANDIT, Z_SCRIBBLE, Z_BONGO, Z_CANOPY, Z_COUNT };
-inline bool arcadeZone(int z) { return z >= Z_TOWER && z <= Z_CANOPY; }
+enum Zone { Z_FACILITY, Z_LOBBY, Z_ARENA0, Z_ARENA1, Z_ARENA2, Z_SANDBOX, Z_HUB, Z_PLANETS, Z_TOWER, Z_HEIST, Z_JUNGLE, Z_BANDIT, Z_SCRIBBLE, Z_BONGO, Z_CANOPY, Z_MORE0, Z_COUNT = Z_MORE0 + 16 };   // Z_MORE0..: the sixteen of party.h
+inline bool arcadeZone(int z) { return z >= Z_TOWER && z < Z_COUNT; }
 
 // The whole game above the engine. It never touches Vulkan calls, OpenXR or the sound device: it gets hands and a head, and
 // hands back events, a picture description and collision meshes.
@@ -71,6 +73,7 @@ public:
     bool hobsOpen() const { return hobs_.open; }
     bool hobsBooting() const { return hobs_.open && hobs_.t < hobs_.boot; }
     int hobsPage() const { return hobs_.page; }
+    int hobsLeaf() const { return hobs_.leaf; }
     int hobsGame() const { return hobs_.game; }
     bool watchUsable() const { return zone_ == Z_HUB || arcadeZone(zone_) || (zone_ == Z_PLANETS && !pc_.flying) || (zone_ == Z_FACILITY && !danger() && !caught()); }
     glm::vec3 watchPos() const;                              // on the back of the left wrist
@@ -81,10 +84,12 @@ public:
     arcade::Heist& heist() { return heist_; }
     arcade::Jungle& jungle() { return jungle_; }
     arcade::Bandit& bandit() { return bandit_; }
-    arcade::Mini* mini(int z) { return z == Z_TOWER ? (arcade::Mini*)&tower_ : z == Z_HEIST ? (arcade::Mini*)&heist_ : z == Z_JUNGLE ? (arcade::Mini*)&jungle_ : z == Z_BANDIT ? (arcade::Mini*)&bandit_ : z == Z_SCRIBBLE ? (arcade::Mini*)&scribble_ : z == Z_BONGO ? (arcade::Mini*)&bongo_ : z == Z_CANOPY ? (arcade::Mini*)&canopy_ : nullptr; }
+    arcade::Mini* mini(int z) { return z == Z_TOWER ? (arcade::Mini*)&tower_ : z == Z_HEIST ? (arcade::Mini*)&heist_ : z == Z_JUNGLE ? (arcade::Mini*)&jungle_ : z == Z_BANDIT ? (arcade::Mini*)&bandit_ : z == Z_SCRIBBLE ? (arcade::Mini*)&scribble_ : z == Z_BONGO ? (arcade::Mini*)&bongo_ : z == Z_CANOPY ? (arcade::Mini*)&canopy_ : z >= Z_MORE0 && z < Z_COUNT ? (arcade::Mini*)more_[z - Z_MORE0].get() : nullptr; }
     arcade::Scribble& scribble() { return scribble_; }
     arcade::Bongo& bongo() { return bongo_; }
     arcade::Canopy& canopy() { return canopy_; }
+    arcade::More& more(int k) { return *more_[k]; }
+    std::unique_ptr<arcade::More> more_[arcade::kMore];
     // Planets Collide (planetsplay.cpp)
     struct Pc {
         enum State { NONE, RUN, WON, LOST };
@@ -141,6 +146,7 @@ private:
     arcade::Bongo bongo_;
     arcade::Canopy canopy_;
     bool arcadeGrip_[2] = {}, arcadeTrigger_ = false;
+    int arcadeWalls_ = 0;
     void planetsEnter();
     void planetsUpdate(float dt);                            // flying comes first: it moves the head and hands
     void planetsPanels();
@@ -212,7 +218,8 @@ private:
     std::string card_, cardSub_;
     glm::vec3 cardCol_{1}, blip_[4]{};
     struct Hobs {
-        bool open = false, booted = false, everOpened = false, armed = true;
+        bool open = false, booted = false, everOpened = false, armed = true, turned = false;   // turned: they know there are more pages
+        int leaf = 0;
         int page = HOBS_GAMES, game = 0;
         float t = 0, boot = 3.0f, yaw = 0, hintT = 2.0f;
         glm::vec3 axis{0};                    // the screen is part of a cylinder round this upright line
