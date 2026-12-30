@@ -10,63 +10,14 @@ using glm::vec2;
 using glm::vec3;
 static const vec3 Y(0, 1, 0);
 namespace {
-struct Listing { int zone, thumb; const char* name; const char* line1; const char* line2; const char* about[8]; };
-#define MORE(k) Z_MORE0 + k, D_MORE0 + k
+struct Listing { int zone, thumb; const char* name; const char* about[8]; };
 const Listing kGames[] = {
-    {Z_FACILITY, D_THUMB, "SECTOR 9: THE FACILITY", "SECTOR 9", "THE FACILITY",
+    {Z_FACILITY, D_THUMB, "SECTOR 9: THE FACILITY",
      {"The power is out in an abandoned", "research station, and something", "blind is listening for your hands.", "", "Find three fuses, power the reactor", "and run. Sell what you dig up.", "Dress your ape. Or be the monster.", "5 nights  -  1 player  -  scary"}},
-    {Z_PLANETS, D_THUMB2, "PLANETS COLLIDE", "PLANETS", "COLLIDE",
-     {"You are a hero who can fly, and", "worlds are falling into each other.", "Push one away, or smash it.", "", "Spend rewards on speed and strength.", "Borrow powers from other heroes.", "The deeper you go, the bigger they get.", "6 missions  -  1 player  -  flying"}},
-    {Z_SCRIBBLE, D_THUMB7, "SCRIBBLE BEAST", "SCRIBBLE", "BEAST",
-     {"Draw a monster on the paper.", "Then it climbs off the page and", "comes after you.", "", "The colours you pick decide what", "it can do. Run through the notebook,", "find the rubbers and rub it out!", "1 player  -  drawing  -  chase"}},
-    {Z_BONGO, D_THUMB8, "BONGO BATTLE", "BONGO", "BATTLE",
-     {"Three rivals, three songs and four", "drums hanging right in front of you.", "They play a tune. You play it back.", "", "Slap each drum as the fruit lands.", "Keep the crowd on your side.", "Beat one to meet the next.", "1 player  -  music  -  3 songs"}},
-    {Z_CANOPY, D_THUMB9, "CANOPY DEFENSE", "CANOPY", "DEFENSE",
-     {"Beetles are marching on the banana", "stash. Pick up little monkeys and", "stand them along the trail.", "", "Drop two of a kind together and", "they become a stronger one.", "You can slap the bugs yourself.", "10 waves  -  1 player  -  strategy"}},
-    {Z_TOWER, D_THUMB3, "VINE TOWER", "VINE", "TOWER",
-     {"A giant tree, and a golden banana", "at the very top of it.", "Climb round and round with your hands.", "", "Mind the thorns, the swinging vines", "and the falling coconuts.", "Banana flags save your place.", "1 player  -  climbing  -  beat your time"}},
-    {Z_HEIST, D_THUMB4, "BANANA HEIST", "BANANA", "HEIST",
-     {"Buy banana idols off the belt and", "stand them in your den: they earn.", "Rob the neighbours. Slap a thief.", "", "Lock your den when they get close.", "Rarer idols earn far more.", "First monkey to 10000 wins.", "1 player vs 3 bots  -  sneaky"}},
-    {Z_JUNGLE, D_THUMB5, "JUNGLE NIGHTS", "JUNGLE", "NIGHTS",
-     {"Keep the campfire fed, and stay in", "its light when the sun goes down.", "Something is walking out there.", "", "Find the two lost babies.", "Eat fruit to get your hearts back.", "Last five nights.", "1 player  -  survival  -  scary"}},
-    {Z_BANDIT, D_THUMB6, "BANANA BANDIT", "BANANA", "BANDIT",
-     {"Eight monkeys. One of them is the", "bandit, splatting the others.", "One ranger has a coconut sling.", "", "You could be any of them.", "Collect bananas, watch your back,", "and never sling the wrong monkey.", "1 player vs 7 bots  -  mystery"}},
-    {MORE(0), "BANANA GAMBIT", "BANANA", "GAMBIT",
-     {"Chess against Professor Kong, who", "has never lost and never shuts up.", "Pick the pieces up with your hands.", "", "Easy, medium or hard.", "All the real rules are there.", "Take the banana king!", "1 player  -  board game  -  clever"}},
-    {MORE(1), "BANANA AIRWAYS", "BANANA", "AIRWAYS",
-     {"The world's worst airline. Floppy", "passengers, and a door that opens.", "Grab them and throw them out!", "", "They have parachutes. Mostly.", "Pull the levers: gravity off,", "bumps on. Do not fall out yourself.", "1 player  -  ragdolls  -  silly"}},
-    {MORE(2), "PORTAL PEEL", "PORTAL", "PEEL",
-     {"Three-eyed jellies are pouring out", "of rifts to eat your moon base.", "Right hand: blaster.", "", "Left hand: portals. Put one in", "their way and one over the pit,", "or jump through yourself.", "8 waves  -  1 player  -  shooting"}},
-    {MORE(3), "CURSED KNUCKLES", "CURSED", "KNUCKLES",
-     {"Fight the three masters of a temple", "in the clouds with bare hands", "and cursed energy.", "", "Slap, throw sparks, press your palms", "together for the great blast.", "Fill the bar: open your own world.", "1 player  -  fighting  -  powers"}},
-    {MORE(4), "GLITCH APE", "GLITCH", "APE",
-     {"A dressing room with a loose wire.", "Rocket hands, wings, a mini me,", "ghosts, rainbows and glitches.", "", "Three judges call out what they", "want to see. Switch it on and", "strike the pose in time.", "5 rounds  -  1 player  -  dressing up"}},
-    {MORE(5), "SLICE TO FIT", "SLICE", "TO FIT",
-     {"These jellies are the wrong shape", "for the tray. You have a knife.", "They are not happy about it.", "", "Swipe to slice, grip to move.", "Fill the tray exactly, with", "as few cuts as you can.", "12 levels  -  1 player  -  puzzle"}},
-    {MORE(6), "HUSH", "HUSH", "",
-     {"Mister Hush cannot see you in the", "dark, but he can hear your hands.", "Move slowly. Put them down softly.", "", "Find the five music box keys,", "wind the box and slip out.", "Throw a tin to fool him.", "1 player  -  scary  -  very quiet"}},
-    {MORE(7), "SPIRIT APES", "SPIRIT", "APES",
-     {"Break an idol and an ape made of", "light steps out and fights for you.", "Which one? That is luck.", "", "A drummer, a clock that stops time,", "a bomb and a magnet. Five rivals", "have spirits too.", "First to 10  -  vs 5 bots  -  fighting"}},
-    {MORE(8), "LAST BATTERY", "LAST", "BATTERY",
-     {"You run on batteries, and yours is", "nearly flat. Explore four lands", "and bring back what you find.", "", "Feed the lighthouse to win,", "or yourself to stay awake.", "The best ones lie far away.", "1 player  -  exploring  -  collecting"}},
-    {MORE(9), "SIX SHINY STONES", "SIX SHINY", "STONES",
-     {"Six stones on a floating island,", "each with its own stone guard.", "Each gives your glove a power.", "", "Fire, ice, wind, thunder, time", "and growing. When you have all six,", "snap your fingers.", "1 player  -  powers  -  one big snap"}},
-    {MORE(10), "UNDERROOT", "UNDERROOT", "",
-     {"You fell down a hole under the old", "tree. Everyone down here wants", "to fight. Do you?", "", "Hold your heart in your hand and", "dodge. Hit them, or find out what", "they need and let them go.", "5 fights  -  2 endings  -  story"}},
-    {MORE(11), "GRANDPA GRUMBLE", "GRANDPA", "GRUMBLE",
-     {"You are locked in Grandpa Grumble's", "house, and he has a rolling pin.", "He sees very well.", "", "Find the keys, open the chests,", "undo four locks on the front door.", "Do not get caught three times.", "1 player  -  escape  -  scary"}},
-    {MORE(12), "SPLAT SQUAD", "SPLAT", "SQUAD",
-     {"Red against blue, four on each side,", "and everyone has a paint blaster.", "", "", "Hide, aim, splat. Your blaster gets", "better with every three splats.", "First team to 25.", "1 player + 3 vs 4 bots  -  shooting"}},
-    {MORE(13), "FRUIT ISLES", "FRUIT", "ISLES",
-     {"Eat a strange fruit and get a", "strange power. Then sail for", "treasure: three islands, each with", "a gang and a captain.", "", "Level up as you go. Something with", "three heads lives on the last one.", "1 player  -  adventure  -  bosses"}},
-    {MORE(14), "PORCH LIGHT", "PORCH", "LIGHT",
-     {"A night alone in a cabin. The", "pizza is late. The phone rings.", "Somebody is on the porch.", "", "A story you play. What you do", "decides how it ends.", "Do not open the door. Or do.", "3 endings  -  1 player  -  scary story"}},
-    {MORE(15), "POP AND PLOP", "POP AND", "PLOP",
-     {"Red boxes are bad. Pop them.", "The little green ape must stay", "on his feet.", "", "Point and pull the trigger, or", "slap them. Mind what falls.", "", "12 levels  -  1 player  -  puzzle"}},
+    {Z_MONK, D_THUMB2, "MONK GAMES",
+     {"720 monkeys, 720 bunks and one", "very large ball of bananas.", "Get your number and settle in.", "", "Climb the bunks, find the golden", "bananas, start a pillow fight.", "The first game is coming soon.", "the lobby is open  -  1 player"}},
 };
-#undef MORE
-constexpr int kRow = 5, kPage = 9, kGameCount = (int)(sizeof kGames / sizeof kGames[0]);
-int gameOfZone(int z) { for (int i = 0; i < kGameCount; ++i) if (kGames[i].zone == z) return i; return 0; }
+constexpr int kGameCount = (int)(sizeof kGames / sizeof kGames[0]);
 }  // namespace
 static constexpr float kR = 1.25f, kHalfW = 1.0f, kHalfH = 0.56f;   // radius, half the arc length and half the height
 static const vec3 cyan(0.3f, 0.85f, 1.0f), violet(0.65f, 0.45f, 1.0f), green(0.35f, 1.0f, 0.55f), amber(1.0f, 0.72f, 0.28f), red(1.0f, 0.3f, 0.25f), grey(0.62f, 0.72f, 0.8f), white(0.94f, 0.98f, 1.0f);
@@ -86,8 +37,8 @@ void Game::hobsOpenNow() {
     hobs_.t = 0;
     hobs_.boot = hobs_.booted ? 0.7f : 3.0f;   // the long greeting once, then just a blink
     hobs_.page = HOBS_GAMES;
-    hobs_.game = gameOfZone(zone_);
-    hobs_.leaf = hobs_.game / kPage;
+    hobs_.game = 0;
+    for (int i = 0; i < kGameCount; ++i) if (kGames[i].zone == zone_) hobs_.game = i;
     const vec3 look = in_.look * vec3(0, 0, 1);
     hobs_.yaw = glm::length(flat(look)) > 0.2f ? yawOf(look) : meYaw_;
     hobs_.axis = {in_.head.x, std::max(in_.head.y + 0.08f, kHalfH + 0.06f), in_.head.z};
@@ -151,13 +102,11 @@ void Game::hobsUpdate(float dt, HandIn ui[2]) {
         } else if (depth > kR + 0.08f) continue;
         hobs_.u[k] = kR * std::atan2(glm::dot(at, right), glm::dot(at, f));
         hobs_.v[k] = at.y;
-        hobs_.hit[k] = std::fabs(hobs_.u[k]) < hobsHalfWidth() && std::fabs(hobs_.v[k]) < kHalfH;
+        hobs_.hit[k] = std::fabs(hobs_.u[k]) < kHalfW && std::fabs(hobs_.v[k]) < kHalfH;
         if (poke && hobs_.hit[k]) hobs_.click[k] = true;
         if (hobs_.hit[k]) ui[k].trigger = 0;   // whatever hangs behind the screen is not being pressed
     }
 }
-
-float Game::hobsHalfWidth() const { return hobs_.page == HOBS_GAMES && hobs_.t >= hobs_.boot ? 1.22f : kHalfW; }
 
 // ---------------------------------------------------------------------------------------------- drawing on the curve
 void Game::hobsRect(Builder& b, float u, float v, float w, float h, int layer, const vec3& col, float alpha, float lift, float glow, glm::vec4 uv, int flags) const {
@@ -202,12 +151,9 @@ bool Game::hobsButton(Builder& b, float u, float v, float w, float h, const std:
 
 bool Game::hobsCard(Builder& b, float u, float v, int game) {
     const Listing& g = kGames[game];
-    const bool here = zone_ == g.zone;
-    const bool hit = hobsButton(b, u, v, 0.455f, 0.375f, "", here ? green : cyan);
-    hobsRect(b, u, v + 0.052f, 0.43f, 0.243f, g.thumb, vec3(1), 1, 0.010f, 0.1f);
-    const std::string name = std::string(g.line1) + (*g.line2 ? " " : "") + g.line2;
-    hobsText(b, u, v - 0.105f, std::min(0.036f, 0.036f * 0.43f / Builder::textWidth(name, 0.036f)), name, white, 0, 0.9f, 0.016f);
-    if (here) hobsText(b, u, v - 0.155f, 0.024f, "you are here", green, 0, 0.9f, 0.016f);
+    const bool here = zone_ == g.zone, hit = hobsButton(b, u, v, 0.92f, 0.60f, "", here ? green : cyan);
+    hobsRect(b, u, v + 0.035f, 0.86f, 0.485f, g.thumb, vec3(1), 1, 0.010f, 0.1f);
+    hobsText(b, u, v - 0.252f, 0.042f, here ? std::string(g.name) + "  (HERE)" : std::string(g.name), here ? green : white, 0, 0.9f, 0.016f);
     return hit;
 }
 void Game::hobsPanels(Builder& b) {
@@ -215,11 +161,10 @@ void Game::hobsPanels(Builder& b) {
     hobs_.id = 0;
     const float grow = smooth01(hobs_.t / 0.28f);   // it unfolds from a line
     if (grow < 1) { hobsRect(b, 0, 0, 2 * kHalfW * grow, 0.02f + 2 * kHalfH * grow * grow, D_PANE, cyan, 0.5f, 0, 0.6f); return; }
-    const float wide = hobsHalfWidth();
-    for (int i = 0; i < 2; ++i) hobsRect(b, 0, 0, 2 * wide, 2 * kHalfH, D_PANE, vec3(0.03f, 0.11f, 0.20f), 0.90f, -0.001f * i);   // twice: nearly solid
+    for (int i = 0; i < 2; ++i) hobsRect(b, 0, 0, 2 * kHalfW, 2 * kHalfH, D_PANE, vec3(0.03f, 0.11f, 0.20f), 0.90f, -0.001f * i);   // twice: nearly solid
     for (int e = -1; e <= 1; e += 2) {
-        hobsRect(b, 0, e * kHalfH, 2 * wide, 0.012f, D_PANE, e > 0 ? cyan : violet, 1, 0.004f, 1.6f);
-        hobsRect(b, e * wide, 0, 0.012f, 2 * kHalfH, D_PANE, cyan, 1, 0.004f, 1.6f);
+        hobsRect(b, 0, e * kHalfH, 2 * kHalfW, 0.012f, D_PANE, e > 0 ? cyan : violet, 1, 0.004f, 1.6f);
+        hobsRect(b, e * kHalfW, 0, 0.012f, 2 * kHalfH, D_PANE, cyan, 1, 0.004f, 1.6f);
     }
     if (hobs_.t < hobs_.boot) {   // starting up
         const float k = std::clamp((hobs_.t - 0.28f) / std::max(0.1f, hobs_.boot - 0.45f), 0.0f, 1.0f);
@@ -241,30 +186,15 @@ void Game::hobsPanels(Builder& b) {
         if (hobsButton(b, -0.60f + i * 0.40f, 0.34f, 0.37f, 0.085f, tabs[i], cyan, true, hobs_.page == page[i] || (i == 0 && hobs_.page == HOBS_GAME))) hobs_.page = page[i];
 
     if (hobs_.page == HOBS_GAMES) {
-        const int pages = (kGameCount + kPage - 1) / kPage, shown = std::clamp(hobs_.leaf, 0, pages - 1), first = shown * kPage, here = std::min(kPage, kGameCount - first);
-        for (int i = 0; i < here; ++i) {   // five above, the rest below
-            const int row = i / kRow, n = std::min(kRow, here - row * kRow);
-            if (hobsCard(b, (i % kRow - (n - 1) / 2.0f) * 0.47f, row ? -0.295f : 0.095f, first + i)) { hobs_.game = first + i; hobs_.page = HOBS_GAME; }
-        }
-        if (hobsButton(b, -1.08f, -0.295f, 0.22f, 0.22f, "<", violet)) hobs_.leaf = (shown + pages - 1) % pages;
-        if (hobsButton(b, 1.08f, -0.295f, 0.22f, 0.22f, ">", violet, true, !hobs_.turned)) { hobs_.leaf = (shown + 1) % pages; hobs_.turned = true; }
-        hobsText(b, 0, -0.522f, 0.028f, "pick a game   -   page " + std::to_string(shown + 1) + " of " + std::to_string(pages), grey * 0.8f);
+        for (int i = 0; i < kGameCount; ++i) if (hobsCard(b, (i - (kGameCount - 1) / 2.0f) * 0.96f, -0.05f, i)) { hobs_.game = i; hobs_.page = HOBS_GAME; }
+        hobsText(b, 0, -0.45f, 0.030f, "pick a game", grey * 0.8f);
     } else if (hobs_.page == HOBS_GAME) {
-        const Listing& g = kGames[std::clamp(hobs_.game, 0, kGameCount - 1)];
+        const Listing& g = kGames[hobs_.game];
         hobsRect(b, -0.43f, -0.04f, 0.94f, 0.53f, g.thumb, vec3(1), 1, 0.006f, 0.1f);
         hobsText(b, 0.09f, 0.20f, 0.046f, g.name, cyan, 1, 1.2f);
         for (int i = 0; i < 8; ++i) if (*g.about[i]) hobsText(b, 0.09f, 0.11f - i * 0.052f, 0.030f, g.about[i], i == 7 ? amber : white, 1);
         if (zone_ != g.zone) {
             if (hobsButton(b, 0.54f, -0.405f, 0.80f, 0.14f, "PLAY", green, true, true)) { sfx(ev_, SND_LEVELUP, hobsPoint(0.5f, -0.4f), 0.6f); hobsClose(); travel(g.zone); return; }
-        } else if (arcadeZone(zone_)) {
-            if (hobsButton(b, 0.54f, -0.405f, 0.80f, 0.14f, "START AGAIN", amber, true, true)) {
-                hobsClose();
-                arcade::Ctx a = arcadeCtx(0);
-                a.teleport(maps_[zone_].marker("spawn")->pos);
-                mini(zone_)->enter(a, maps_[zone_]);
-                arcadeApply(a);
-                return;
-            }
         } else hobsButton(b, 0.54f, -0.405f, 0.80f, 0.14f, "YOU ARE IN THIS GAME", green, false);
         if (hobsButton(b, -0.70f, -0.405f, 0.40f, 0.11f, "BACK", cyan)) hobs_.page = HOBS_GAMES;
         if (zone_ != Z_HUB && hobsButton(b, -0.19f, -0.405f, 0.54f, 0.11f, "LEAVE TO LOBBY", red)) { hobsClose(); travel(Z_HUB); return; }

@@ -142,6 +142,36 @@ void Rig::pose(const RigInput& in, RigPose& out) const {
 
 vec3 Rig::tip(const RigPose& p, int h) const { return needle_ && h == 1 ? vec3(p.world[hand_[1]] * glm::vec4(tip_, 1)) : point(p, hand_[h]); }
 mat4 Rig::badgeFrame(const RigPose& p) const { return p.world[chest_] * glm::translate(mat4(1), vec3(0.07f, 0, front_ - m_.bones[chest_].head.z + 0.004f)); }
+Rig::Shell Rig::shell(bool head, float y0, float y1, int rings, int segs) const {
+    Shell s;
+    s.rings = rings;
+    s.segs = segs;
+    s.r.assign((size_t)rings * segs, 0);
+    const vec3 o = m_.bones[head ? head_ : chest_].head;
+    const float band = (y1 - y0) / (rings - 1);
+    std::vector<vec3> mine;
+    for (const SkinVertex& v : m_.v) {
+        int j = 0;
+        for (int k = 1; k < 4; ++k) if (v.weights[k] > v.weights[j]) j = k;
+        const int part = part_[v.joints[j]];
+        if (head ? part == PART_HEAD : (part == PART_UPPER || part == PART_LOWER)) mine.push_back(v.pos - o);
+    }
+    for (int i = 0; i < rings; ++i) {
+        const float y = y0 + band * i;
+        vec3 lo(9), hi(-9);
+        for (const vec3& p : mine) if (std::fabs(p.y - y) < band) { lo = glm::min(lo, p); hi = glm::max(hi, p); }
+        const vec3 c = hi.x < lo.x ? vec3(0, y, 0) : vec3(0, y, (lo.z + hi.z) / 2);
+        s.mid.push_back(c);
+        float* r = &s.r[(size_t)i * segs];
+        for (const vec3& p : mine) {
+            if (std::fabs(p.y - y) > band * 0.75f) continue;
+            const float d = std::hypot(p.x, p.z - c.z), a = std::atan2(p.x, p.z - c.z) / 6.2831853f * segs;
+            for (int k = -1; k <= 1; ++k) { const int q = ((int)std::floor(a + 0.5f) + k + 2 * segs) % segs; r[q] = std::max(r[q], d * (k ? 0.96f : 1.0f)); }
+        }
+        for (int pass = 0; pass < segs; ++pass) for (int q = 0; q < segs; ++q) if (r[q] <= 0) r[q] = std::max(r[(q + 1) % segs], r[(q + segs - 1) % segs]) * 0.97f;
+    }
+    return s;
+}
 vec3 Rig::wound(const RigPose& p, int part) const {
     switch (part) {
     case PART_HEAD: return vec3(p.world[neck_][3]);

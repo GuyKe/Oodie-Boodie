@@ -28,15 +28,11 @@ enum SoundId {
     SND_DRIP, SND_SQUEAK, SND_FLIES, SND_CRUNCH, SND_TEAR,
     // the dark
     SND_WHISPER, SND_STINGER, SND_BREAKER, SND_GIGGLE, SND_SIREN, SND_RUMBLE, SND_SWELL, SND_MOAN,
-    // the monkey games
-    SND_BONGO, SND_TOCK, SND_SCRIBBLE, SND_POP, SND_BOING,
-    SND_BAND0, SND_BAND1, SND_BAND2, SND_BAND3, SND_BAND4, SND_BAND5,   // two bars of each song's band, parts A and B: built with the music
     SND_COUNT
 };
-enum MusicId { MUS_NONE = -1, MUS_HUB = 0, MUS_BASE, MUS_HUNT, MUS_CHASE, MUS_BACKROOMS, MUS_GAMES, MUS_MONSTER, MUS_ARENA, MUS_COUNT };
+enum MusicId { MUS_NONE = -1, MUS_HUB = 0, MUS_BASE, MUS_HUNT, MUS_CHASE, MUS_BACKROOMS, MUS_GAMES, MUS_MONSTER, MUS_ARENA, MUS_MONK, MUS_COUNT };
 
 SoundData makeSfx(int id);       // the synthesised effects
-SoundData makeBand(int song, int part);
 SoundData makeMusic(int id);     // the synthesised loops (a few seconds of CPU each: the app builds them on a background thread)
 
 // Mixer + output. On Android the output is an AAudio stream; elsewhere there is no device, but mix() still works
@@ -79,7 +75,6 @@ private:
     SoundData sounds_[SND_COUNT];
     Track tracks_[MUS_COUNT];
     std::atomic<bool> musicReady_[MUS_COUNT] = {};
-    std::atomic<bool> bandReady_[SND_COUNT - SND_BAND0] = {};
     std::vector<Voice> voices_;
     std::mutex mu_;
     std::thread decoder_;

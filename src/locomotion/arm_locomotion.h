@@ -46,9 +46,6 @@ public:
     void setFreeHands(bool f);
     bool freeHands() const { return free_; }
     void walk(const glm::vec3& delta, float dt) { moveBody(delta, dt); }
-    // Flying: neither the hands, gravity nor walls have any say; the game moves the rig with shift().
-    void setFlying(bool f);
-    bool flying() const { return flying_; }
     // Throws the body (a grappling hook): hands let go of whatever they touch and gravity takes over.
     void launch(const glm::vec3& v) { vel_ = v; for (int h = 0; h < 2; ++h) { wasTouching_[h] = false; lastHand_[h] = curHand(h); } keepHandsAboveFloor(); }
     // Moves the whole rig (and whatever the hands are stuck to) by d: the ground itself moved (a vehicle).
@@ -70,7 +67,7 @@ private:
     glm::vec3 rig_{0}, headLocal_{0}, handLocal_[2]{};
     glm::vec3 lastHand_[2]{}, lastHead_{0}, vel_{0};
     bool wasTouching_[2] = {false, false};
-    bool free_ = false, flying_ = false;
+    bool free_ = false;
     std::vector<glm::vec3> history_;
     int histIdx_ = 0;
     glm::vec3 avgVel_{0}, lastRig_{0};

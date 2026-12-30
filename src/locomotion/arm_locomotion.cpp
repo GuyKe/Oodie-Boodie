@@ -109,12 +109,6 @@ void ArmLocomotion::update(float dt, const vec3& headLocal, const vec3 handLocal
     headLocal_ = headLocal;
     handLocal_[0] = handLocal[0];
     handLocal_[1] = handLocal[1];
-    if (flying_) {
-        for (int h = 0; h < 2; ++h) { lastHand_[h] = handFree(h); wasTouching_[h] = false; }
-        lastHead_ = headWorld();
-        lastRig_ = rig_;
-        return;
-    }
     if (free_) {
         for (int h = 0; h < 2; ++h) {
             lastHand_[h] = handFree(h);
@@ -213,16 +207,6 @@ void ArmLocomotion::update(float dt, const vec3& headLocal, const vec3 handLocal
     // already overlap, so push the rig back out (what a physics engine's depenetration would do).
     depenetrateBody();
     keepHandsAboveFloor();
-}
-
-void ArmLocomotion::setFlying(bool f) {
-    if (f == flying_) return;
-    flying_ = f;
-    vel_ = avgVel_ = vec3(0);
-    std::fill(history_.begin(), history_.end(), vec3(0));
-    for (int h = 0; h < 2; ++h) { lastHand_[h] = handFree(h); wasTouching_[h] = false; }
-    lastHead_ = headWorld();
-    lastRig_ = rig_;
 }
 
 void ArmLocomotion::keepHandsAboveFloor() {

@@ -1,14 +1,12 @@
 #include "game_test.h"
 
+#include <algorithm>
 #include <chrono>
-#include <functional>
 #include <cstdio>
 #include <cstring>
 #include <memory>
 
 #include "audio/audio.h"
-#include "audio/songs.h"
-#include "game/chess.h"
 #include "locomotion/arm_locomotion.h"
 
 using glm::vec3;
@@ -22,8 +20,6 @@ void Sim::step(int n, bool follow) {
         vec3 held;
         if (g.held(held)) { const vec3 d = held - in.head; in.head = held; if (follow) for (HandIn& h : in.hands) h.pos += d; }
         g.update(in);
-        in.head += g.flight();
-        for (HandIn& h : in.hands) h.pos += g.flight();
         for (GameEvent& e : g.takeEvents()) {
             if (e.type == GameEvent::Teleport) { in.head = e.pos + vec3(0, 0.75f, 0); restHands(); }
             seen.push_back(e);
@@ -72,129 +68,6 @@ void Sim::press(float u, float v) {
     step(2);
 }
 
-// ------------------------------------------------------------------------------------------------ Planets Collide
-static void testPlanets() {
-    std::printf("Planets Collide\n");
-    using namespace planets;
-    for (int k = 0; k < kMissions; ++k) {   // the physics on its own
-        const Mission& m = kMission[k];
-        Pair p;
-        p.start(m, vec3(0, 500, 0));
-        float t = 0;
-        while (t < m.time * 3 && glm::length(p.b[0].pos - p.b[1].pos) > p.b[0].r + p.b[1].r) { p.step(0.1f); t += 0.1f; }
-        check(t > m.time * 0.6f && t < m.time * 1.3f, std::string(m.name) + ": left alone they meet after " + std::to_string((int)t) + " s");
-        // the training a player should have by then is enough to move one aside, with a share of the clock to spare
-        const int lv = k == 0 ? 0 : std::min(k, kMaxLevel);
-        Pair q;
-        q.start(m, vec3(0, 500, 0));
-        const vec3 side = glm::normalize(glm::cross(q.b[1].pos - q.b[0].pos, vec3(0, 1, 0)));
-        float pushed = 0;
-        while (pushed < m.time * 0.6f && q.miss(m.time * 4) <= 0.12f * m.radius) { for (int i = 0; i < 25; ++i) { q.b[0].vel += side * pushAccel(m.radius, strength(lv, HERO_NONE)) * 1.3f * 0.02f; q.step(0.02f); } pushed += 0.5f; }
-        check(pushed < m.time * 0.6f, std::string(m.name) + ": " + std::to_string((int)pushed) + " s of pushing at strength " + std::to_string(lv) + " makes them miss");
-    }
-    {
-        Save v;
-        Sim s(61, v, true);
-        s.g.travel(Z_PLANETS);
-        s.step(90 * 3);
-        check(s.g.zone() == Z_PLANETS && !s.g.flying() && !s.g.danger() && s.g.ambient().bodies().empty(), "you arrive on the rooftop, on your feet");
-        s.in.head = vec3(kSize / 2, 0.8f, kSize / 2);
-        s.restHands();
-        const glm::quat up = glm::angleAxis(1.5708f + 0.3367f, vec3(1, 0, 0));   // the right hand to the sky
-        s.in.hands[1].rot = up;
-        const float y = s.in.head.y;
-        auto clickA = [&] { s.in.a = true; s.step(3); s.in.a = false; };
-        clickA();
-        s.step(90 * 3);
-        check(s.g.flying() && s.in.head.y > y + 40, "one click of A and you are away: " + std::to_string((int)s.in.head.y) + " m up");
-        clickA();
-        const vec3 at = s.in.head;
-        s.step(90 * 3);
-        check(s.g.flying() && glm::length(s.g.pc().vel) < 1 && glm::length(s.in.head - at) < 25, "click again and you hang there");
-        s.in.hands[1].rot = glm::angleAxis(-1.5708f + 0.3367f, vec3(1, 0, 0));   // down at the roof
-        clickA();
-        s.step(90 * 8);
-        check(!s.g.flying(), "point at the roof and you land");
-        s.g.planetsStart(0);
-        Game::Pc& p = s.g.pc();
-        check(p.state == Game::Pc::RUN && p.miss <= 0 && p.wait > 3, "the tutorial's moons are on a collision course, and wait for you");
-        // go to one and shove it sideways, away from the other
-        const vec3 across = glm::normalize(p.pair.b[1].pos - p.pair.b[0].pos);
-        int frames = 0;
-        while (p.state == Game::Pc::RUN && frames < 90 * 100) {
-            const bool enough = p.miss > 0.25f * p.pair.b[0].r;
-            const vec3 aside = glm::normalize(glm::cross(across, Y));
-            const vec3 to = p.pair.b[0].pos - aside * (p.pair.b[0].r + (enough ? 8.0f : 0.6f));
-            s.g.pc().flying = true;
-            s.in.head = to;
-            for (int h = 0; h < 2; ++h) { s.in.hands[h].pos = to + aside * (enough ? 0.0f : 0.45f) + vec3(0, -0.2f, h ? 0.2f : -0.2f); s.in.hands[h].squeeze = enough ? 0.0f : 1.0f; }
-            s.step(1);
-            ++frames;
-        }
-        check(p.state == Game::Pc::WON && p.broken < 0 && s.g.save().pcDone == 1 && s.g.save().coins == kMission[0].reward, "pushing wins it: " + std::to_string(frames / 90) + " s, paid");
-        s.g.pc().flying = false;
-        s.in.head = vec3(kSize / 2 + 10.0f, 0.9f, kSize / 2);
-        s.restHands();
-        s.step(2);
-        check(s.g.flying(), "over the rail you hover instead of walking on air");
-        // and breaking one
-        s.g.planetsStart(0);
-        frames = 0;
-        const int coins = s.g.save().coins;
-        while (p.state == Game::Pc::RUN && frames < 90 * 60) {
-            const vec3 d = glm::normalize(vec3(0, 0, 1)), surf = p.pair.b[1].pos + d * p.pair.b[1].r;
-            s.g.pc().flying = true;
-            s.in.head = surf + d * 0.7f;
-            const float phase = (float)(frames % 30) / 30.0f;
-            for (int h = 0; h < 2; ++h) { s.in.hands[h].squeeze = 0; s.in.hands[h].pos = s.in.head - d * (h ? 0.1f : (phase < 0.2f ? phase / 0.2f * 0.6f : 0.6f - (phase - 0.2f) * 0.75f)) + vec3(h ? 0.25f : -0.25f, -0.2f, 0); }
-            s.step(1);
-            ++frames;
-        }
-        check(p.state == Game::Pc::WON && p.broken == 1 && s.g.save().coins > coins, "punching it to pieces wins too: " + std::to_string(frames / 90) + " s");
-        s.g.planetsStart(1);
-        p.wait = 0;
-        for (HandIn& h : s.in.hands) h.squeeze = 0;
-        s.in.head = vec3(kSize / 2, 200, kSize / 2);
-        s.restHands();
-        s.step(90 * 130);
-        check(p.state == Game::Pc::LOST && s.g.save().pcDone == 1, "leave them and they collide");
-        // home again, and down
-        s.g.pc().flying = true;
-        s.in.head = vec3(kSize / 2, 2.0f, kSize / 2);
-        s.restHands();
-        s.step(30);
-        check(!s.g.flying(), "land on the roof and you are walking again");
-        s.tapWatch();
-        s.step(90 * 4);
-        check(s.g.hobsOpen() && s.g.hobsPage() == Game::HOBS_GAMES, "the watch works there too");
-        s.press(-0.94f, 0.095f);
-        s.press(-0.19f, -0.405f);
-        s.step(90 * 2);
-        check(s.g.zone() == Z_HUB, "and takes you back to the lobby");
-        s.tapWatch();
-        s.step(90 * 4);
-        s.press(-0.47f, 0.095f);
-        check(s.g.hobsGame() == 1 && s.g.hobsPage() == Game::HOBS_GAME, "the second card is Planets Collide");
-        s.press(0.54f, -0.405f);
-        s.step(90 * 2);
-        check(s.g.zone() == Z_PLANETS, "PLAY goes there");
-        SceneFrame f;
-        MeshData d;
-        f.eye[0] = f.eye[1] = s.in.head;
-        f.viewProj[0] = f.viewProj[1] = glm::mat4(1);
-        s.g.planetsStart(4);
-        s.g.picture(f, d);
-        check(d.v.size() > 5000 && d.v.size() < 60000 && (int)f.chars.size() <= kMaxChars, "the sky's worlds: " + std::to_string(d.v.size()) + " vertices");
-    }
-    {
-        Save v;
-        v.pcDone = 2; v.pcSpeed = 3; v.pcStrength = 4; v.pcPower = 4;
-        v.clean();
-        check(v.pcPower == 0 && v.pcSpeed == 3, "a power not yet earned is taken off");
-        check(topSpeed(3, HERO_COMET) > topSpeed(3, HERO_NONE) && strength(2, HERO_TITAN) > strength(2, HERO_NONE) && strength(5, HERO_NONE) > strength(0, HERO_NONE), "training and heroes make you faster and stronger");
-    }
-}
-
 // ------------------------------------------------------------------------------------------------ the H.O.B.S. room
 static void testHobs() {
     std::printf("H.O.B.S.\n");
@@ -213,7 +86,7 @@ static void testHobs() {
         check(s.g.hobsOpen() && s.g.hobsBooting(), "a tap on the watch starts H.O.B.S.");
         s.step(90 * 4);
         check(!s.g.hobsBooting() && s.g.hobsPage() == Game::HOBS_GAMES, "it boots into the games");
-        s.press(-0.94f, 0.095f);
+        s.press(-0.42f, -0.10f);
         check(s.g.hobsPage() == Game::HOBS_GAME, "the facility's picture opens its page");
         s.press(-0.70f, -0.405f);
         check(s.g.hobsPage() == Game::HOBS_GAMES, "and back");
@@ -222,7 +95,7 @@ static void testHobs() {
         s.tapWatch();
         s.step(90);
         check(s.g.hobsOpen() && !s.g.hobsBooting(), "it is quicker the second time");
-        s.press(-0.94f, 0.095f);
+        s.press(-0.42f, -0.10f);
         s.press(0.54f, -0.405f);
         s.step(90 * 2);
         check(s.g.zone() == Z_FACILITY && !s.g.hobsOpen() && !s.g.items().list.empty(), "PLAY goes to the facility");
@@ -232,39 +105,10 @@ static void testHobs() {
         s.tapWatch();
         s.step(90 * 2);
         check(s.g.hobsOpen(), "the watch works in the safe zone");
-        s.press(-0.94f, 0.095f);
+        s.press(-0.42f, -0.10f);
         s.press(-0.19f, -0.405f);
         s.step(90 * 2);
         check(s.g.zone() == Z_HUB, "and leads back to the lobby");
-    }
-    {   // the second and third page: every one of the sixteen, from its card
-        Sim s(62, {}, true);
-        s.step(30);
-        int came = 0, stood = 0, home = 0;
-        for (int k = 0; k < arcade::kMore; ++k) {
-            s.tapWatch();
-            s.step(90 * 4);
-            const int leaf = 1 + k / 9, i = k % 9, second = leaf == 1 ? 4 : 2;
-            for (int n = 0; n < leaf && s.g.hobsLeaf() != leaf; ++n) { s.press(1.08f, -0.295f); s.step(10); }
-            s.press(i < 5 ? -0.94f + 0.47f * i : (i - 5 - (second - 1) / 2.0f) * 0.47f, i < 5 ? 0.095f : -0.30f);
-            s.press(0.54f, -0.405f);
-            s.step(90 * 3);
-            const bool there = s.g.zone() == Z_MORE0 + k;
-            came += there;
-            if (!there) { std::printf("    card %d led to zone %d\n", k, s.g.zone()); s.g.travel(Z_HUB); s.step(60); continue; }
-            stood += s.g.map().nav.walkable(flat(s.in.head)) && s.in.head.y > 0.2f && s.in.head.y < 2.5f;
-            s.tapWatch();
-            s.step(90 * 2);
-            for (int n = 0; n < 3 && s.g.hobsLeaf() != leaf; ++n) { s.press(1.08f, -0.295f); s.step(10); }
-            s.press(i < 5 ? -0.94f + 0.47f * i : (i - 5 - (second - 1) / 2.0f) * 0.47f, i < 5 ? 0.095f : -0.30f);
-            s.press(-0.19f, -0.405f);
-            if (s.g.zone() != Z_HUB) { s.step(90); }
-            home += s.g.zone() == Z_HUB;
-            if (s.g.zone() != Z_HUB) { std::printf("    no way home from %d\n", k); s.g.travel(Z_HUB); s.step(60); }
-        }
-        check(came == arcade::kMore, "every new card starts its own game");
-        check(stood == arcade::kMore, "with room to stand");
-        check(home == arcade::kMore, "and the watch leads home from each");
     }
     {
         Sim s(61, {}, true);
@@ -307,14 +151,198 @@ static void testHobs() {
     }
 }
 
+// ------------------------------------------------------------------------------------------------ Monk Games
+static void testMonk() {
+    std::printf("Monk Games\n");
+    auto said = [](Sim& s, int id) { for (const GameEvent& e : s.seen) if (e.type == GameEvent::Sfx && e.id == id) return true; return false; };
+    auto grip = [](Sim& s, int h, const vec3& at) { s.in.hands[h].squeeze = 0; s.in.hands[h].pos = at; s.step(2); s.in.hands[h].squeeze = 1; s.step(2); s.in.hands[h].squeeze = 0; s.step(1); };
+    {   // from the menu and home again
+        Sim s(71, {}, true);
+        s.step(30);
+        s.tapWatch();
+        s.step(90 * 4);
+        s.press(0.48f, -0.05f);
+        check(s.g.hobsPage() == Game::HOBS_GAME, "its picture opens its page");
+        s.press(0.54f, -0.405f);
+        s.step(90 * 2);
+        check(s.g.zone() == Z_MONK && !s.g.hobsOpen(), "PLAY goes to the dormitory");
+        check(s.g.map().nav.walkable(flat(s.in.head)), "there is floor under your feet");
+        bool music = false;
+        for (const GameEvent& e : s.seen) music |= e.type == GameEvent::Music && e.id == MUS_MONK;
+        check(music, "it has its own music");
+        s.tapWatch();
+        s.step(90 * 2);
+        s.press(-0.48f, -0.05f);
+        s.press(0.54f, -0.405f);
+        s.step(90 * 2);
+        check(s.g.zone() == Z_FACILITY && flat(s.in.head - s.g.map(0).marker("spawn")->pos) == vec3(0), "the watch leads on to the facility, at its front door");
+        s.tapWatch();
+        s.step(90 * 2);
+        s.press(0.48f, -0.05f);
+        s.press(0.54f, -0.405f);
+        s.step(90 * 2);
+        grip(s, 1, s.g.map().marker("exit")->pos);
+        s.step(90 * 2);
+        check(s.g.zone() == Z_HUB, "the little teal door is the way out");
+    }
+    Sim s(72);
+    s.g.setHusk(false);
+    s.g.travel(Z_MONK);
+    s.step(90 * 2);
+    const Map& m = s.g.map(Z_MONK);
+    monk::Hall& q = s.g.hall();
+    const Marker* beds = m.marker("beds");
+    check(beds && (int)beds->pos.x == monk::kBeds, "as many beds as the screen says");
+    {
+        std::vector<int> n;
+        for (const auto& a : q.apes) if (a.number) n.push_back(a.number);
+        std::sort(n.begin(), n.end());
+        check(n.size() == 17 && std::unique(n.begin(), n.end()) == n.end(), "every monkey has a number of its own");
+        bool free = true;
+        for (const auto& g : q.gold) { vec3 push; free &= !m.bakeWorld.depenetrate(g.pos, 0.10f, push) && g.pos.y > 0.3f && g.pos.y < 8; }
+        check(free && q.gold.size() == 12, "twelve golden bananas, none inside a mattress");
+        bool air = true;
+        for (const auto& a : q.apes) if (a.kind == monk::Hall::SITTER) { CastHit h; air &= m.bakeWorld.raycast(a.pos + Y * 0.3f, -Y, 2, h) && h.distance < 0.45f; }
+        check(air, "whoever sits, sits on a bed");
+    }
+    {   // the beds and stairs carry you
+        int steps = 0, good = 0;
+        for (float x = 1.0f; x < 11.2f; x += 0.3f) {   // up a stair on the left, seen from above
+            CastHit h;
+            const float z = 10.4f + 3 * 7.1f + 0.8f;
+            if (!m.bakeWorld.raycast({x, 9, z}, -Y, 12, h)) continue;
+            ++steps;
+            const float y = 9 - h.distance;
+            CastHit h2;
+            const bool ok = m.bakeWorld.raycast({x + 0.3f, 9, z}, -Y, 12, h2) && y - (9 - h2.distance) < 0.45f && y >= 9 - h2.distance - 0.02f;
+            good += ok;
+        }
+        check(steps > 30 && good == steps, "a stair climbs evenly to the top row");
+        CastHit h;
+        check(m.bakeWorld.raycast({1.4f, 9, 14.5f}, -Y, 9, h) && 9 - h.distance > 5.8f, "the top beds hold you up");
+        CollisionWorld w;
+        w.setMesh(m.b.cpos, m.b.cidx);
+        ArmLocomotion a(&w);
+        const vec3 hands[2] = {vec3(-0.25f, 0.6f, -0.2f), vec3(0.25f, 0.6f, -0.2f)};
+        a.reset(vec3(0, 0.75f, 0), hands, {7.6f, 3.9f, 14.5f});
+        for (int i = 0; i < 300; ++i) { a.update(1 / 90.0f, vec3(0, 0.75f, 0), hands); }
+        check(a.headWorld().y > 3.0f && a.headWorld().y < 5.0f, "and you do not sink through one");
+    }
+    {   // a number at the desk
+        s.in.hands[0].pos = m.marker("desk")->pos + Y;
+        s.step(5);
+        const int before = s.g.save().monkNo;
+        s.in.hands[0].pos = m.marker("desk")->pos;
+        s.step(5);
+        const int mine = s.g.save().monkNo;
+        bool twin = false;
+        for (const auto& a : q.apes) twin |= a.number == mine;
+        check(before == 0 && mine > 0 && mine <= monk::kBeds && !twin, "a hand on the plate gives you a number nobody else has");
+        s.in.hands[0].pos += Y;
+        s.step(5);
+        s.in.hands[0].pos -= Y;
+        s.step(5);
+        check(s.g.save().monkNo == mine, "and you keep it");
+        std::string big, small;
+        q.wrist(s.g.save(), big, small);
+        check(big == "PLAYER " + monk::digits(mine), "the watch says so");
+        s.restHands();
+    }
+    {   // the pillow fight
+        s.in.head = {monk::kMid, 0.75f, 34};
+        s.restHands();
+        q.pillows[0].pos = s.in.hands[1].pos;
+        q.pillows[0].vel = vec3(0);
+        s.in.hands[1].squeeze = 1;
+        s.step(3);
+        check(q.pillows[0].held == 1, "grip picks a pillow up");
+        auto& a = q.apes[0];
+        a.pos = a.walk.pos = {monk::kMid, 0, 31.5f};
+        a.walk.path.clear();
+        a.walk.wp = 0;
+        a.wait = 99;
+        s.step(5);
+        const vec3 to = a.eye - s.in.hands[1].pos;
+        for (int i = 0; i < 9; ++i) { s.in.hands[1].pos += glm::normalize(to + Y * 0.12f) * (6.5f / 90); s.step(1, false); }
+        s.in.hands[1].squeeze = 0;
+        s.step(60);
+        check(q.hits == 1 && a.cross > 0, "a thrown pillow hits, and it wants to pay you back");
+        check(!q.feathers.empty(), "feathers fly");
+        bool back = false;
+        for (int i = 0; i < 90 * 16 && !back; ++i) { s.step(1); for (const auto& p : q.pillows) back |= p.by == 0; }
+        check(back, "it finds a pillow and throws it back");
+        int got = 0;
+        for (int k = 0; k < 6; ++k) { q.bump = 0; q.pillows[1].held = -1; q.pillows[1].pos = s.in.head + vec3(0, 0.1f, -2); q.pillows[1].vel = {0, 1, 7}; q.pillows[1].by = 0; for (int i = 0; i < 60; ++i) { s.step(1); if (q.bump > 0) { ++got; break; } } }
+        check(got == 6, "and one can hit you");
+        bool in = true;
+        Rng r(8);
+        for (auto& p : q.pillows) if (p.held < 0) { p.pos = {r.range(12, 32), 1.2f, 0}; p.pos.z = r.range(8, 40); const float vx = r.range(-11, 11), vy = r.range(0, 8), vz = r.range(-11, 11); p.vel = {vx, vy, vz}; }
+        s.step(90 * 8);
+        for (const auto& p : q.pillows) in &= p.pos.x > 0.2f && p.pos.x < monk::kW - 0.2f && p.pos.z > 0.2f && p.pos.z < monk::kZ1 - 0.2f && p.pos.y > 0.05f && p.pos.y < 9;
+        check(in, "no pillow leaves the hall");
+    }
+    {   // lights out
+        s.in.hands[0].pos = m.marker("lever")->pos + Y;
+        s.in.head = m.marker("lever")->pos + vec3(0, -0.3f, 0.8f);
+        s.seen.clear();
+        grip(s, 0, m.marker("lever")->pos + vec3(0, 0, 0.2f));
+        s.step(90);
+        check(q.lights < 0.1f && said(s, SND_BREAKER), "the switch puts the lamps out");
+        s.step(90 * 24);
+        check(q.lights > 0.95f && q.dark == 0, "and they come back by themselves");
+    }
+    {   // the golden bananas
+        const int coins = s.g.save().coins;
+        s.seen.clear();
+        for (size_t i = 0; i < q.gold.size(); ++i) { s.in.head = q.gold[i].pos + vec3(0, 0.3f, 0); s.in.hands[0].pos = q.gold[i].pos; s.step(8); }
+        check(q.found == 12 && q.allFound && s.g.save().coins == coins + 12 * 3 + 60, "all twelve can be found, and pay");
+        s.step(90 * 4);
+        check(q.bank > 100 && said(s, SND_GEN), "they fly into the great ball");
+    }
+    {   // nothing strange in two minutes, and it stays inside the budget
+        bool ok = true;
+        size_t verts = 0;
+        double ms = 0;
+        int n = 0;
+        Rng r(9);
+        for (int i = 0; i < 90 * 120; ++i) {
+            if (i % 200 == 0) { s.in.head = m.nav.random(r, 0) + Y * 0.75f; s.restHands(); }
+            if (i % 700 == 0 && !q.apes.empty()) { q.pillows[2].held = -1; q.pillows[2].pos = q.apes[i / 700 % 9].eye + vec3(0, 0.1f, 1.2f); q.pillows[2].vel = {0, 0.5f, -7}; q.pillows[2].by = -2; }
+            s.step(1);
+            if (i % 45) continue;
+            SceneFrame f;
+            MeshData d;
+            f.eye[0] = f.eye[1] = s.in.head;
+            f.viewProj[0] = f.viewProj[1] = glm::mat4(1);
+            const auto t0 = std::chrono::steady_clock::now();
+            s.g.picture(f, d);
+            ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            ++n;
+            verts = std::max(verts, d.v.size());
+            ok &= f.chars.size() <= (size_t)kMaxChars && d.v.size() < 140000 && d.solid.size() + d.blend.size() < 360000;
+            for (const Vertex& v : d.v) ok &= std::isfinite(v.pos.x + v.pos.y + v.pos.z);
+            for (const CharDraw& c : f.chars) ok &= std::isfinite(c.joints[0][3].x);
+            for (const auto& a : q.apes) ok &= a.kind == monk::Hall::SITTER || m.roomAt(a.pos + Y * 0.5f) >= 0;
+        }
+        check(ok, "two minutes of it: nothing breaks, nobody walks through a wall");
+        std::printf("        %.2f ms a picture, at most %zu vertices, %zu triangles in the hall\n", ms / n, verts, m.triangles());
+        check(ms / n < 12, "quick enough");
+    }
+    {   // an old save file, with games in it that are gone
+        const char* file = "monk_test_save.txt";
+        if (std::FILE* f = std::fopen(file, "w")) { std::fputs("FACILITY1\ncoins 777\nhats 5\npcdone 3\ntowerbest 90\nmore 4 12 1\nbongobeat 2\nnight 3\nbest 4\n", f); std::fclose(f); }
+        Save a, b;
+        check(loadSave(file, a) && a.coins == 777 && a.hats == 5 && a.night == 3 && a.best == 4 && a.monkNo == 0, "an old save still opens, coins and nights and all");
+        a.monkNo = 456;
+        check(storeSave(file, a) && loadSave(file, b) && b.monkNo == 456, "your number is kept");
+        std::remove(file);
+    }
+}
+
 // ------------------------------------------------------------------------------------------------ maps
 static void testMaps() {
     std::printf("Maps\n");
-    const auto t0 = std::chrono::steady_clock::now();
     static Sim s;
-    size_t verts = 0, tris = 0;
-    for (int z = 0; z < Z_COUNT; ++z) { verts += s.g.map(z).mesh.v.size(); tris += s.g.map(z).triangles(); }
-    std::printf("    %d maps in %.1f s: %zu vertices, %zu triangles\n", (int)Z_COUNT, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), verts, tris);
     for (int z = 0; z < Z_COUNT; ++z) {
         const Map& m = s.g.map(z);
         const std::string n = m.name + ": ";
@@ -328,11 +356,10 @@ static void testMaps() {
             if (m.roomAt(p + Y * 0.5f) != (int)r) ++bad;
             const bool blast = z == 0 && !m.rooms[r].safe;   // the airlock doors are shut in the static map
             const vec3 from = blast ? m.nav.nearest({50, 0, 54}) : hub;
-            if (m.rooms[r].s.ceiling != CEIL_SKY && !m.nav.connected(from, p)) { ++cut; names += " " + m.rooms[r].name; }   // a room under the sky is only looked at
+            if (!m.nav.connected(from, p)) { ++cut; names += " " + m.rooms[r].name; }
         }
         check(bad == 0, n + "every room has walkable floor");
-        const bool outdoors = m.rooms[0].s.ceiling == CEIL_SKY;   // the rooftop: you fly, so there is nothing to seal
-        if (!outdoors) check(cut == 0, n + "every room can be reached" + names);
+        check(cut == 0, n + "every room can be reached" + names);
         // every door can be walked through
         int shut = 0;
         std::string where;
@@ -345,8 +372,8 @@ static void testMaps() {
         // sealed: rays from the middle of every room, in every direction, end on something
         int leak = 0;
         Rng g(11);
-        for (const Room& R : m.rooms) for (int k = 0; k < 90; ++k) { CastHit h; vec3 p = R.r.mid(); p.y = R.h - 0.45f; const vec3 d = g.unit(); if (m.bakeWorld.raycast(p, d, 200, h)) continue; bool sky = false; for (float q = 0; q < 30 && !sky; q += 0.2f) { const int at = m.roomAt(p + d * q); sky = at >= 0 && m.rooms[at].s.ceiling == CEIL_SKY; } leak += !sky; }
-        if (!outdoors) check(leak == 0, n + "no holes to fall out of (" + std::to_string(leak) + " rays escaped)");
+        for (const Room& R : m.rooms) for (int k = 0; k < 90; ++k) { CastHit h; vec3 p = R.r.mid(); p.y = R.h - 0.45f; if (!m.bakeWorld.raycast(p, g.unit(), 200, h)) ++leak; }
+        check(leak == 0, n + "no holes to fall out of (" + std::to_string(leak) + " rays escaped)");
         std::printf("        %zu triangles, %zu rooms, %zu lamps, %zu loot spots, %zu markers\n", m.triangles(), m.rooms.size(), m.lamps.size(), m.loot.size(), m.markers.size());
     }
     const Map& f = s.g.map(0);
@@ -1141,7 +1168,7 @@ static void testMisc() {
             std::vector<GameEvent> ev;
             const vec3 eye = m.rooms[m.rooms.size() / 2].r.mid() + Y;
             for (int i = 0; i < 90 * 20; ++i) a.update(1 / 90.0f, m, eye, false, ev);
-            if (z == Z_LOBBY || z == Z_SANDBOX || z == Z_HUB || z == Z_PLANETS || arcadeZone(z)) { check(a.bodies().empty() && a.rats() == 0, m.name + " is clean"); continue; }
+            if (z == Z_LOBBY || z == Z_SANDBOX || z == Z_HUB || z == Z_MONK) { check(a.bodies().empty() && a.rats() == 0, m.name + " is clean"); continue; }
             int out = 0;
             for (const auto& q : a.bodies()) { if (q.room < 0) ++out; for (const glm::mat4& w : q.pose.world) (void)w; }
             check(a.bodies().size() >= 4 && out == 0 && ev.size() < 400, m.name + ": " + std::to_string(a.bodies().size()) + " bodies, " + std::to_string(a.rats()) + " rats");
@@ -1165,7 +1192,7 @@ static void testMisc() {
         }
     }
     {   // sound
-        for (int i = 0; i < SND_BAND0; ++i) if (makeSfx(i).pcm.empty()) check(false, "sound " + std::to_string(i) + " is empty");
+        for (int i = 0; i < SND_COUNT; ++i) if (makeSfx(i).pcm.empty()) check(false, "sound " + std::to_string(i) + " is empty");
         check(true, "every sound can be made");
         static Audio a;
         a.init();
@@ -1452,629 +1479,6 @@ static void testNights() {
     }
 }
 
-// ------------------------------------------------------------------------------------------------ the monkey games
-static void testArcade() {
-    std::printf("monkey games\n");
-    auto finite = [](Sim& s) {
-        SceneFrame f;
-        MeshData d;
-        f.eye[0] = f.eye[1] = s.in.head;
-        f.viewProj[0] = f.viewProj[1] = glm::mat4(1);
-        s.g.picture(f, d);
-        for (const CharDraw& c : f.chars) if (!std::isfinite(c.joints[0][3].x)) return false;
-        for (const Vertex& v : d.v) if (!std::isfinite(v.pos.x + v.pos.y + v.pos.z)) return false;
-        return (int)f.chars.size() <= kMaxChars && d.v.size() < 140000 && d.solid.size() + d.blend.size() < 360000 && d.v.size() > 1000;
-    };
-    auto put = [](Sim& s, const vec3& head, const vec3& hand, float grip) {
-        s.in.head = head;
-        s.restHands();
-        s.in.hands[1].pos = hand;
-        s.in.hands[1].squeeze = grip;
-    };
-    {   // Vine Tower
-        using arcade::Tower;
-        Sim s(70, {}, true);
-        s.g.travel(Z_TOWER);
-        s.step(90 * 3);
-        check(s.g.zone() == Z_TOWER && finite(s), "you arrive at the foot of the great tree");
-        bool gaps = true;
-        for (int i = 1; i < Tower::kSteps; ++i) {
-            const Tower::Step a = Tower::step(i - 1), b = Tower::step(i);
-            const float flat = glm::length(vec3(b.top.x - a.top.x, 0, b.top.z - a.top.z)) - a.half - b.half;
-            gaps &= flat < 0.9f && b.top.y - a.top.y < 0.7f;
-        }
-        check(gaps, "no jump on the way up is too far or too high");
-        Tower& t = s.g.tower();
-        auto stand = [&](const vec3& floor) { s.in.head = floor + Y * 0.5f; s.restHands(); for (HandIn& h : s.in.hands) h.pos.y = floor.y + 0.4f; s.step(2); };
-        stand(Tower::step(8).top);
-        check(t.checkpoint == 8 && s.g.save().coins == 15, "the first banana flag is yours, and pays");
-        s.in.head = vec3(5, 0.5f, 5);
-        s.restHands();
-        s.step(3);
-        check(s.saw(GameEvent::Teleport, 0), "falling puts you back on your flag");
-        stand(Tower::step(8).top);
-        s.step(90 * 2);
-        t.nuts.clear();
-        for (int i : {17, 26, 35}) stand(Tower::step(i).top);
-        check(t.checkpoint == 35 && t.won && s.g.save().towerWins == 1 && s.g.save().towerBest > 0 && s.g.save().coins == 60 + 300, "the golden banana: won, timed and paid");
-        check(finite(s), "the tower draws");
-    }
-    {   // Banana Heist
-        using arcade::Heist;
-        Sim s(71, {}, true);
-        s.g.travel(Z_HEIST);
-        s.step(90 * 3);
-        Heist& h = s.g.heist();
-        check(s.g.zone() == Z_HEIST && h.idols.size() >= 5 && finite(s), "the market is open, with idols on the belt");
-        const vec3 home = Heist::base(0) + vec3(0, 0.5f, -0.6f);
-        auto quiet = [&] { for (Heist::Rival& r : h.rival) { r.job = 0; r.think = 1e9f; r.bananas = 0; r.body.walk.path.clear(); } };
-        auto grab = [&](int i, const vec3& head) {
-            put(s, head, h.idols[i].pos, 0);
-            s.step(1);
-            put(s, head, h.idols[i].pos, 1);
-            s.step(1);
-        };
-        quiet();
-        h.bananas = 100;
-        int cheap = -1;
-        for (int i = 0; i < (int)h.idols.size(); ++i) if (h.idols[i].kind == 0 && cheap < 0) cheap = i;
-        check(cheap >= 0, "there is something cheap to start with");
-        grab(cheap, h.idols[cheap].pos + vec3(0, 0.3f, 0.6f));
-        check(h.held >= 0 && h.bananas < 60, "gripping one on the belt buys it");
-        put(s, home, home + vec3(0.2f, -0.1f, -0.2f), 1);
-        s.step(3);
-        check(h.held < 0 && h.income(0) > 2, "carried home, it earns");
-        // one of theirs
-        h.idols.push_back({2, 1, 0, -1, Heist::pedestal(1, 0) + Y * 0.72f, true});
-        quiet();
-        h.rival[0].body.place(vec3(25, 0, 25), 0, 0, 0);
-        const int theirs = (int)h.idols.size() - 1, had = h.income(0);
-        grab(theirs, Heist::pedestal(1, 0) + vec3(0.6f, 0.6f, 0));
-        check(h.held >= 0 && h.idols[h.held].base == 1, "you can lift a neighbour's idol");
-        quiet();
-        put(s, home, home + vec3(0.2f, -0.1f, -0.2f), 1);
-        s.step(3);
-        check(h.income(0) == had + Heist::kind[2].rate, "and keep it once you are home");
-        while (h.freeSlot(0) >= 0) h.idols.push_back({0, 0, h.freeSlot(0), -1, Heist::pedestal(0, h.freeSlot(0)) + Y * 0.72f, true});
-        h.idols.push_back({3, 1, 1, -1, Heist::pedestal(1, 1) + Y * 0.72f, true});
-        quiet();
-        h.rival[0].body.place(vec3(25, 0, 25), 0, 0, 0);
-        const size_t n = h.idols.size();
-        grab((int)h.idols.size() - 1, Heist::pedestal(1, 1) + vec3(0.6f, 0.6f, 0));
-        check(h.held < 0 && h.idols.size() >= n, "with a full den there is nothing to steal into, and nothing is lost");
-        quiet();
-        // a thief, and a slap
-        h.idols.erase(h.idols.begin(), h.idols.end());
-        h.idols.push_back({1, 0, 0, 1, Heist::pedestal(0, 0), true});
-        Heist::Rival& v = h.rival[0];
-        v.body.place(vec3(15, 0, 20), 0, 0, 0);
-        v.stun = 0;
-        put(s, v.body.walk.pos + vec3(0, 0.6f, 0.9f), v.body.walk.pos + Y * 0.55f, 0);
-        s.in.hands[1].vel = vec3(3, 0, 0);
-        s.step(1);
-        s.in.hands[1].vel = vec3(0);
-        check(!h.idols.empty() && h.idols[0].carrier < 0 && h.idols[0].base == 0 && v.stun > 0, "a slap makes a thief drop your idol");
-        h.bananas = Heist::kGoal;
-        s.step(2);
-        check(h.winner == 0 && s.g.save().heistWins == 1, "ten thousand bananas wins");
-        s.step(90 * 12);
-        check(h.winner < 0 && h.bananas < 1000, "and a new market opens");
-    }
-    {   // Banana Heist left to itself: the neighbours play without anything going wrong
-        Sim s(72, {}, true);
-        s.g.travel(Z_HEIST);
-        s.step(90 * 3);
-        bool ok = true;
-        for (int i = 0; i < 30 * 240; ++i) {
-            s.in.dt = 1 / 30.0f;
-            s.step();
-            for (const auto& d : s.g.heist().idols) ok &= d.base >= -1 && d.base < 4 && d.carrier >= -1 && d.carrier < 4 && d.slot < 6;
-            if (i % 300 == 0) ok &= finite(s);
-        }
-        int theirs = 0;
-        for (const auto& d : s.g.heist().idols) theirs += d.base > 0;
-        check(ok && (theirs > 0 || s.g.heist().winner > 0), "four minutes of the neighbours shopping and robbing (" + std::to_string(theirs) + " idols in their dens)");
-    }
-    {   // Jungle Nights
-        using arcade::Jungle;
-        Sim s(73, {}, true);
-        s.g.travel(Z_JUNGLE);
-        s.step(90 * 3);
-        Jungle& j = s.g.jungle();
-        check(s.g.zone() == Z_JUNGLE && j.state == 0 && j.night == 1 && finite(s), "you arrive by the fire, by day");
-        auto carry = [&](const vec3& from, const vec3& to) {
-            put(s, from + vec3(0, 0.6f, 0.4f), from, 0);
-            s.step(1);
-            put(s, from + vec3(0, 0.6f, 0.4f), from, 1);
-            s.step(1);
-            put(s, to + vec3(0, 0.6f, 0.4f), to, 1);
-            s.step(1);
-        };
-        const float fuel = j.fuel;
-        carry(j.logs[0].pos, Jungle::fire() + Y * 0.5f);
-        check(j.fuel > fuel + 15 && j.logs[0].back > 0, "a log on the fire feeds it");
-        carry(j.babies[0].pos + Y * 0.45f, Jungle::fire() + vec3(2.0f, 0.5f, 0));
-        check(j.babies[0].saved && s.g.save().coins == 80, "a lost baby carried home is saved");
-        // night, and caught in the dark with the other one in your arms
-        j.left = 0.01f;
-        s.step(2);
-        check(j.state == 1, "the sun goes down");
-        const vec3 far(34, 0.5f, 34);
-        const vec3 where = j.babies[1].pos + Y * 0.45f;
-        put(s, where + vec3(0, 0.3f, 0.4f), where, 0);
-        s.step(1);
-        put(s, where + vec3(0, 0.3f, 0.4f), where, 1);
-        s.step(1);
-        put(s, far, far + vec3(0.2f, -0.1f, -0.3f), 1);
-        j.away = 0;
-        j.beast.pos = vec3(far.x + 0.6f, 0, far.z);
-        j.beast.path.clear();
-        s.step(2);
-        check(j.hearts == 2 && !j.babies[1].saved && j.babies[1].hand < 0, "it catches you, and the baby stays out there");
-        // safe by the fire
-        j.fuel = 100;
-        put(s, Jungle::fire() + vec3(0, 0.5f, 1.8f), Jungle::fire() + vec3(0.3f, 0.3f, 1.5f), 0);
-        bool out = true;
-        for (int i = 0; i < 90 * 30; ++i) { s.step(1); j.fuel = 100; out &= glm::length(glm::vec2(j.beast.pos.x - 22, j.beast.pos.z - 22)) >= j.light() - 0.05f; }
-        check(out && j.hearts == 2, "it will not come into the light");
-        for (int night = 1; night <= Jungle::kNights && j.state < 2; ++night) {
-            j.fuel = 100;
-            if (j.state == 0) { j.left = 0.01f; s.step(2); }
-            j.left = 0.01f;
-            s.step(2);
-        }
-        check(j.state == 2 && s.g.save().jungleWins == 1 && s.g.save().jungleBest == Jungle::kNights && finite(s), "five mornings and you have made it");
-        s.step(90 * 12);
-        check(j.state == 0 && j.night == 1 && j.hearts == Jungle::kHearts, "and it starts again");
-        j.left = 0.01f;
-        s.step(2);
-        j.fuel = 0;
-        for (int i = 0; i < 3; ++i) {
-            put(s, far, far + vec3(0.2f, -0.1f, -0.3f), 0);
-            j.away = 0;
-            j.beast.pos = vec3(far.x + 0.6f, 0, far.z);
-            j.beast.path.clear();
-            s.step(2);
-        }
-        check(j.state == 3 && j.hearts == 0, "three times caught and it is over");
-    }
-    {   // Banana Bandit
-        using arcade::Bandit;
-        Sim s(74, {}, true);
-        s.g.travel(Z_BANDIT);
-        s.step(90 * 3);
-        Bandit& q = s.g.bandit();
-        check(s.g.zone() == Z_BANDIT && finite(s), "you arrive in the village");
-        int bad = 0, rangers = 0;
-        for (const Bandit::One& o : q.who) { bad += o.role == Bandit::BANDIT; rangers += o.role == Bandit::RANGER; }
-        check(bad == 1 && rangers == 1, "one bandit, one ranger");
-        // bots on their own, many rounds: how long they last and who wins
-        int rounds = 0, byBandit = 0, state = q.state;
-        float t = 0, shortest = 1e9f, total = 0;
-        for (int i = 0; i < 30 * 60 * 45 && rounds < 20; ++i) {
-            s.in.dt = 1 / 30.0f;
-            s.in.head = vec3(14, 40, 14);   // out of everybody's way
-            s.restHands();
-            if (q.state != Bandit::OVER) q.who[0].out = true;   // you sit this one out
-            s.step();
-            if (q.state == Bandit::PLAY) t += 1 / 30.0f;
-            if (q.state == Bandit::OVER && state != Bandit::OVER) { ++rounds; byBandit += q.winner == Bandit::BANDIT; shortest = std::min(shortest, t); total += t; t = 0; }
-            state = q.state;
-        }
-        check(rounds == 20 && shortest > 12 && total / 20 > 30 && byBandit >= 3 && byBandit <= 15, "twenty rounds: " + std::to_string((int)(total / std::max(1, rounds))) + " s each on average, shortest " + std::to_string((int)shortest) + " s, bandit won " + std::to_string(byBandit));
-        s.in.dt = 1 / 90.0f;
-        // you as ranger, and the wrong monkey
-        arcade::Ctx c;
-        std::vector<GameEvent> ev;
-        Rng rng(5);
-        Save sv;
-        c.rng = &rng;
-        c.save = &sv;
-        c.ev = &ev;
-        const Map& m = s.g.map(Z_BANDIT);
-        q.deal(c, m, Bandit::RANGER);
-        q.state = Bandit::PLAY;
-        q.left = 100;
-        int wrong = q.bandit == 1 ? 2 : 1;
-        const vec3 from(14, 0.8f, 16);
-        c.head = from;
-        q.who[wrong].body.place(vec3(14, 0, 18), 0, 0, 0);
-        for (int i = 1; i < Bandit::kMonkeys; ++i) if (i != wrong) q.who[i].body.place(vec3(3, 0, 3 + i), 0, 0, 0);
-        const int hit = q.shoot(c, m, 0, from, glm::normalize(vec3(14, 0.6f, 18) - from));
-        check(hit == wrong && q.who[wrong].out && !q.who[0].sling && q.slingDown, "sling the wrong monkey and you drop the sling");
-        q.cool = 0;
-        for (Bandit::One& o : q.who) o.cool = 100;
-        c.hands[1].active = true;
-        c.hands[1].pos = q.slingAt;
-        q.update(c, m);
-        check(!q.who[0].sling && q.slingDown, "and you cannot snatch it straight back");
-        q.deal(c, m, Bandit::RANGER);
-        q.state = Bandit::PLAY;
-        q.left = 100;
-        q.who[q.bandit].body.place(vec3(14, 0, 18), 0, 0, 0);
-        for (int i = 1; i < Bandit::kMonkeys; ++i) if (i != q.bandit) q.who[i].body.place(vec3(3, 0, 3 + i), 0, 0, 0);
-        q.shoot(c, m, 0, from, glm::normalize(vec3(14, 0.6f, 18) - from));
-        check(q.state == Bandit::OVER && q.winner == Bandit::VILLAGER && sv.banditWins == 1, "sling the bandit and the village wins");
-        q.deal(c, m, Bandit::BANDIT);
-        q.state = Bandit::PLAY;
-        q.left = 100;
-        for (int i = 1; i < Bandit::kMonkeys; ++i) {
-            q.cool = 0;
-            c.hands[1].pos = q.who[i].body.walk.pos + Y * 0.6f;
-            for (Bandit::One& o : q.who) o.cool = 100;
-            q.update(c, m);
-        }
-        check(q.state == Bandit::OVER && q.winner == Bandit::BANDIT && sv.banditWins == 2, "as the bandit, splat everyone and you win");
-        s.tapWatch();
-        s.step(90 * 4);
-        check(s.g.hobsOpen(), "the watch works in the village");
-    }
-    // one of the newer games on its own: a hand can be put anywhere
-    struct Solo {
-        arcade::Ctx c;
-        std::vector<GameEvent> ev;
-        Rng rng{77};
-        Save save;
-        Solo(const vec3& head) { c.ev = &ev; c.rng = &rng; c.save = &save; c.head = head; for (HandIn& h : c.hands) { h.active = true; h.pos = head - Y * 0.4f; } }
-        void step(arcade::Mini& g, const Map& m, float seconds) { for (float t = 0; t < seconds; t += c.dt) { ev.clear(); g.update(c, m); c.time += c.dt; c.grab[0] = c.grab[1] = false; } }
-        bool saw(GameEvent::Type t) const { for (const GameEvent& e : ev) if (e.type == t) return true; return false; }
-    };
-    for (int zone : {Z_SCRIBBLE, Z_BONGO, Z_CANOPY}) {
-        Sim s(80 + zone, {}, true);
-        s.g.travel(zone);
-        s.step(90 * 3);
-        check(s.g.zone() == zone && finite(s), std::string("you arrive, and it draws: ") + s.g.map().name);
-    }
-    {   // Scribble Beast
-        using arcade::Scribble;
-        Map m;
-        Scribble::build(m);
-        std::vector<int> open, seen(Scribble::kCells * Scribble::kCells, 0);
-        open.push_back(0);
-        seen[0] = 1;
-        for (size_t i = 0; i < open.size(); ++i) for (int d = 0; d < 4; ++d) {
-            const int x = open[i] % Scribble::kCells + (d == 0) - (d == 1), z = open[i] / Scribble::kCells + (d == 2) - (d == 3);
-            if (!Scribble::wall(x, z) && !seen[z * Scribble::kCells + x]) { seen[z * Scribble::kCells + x] = 1; open.push_back(z * Scribble::kCells + x); }
-        }
-        int cells = 0, ends = 0;
-        for (int z = 0; z < Scribble::kCells; ++z) for (int x = 0; x < Scribble::kCells; ++x) if (!Scribble::wall(x, z)) { ++cells; ends += Scribble::wall(x + 1, z) + Scribble::wall(x - 1, z) + Scribble::wall(x, z + 1) + Scribble::wall(x, z - 1) == 3; }
-        check((int)open.size() == cells, "every corner of the notebook can be reached");
-        check(ends <= 4, "and there is hardly a dead end: " + std::to_string(ends));
-        Solo q(Scribble::board() + vec3(0, -0.4f, 1.1f));
-        Scribble g;
-        g.enter(q.c, m);
-        const vec3 dir = glm::normalize(vec3(0, -0.35f, -1));
-        auto point = [&](float x, float y, float trigger) { q.c.hands[1].pos = Scribble::board() + vec3(x, y, 0) - dir * 0.5f; q.c.hands[1].trigger = trigger; q.step(g, m, 0.01f); };
-        q.c.hands[0].active = false;
-        point(1.10f, 0.22f, 0); point(1.10f, 0.22f, 1); point(1.10f, 0.22f, 0);
-        check(g.state == Scribble::DRAW, "an empty page does not come alive");
-        point(-1.02f, 0.20f, 0); point(-1.02f, 0.20f, 1); point(-1.02f, 0.20f, 0);
-        check(g.ink == 1, "the red crayon is picked by pointing at it");
-        point(-0.3f, -0.4f, 0);
-        for (int i = 0; i <= 60; ++i) { const float a = i * 0.105f; point(std::cos(a) * 0.3f, std::sin(a) * 0.4f, 1); }
-        point(0, 0, 0);
-        const int drawn = (int)g.segs.size();
-        check(drawn > 30 && g.segs[0].ink == 1, "holding the trigger draws a line");
-        for (int i = 0; i < 4000; ++i) g.line({0, 0}, {0.1f, 0});
-        check((int)g.segs.size() == Scribble::kMaxSegs, "the crayon runs out");
-        g.segs.resize(drawn);
-        point(1.10f, 0.22f, 1); point(1.10f, 0.22f, 0);
-        float low = 9, high = -9, wide = 0;
-        for (const auto& s : g.segs) { low = std::min(low, s.a.y); high = std::max(high, s.a.y); wide = std::max(wide, std::fabs(s.a.x)); }
-        check(g.state == Scribble::BIRTH && g.has(1) && !g.has(2) && g.hull.size() > 6 && low > -0.05f && high < 1.05f && high > 0.9f && wide < 0.7f, "DONE cuts it out, stands it up, and makes a red one fast");
-        q.c.hands[1].pos = q.c.head;
-        bool sent = false;
-        for (int i = 0; i < 90 * 4 && g.state == Scribble::BIRTH; ++i) { q.step(g, m, 0.01f); sent |= q.saw(GameEvent::Teleport); }
-        check(g.state == Scribble::RUN && sent, "you get a head start");
-        bool fair = true;
-        for (const auto& r : g.rubber) fair &= r.state == 0 && !Scribble::wall((int)(r.pos.x / Scribble::kCell), (int)(r.pos.z / Scribble::kCell));
-        check(fair, "three rubbers lie where you can walk");
-        // standing still
-        q.c.head = Scribble::cell(6, 0) + Y * 0.5f;
-        float took = 0;
-        while (took < 60 && g.hearts == 3) { q.step(g, m, 0.1f); took += 0.1f; }
-        check(g.hearts == 2 && took > 7 && took < 40, "stand still and it finds you, after " + std::to_string((int)took) + " s");
-        // on top of the walls
-        g.stun = 0;
-        g.beast.pos = Scribble::cell(3, 0);
-        q.c.head = Scribble::cell(2, 1) + Y * (Scribble::kWallH + 0.5f);
-        took = 0;
-        while (took < 60 && g.hearts == 2) { q.step(g, m, 0.1f); took += 0.1f; }
-        check(g.hearts == 1, "climbing on the blocks does not save you");
-        // grab one, throw it
-        g.beast.pos = Scribble::cell(3, 0);
-        g.beast.path.clear();
-        g.stun = 0.39f;
-        q.c.head = Scribble::cell(0, 0) + Y * 0.5f;
-        g.rubber[0].pos = q.c.head + vec3(0.2f, 0, 0);
-        g.rubber[0].state = 0;
-        q.c.hands[1].pos = g.rubber[0].pos;
-        q.c.hands[1].squeeze = 1;
-        q.c.grab[1] = true;
-        q.step(g, m, 0.01f);
-        check(g.rubber[0].state == 1, "a rubber is picked up");
-        q.c.hands[1].vel = vec3(5, 1.2f, 0);
-        q.c.hands[1].squeeze = 0;
-        const int whole = (int)g.segs.size();
-        for (int i = 0; i < 120 && !g.hits; ++i) { q.step(g, m, 0.01f); q.c.hands[1].vel = vec3(0); }
-        int left = 0;
-        for (const auto& s : g.segs) left += s.alive;
-        check(g.hits == 1 && left < whole && left > whole / 2 && g.stun > 1, "thrown at it, it rubs out a piece and dazes it");
-        for (int i = 0; i < 4; ++i) { g.stun = 0; g.rubber[1] = {g.beast.pos + Y * 1.0f, vec3(0), 2, -1, 0}; q.step(g, m, 0.01f); }
-        check(g.state == Scribble::WON && q.save.scribbleWins == 1 && q.save.scribbleBest == 1 && q.save.coins == 90, "five and it is gone, and you are paid");
-        q.step(g, m, 7);
-        check(g.state == Scribble::DRAW && g.level == 2 && g.segs.empty(), "then a clean page, one level up");
-        // every colour runs for a while without trouble
-        bool good = true;
-        for (int ink = 0; ink < Scribble::kInks; ++ink) {
-            g.ink = ink;
-            g.segs.clear();
-            for (int i = 0; i < 40; ++i) g.line({i * 0.01f, 0}, {i * 0.01f + 0.01f, 0.3f * (i & 1)});
-            g.finishDrawing(q.c);
-            for (int k = 0; k < 40; ++k) { q.c.head = Scribble::cell((k * 5) % 2 ? 0 : 12, (k / 2) % 2 ? 0 : 12) + Y * 0.5f; g.hearts = 3; q.step(g, m, 1); good &= std::isfinite(g.beast.pos.x + g.beastY) && g.beast.pos.x > 0 && g.beast.pos.x < Scribble::kSize && g.beast.pos.z > 0 && g.beast.pos.z < Scribble::kSize; }
-            good &= g.state == Scribble::RUN;
-            g.toBoard(q.c);
-        }
-        check(good, "every colour of beast keeps to the page");
-        g.segs.clear();
-        g.ink = 0;
-        for (int i = 0; i < 20; ++i) g.line({0, i * 0.01f}, {0, i * 0.01f + 0.01f});
-        g.finishDrawing(q.c);
-        q.step(g, m, 4);
-        for (int k = 0; k < 3; ++k) { g.stun = 0; g.beastY = 0; q.c.head = g.beast.pos + Y * 0.5f; for (auto& r : g.rubber) r = {vec3(0), vec3(0), 3, -1, 99}; q.step(g, m, 0.01f); }
-        check(g.state == Scribble::LOST, "three catches and you lose");
-        q.step(g, m, 8);
-        check(g.state == Scribble::DRAW && g.level == 1, "and start again");
-    }
-    {   // Bongo Battle
-        using arcade::Bongo;
-        Map m;
-        Bongo::build(m);
-        for (int s = 0; s < songs::kSongs; ++s) {
-            bool charted = true;
-            for (const char* p : songs::kSong[s].lead) charted &= std::string(p).size() == (size_t)songs::kSteps;
-            const SoundData band = makeBand(s, s & 1);
-            float top = 0;
-            bool fine = true;
-            for (int16_t v : band.pcm) top = std::max(top, std::fabs((float)v));
-            fine = top > 3000 && std::fabs((float)band.pcm.size() / band.rate - songs::phraseLen(s) - 0.35f) < 0.05f;
-            check(charted && fine, std::string(songs::kSong[s].name) + ": whole phrases, and a band as long as each");
-        }
-        Solo q(vec3(13, 0.5f, 15.2f));
-        Bongo g;
-        g.enter(q.c, m);
-        auto slap = [&](int h, int l) { q.c.hands[h].pos = g.drum(l) - glm::normalize(vec3(0, -0.35f, -1)) * 0.06f; q.c.hands[h].vel = vec3(0, -2, 0); };
-        auto away = [&] { for (HandIn& h : q.c.hands) { h.pos = q.c.head + Y * 0.4f; h.vel = vec3(0); } };
-        slap(1, 1);
-        q.step(g, m, 0.01f);
-        away();
-        check(g.state == Bongo::PICK, "the second rival waits until you beat the first");
-        q.c.dt = 1 / 72.0f;
-        // the whole of a song: spot on, sloppy, or not at all
-        auto play = [&](int song, int every) {
-            g.state = Bongo::PICK;
-            away();
-            q.step(g, m, 0.01f);
-            slap(1, song);
-            q.step(g, m, 0.01f);
-            away();
-            int bands = 0;
-            for (int i = 0; i < 72 * 120 && g.state == Bongo::PLAY; ++i) {
-                away();
-                int h = 0, count = 0;
-                for (const auto& n : g.notes) if (++count % every == 0 && !n.state && n.at <= g.clock + q.c.dt && h < 2) slap(h++, n.lane);
-                q.step(g, m, 0.001f);
-                for (const GameEvent& e : q.ev) if (e.type == GameEvent::Sfx) bands += e.id >= SND_BAND0;
-            }
-            away();
-            return bands;
-        };
-        const int bands = play(0, 1);
-        check(g.state == Bongo::OVER && g.won && g.stars == 3 && g.missed == 0 && g.perfect == g.hit && g.hit > 40, "played back right, every note counts: " + std::to_string(g.hit));
-        check(bands == songs::kPhrases * 2, "the band plays every phrase once");
-        check(q.save.bongoBeat == 1 && q.save.bongoBest == g.hit && q.save.bongoWins == 1 && q.save.coins == 175, "the win is saved and paid");
-        q.step(g, m, 8);
-        check(g.state == Bongo::PICK, "then you pick again");
-        play(1, 1);
-        check(g.won && g.missed == 0 && q.save.bongoBeat == 2, "the second song can be played whole");
-        play(2, 1);
-        check(g.won && g.missed == 0 && q.save.bongoBeat == 3, "and the third, " + std::to_string(g.hit) + " notes");
-        play(0, 2);
-        check(!g.won && g.state == Bongo::OVER, "half the notes is not enough");
-        const float held = g.clock;
-        play(0, 9999);
-        check(!g.won && g.clock > 15 && g.clock < held + 0.01f, "and doing nothing loses, but not at once: " + std::to_string((int)g.clock) + " s");
-    }
-    {   // Canopy Defense
-        using arcade::Canopy;
-        Map m;
-        Canopy::build(m);
-        Solo q(vec3(7.25f, 0.5f, 8.5f));
-        Canopy g;
-        g.enter(q.c, m);
-        auto carry = [&](const vec3& from, const vec3& to) {
-            HandIn& h = q.c.hands[1];
-            h.vel = vec3(0);
-            h.pos = from;
-            h.squeeze = 1;
-            q.c.grab[1] = true;
-            q.step(g, m, 0.01f);
-            const bool got = g.held[1].on;
-            h.pos = to + Y * 0.4f;
-            q.step(g, m, 0.01f);
-            h.squeeze = 0;
-            q.step(g, m, 0.01f);
-            h.pos = q.c.head;
-            return got;
-        };
-        auto shelf = [&](int k) { return Canopy::shelf(k) + Y * 0.55f; };
-        const vec3 spot(9.0f, 0, 3.3f);
-        check(carry(shelf(3), spot) && g.money == 0, "the dearest monkey costs all you have");
-        g.enter(q.c, m);
-        g.money = 90;
-        check(!carry(shelf(0), spot) && g.towers.empty(), "no money, no monkey");
-        g.money = 300;
-        check(carry(shelf(0), spot) && g.towers.size() == 1 && g.money == 200, "a thrower is carried out and paid for");
-        carry(shelf(0), vec3(9.0f, 0, 2.4f));
-        check(g.towers.size() == 1 && g.money == 200, "not on the trail, and nothing is paid");
-        carry(shelf(0), spot + vec3(0.1f, 0, 0));
-        check(g.towers.size() == 1 && g.towers[0].level == 2 && g.money == 100, "two of a kind join");
-        carry(spot + Y * 0.32f, vec3(5.0f, 0, 3.4f));
-        check(g.towers.size() == 1 && xzDist(g.towers[0].pos, vec3(5.0f, 0, 3.4f)) < 0.01f && g.money == 100, "a monkey can be moved for nothing");
-        carry(g.towers[0].pos + Y * 0.32f, Canopy::basket());
-        check(g.towers.empty() && g.money == 220, "or sold");
-        HandIn& h = q.c.hands[1];
-        h.pos = Canopy::gong();
-        h.vel = vec3(0, 0, -2);
-        q.step(g, m, 0.01f);
-        h.pos = q.c.head;
-        h.vel = vec3(0);
-        check(g.state == Canopy::WAVE && g.wave == 1, "the gong starts a wave");
-        q.step(g, m, 3);
-        check(!g.bugs.empty(), "bugs come out of the log");
-        const float hp = g.bugs[0].hp;
-        const size_t many = g.bugs.size();
-        h.pos = Canopy::along(g.bugs[0].d) + Y * 0.1f;
-        h.vel = vec3(2, 0, 0);
-        q.step(g, m, 0.01f);
-        h.pos = q.c.head;
-        h.vel = vec3(0);
-        check(g.bugs.size() < many || g.bugs[0].hp < hp, "and can be slapped");
-        // the whole game, for somebody who buys sensibly, and for somebody who does nothing
-        auto game = [&](bool buys) {
-            Solo w(vec3(7.25f, 0.5f, 8.5f));
-            w.c.dt = 1 / 45.0f;
-            Canopy k;
-            k.enter(w.c, m);
-            static const float at[10][2] = {{9.0f, 3.3f}, {10.7f, 5.0f}, {7.0f, 3.3f}, {10.7f, 7.5f}, {8.0f, 10.7f}, {3.3f, 8.0f}, {5.4f, 3.3f}, {3.3f, 6.3f}, {5.5f, 10.7f}, {10.7f, 10.0f}};
-            static const int what[10] = {0, 0, 2, 1, 0, 1, 3, 0, 2, 3};
-            for (int i = 0; i < 1300 && k.state < Canopy::WON; ++i) {
-                if (buys) for (int n = 0; n < 10; ++n) {
-                    const vec3 p(at[n][0], 0, at[n][1]);
-                    Canopy::Tower* here = nullptr;
-                    for (auto& t : k.towers) if (xzDist(t.pos, p) < 0.1f) here = &t;
-                    if (here && (here->level > 2 || (int)k.towers.size() < 6 || (here->level > 1 && k.wave < 7))) continue;
-                    const int cost = Canopy::kind[what[n]].cost * (here ? here->level : 1);
-                    if (k.money < cost) break;
-                    k.money -= cost;
-                    if (here) ++here->level; else k.towers.push_back({what[n], 1, p, 0, 0, 0});
-                    break;
-                }
-                w.step(k, m, 1);
-            }
-            std::printf("    canopy, %s: %s at wave %d, %d lives, %d towers, %d bucks\n", buys ? "buying" : "idle", k.state == Canopy::WON ? "won" : k.state == Canopy::LOST ? "lost" : "still going", k.wave, k.lives, (int)k.towers.size(), k.money);
-            return std::pair<int, int>(k.state, k.wave);
-        };
-        const auto good = game(true), idle = game(false);
-        check(good.first == Canopy::WON, "sensible buying can hold all ten waves");
-        check(idle.first == Canopy::LOST && idle.second >= 2 && idle.second <= 4, "doing nothing loses early");
-    }
-    {   // what you have won is kept
-        Save a;
-        a.towerBest = 91; a.towerWins = 2; a.heistWins = 3; a.jungleBest = 4; a.jungleWins = 5; a.banditWins = 6; a.scribbleBest = 7; a.scribbleWins = 8; a.bongoBeat = 2; a.bongoWins = 9; a.bongoBest = 77; a.canopyBest = 10; a.canopyWins = 11;
-        storeSave("arcade_test.sav", a);
-        Save b;
-        check(loadSave("arcade_test.sav", b), "the save file reads back");
-        std::remove("arcade_test.sav");
-        check(b.towerBest == 91 && b.towerWins == 2 && b.heistWins == 3 && b.jungleBest == 4 && b.jungleWins == 5 && b.banditWins == 6 && b.scribbleBest == 7 && b.scribbleWins == 8 && b.bongoBeat == 2 && b.bongoWins == 9 && b.bongoBest == 77 && b.canopyBest == 10 && b.canopyWins == 11, "records and wins survive the save file");
-    }
-}
-
-// The sixteen of party.h: each is left alone, played by somebody who knows how, won, and started again.
-static void testParty(int only) {
-    if (only < 0 || only == 0) {   // the rules of chess
-        std::function<long(const chess::State&, int)> perft = [&](const chess::State& s, int d) -> long { long n = 0; const auto l = chess::legal(s); for (const chess::Move& m : l) { if (m.promo) n += 3 * (d == 1 ? 1 : perft(chess::after(s, m), d - 1)); n += d == 1 ? 1 : perft(chess::after(s, m), d - 1); } return n; };
-        check(perft(chess::start(), 3) == 8902 && perft(chess::start(), 4) == 197281, "chess: every opening of four half moves is there, and no other");
-        chess::State k{};   // castling, pins and taking in passing: the well-known test position, up to where it matters which piece a pawn becomes
-        static const char* const rows[8] = {"r...k..r", "p.ppqpb.", "bn..pnp.", "...PN...", ".p..P...", "..N..Q.p", "PPPBBPPP", "R...K..R"};
-        for (int y = 0; y < 8; ++y) for (int x = 0; x < 8; ++x) { static const std::string who = ".PNBRQK"; const char q = rows[7 - y][x]; const size_t w = who.find((char)std::toupper(q)); k.b[y * 8 + x] = (int8_t)(std::islower(q) ? -(int)w : (int)w); }
-        k.white = true; k.castle = 15; k.ep = -1;
-        check(perft(k, 1) == 48 && perft(k, 2) == 2039 && perft(k, 3) == 97862, "chess: castling, pins and taking in passing");
-        double worst = 0;   // Kong thinks about one move a frame
-        for (const chess::Move& m : chess::legal(k)) { const auto t0 = std::chrono::steady_clock::now(); chess::search(chess::after(k, m), 2, -32000, 32000); worst = std::max(worst, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count()); }
-        std::printf("    the longest Kong thinks about one move in a crowded position: %.1f ms\n", worst);
-    }
-    for (int g = 0; g < arcade::kMore; ++g) {
-        if (only >= 0 && only != g) continue;
-        Map m;
-        arcade::kMoreGame[g].build(m);
-        const Marker* spawn = m.marker("spawn");
-        check(spawn && m.nav.walkable(spawn->pos), m.name + ": there is somewhere to stand");
-        if (!spawn) continue;
-        std::unique_ptr<arcade::More> q(arcade::kMoreGame[g].make());
-        q->id = g;
-        std::vector<GameEvent> ev;
-        Rng rng(77 + g);
-        Save save;
-        arcade::Ctx c;
-        c.ev = &ev; c.rng = &rng; c.save = &save; c.dt = 1 / 60.0f;
-        size_t most = 0, folk = 0;
-        double slow = 0;
-        bool sound = true, words = true;
-        auto put = [&](const vec3& floor) { c.head = floor + Y * 0.75f; c.look = glm::angleAxis(3.14159f, Y); for (int h = 0; h < 2; ++h) { c.hands[h] = HandIn(); c.hands[h].active = true; c.hands[h].pos = c.head + vec3(h ? 0.3f : -0.3f, -0.4f, -0.2f); } };
-        auto look = [&] {
-            SceneFrame f;
-            MeshData d;
-            Builder b(&d);
-            q->draw(c, m, f, b);
-            for (const auto& v : d.v) sound &= std::isfinite(v.pos.x) && std::isfinite(v.pos.y) && std::isfinite(v.pos.z);
-            most = std::max(most, d.v.size());
-            folk = std::max(folk, f.chars.size());
-            std::string big, small;
-            q->wrist(big, small);
-            words &= !big.empty() && !small.empty() && big.size() <= 14 && small.size() <= 40 && !q->objective().empty();
-        };
-        auto run = [&](float seconds, bool plays) {
-            int n = 0;
-            for (float t = 0; t < seconds; t += c.dt, ++n) {
-                ev.clear();
-                c.grab[0] = c.grab[1] = false;
-                if (plays) q->bot(c, m);
-                const auto t0 = std::chrono::steady_clock::now();
-                q->update(c, m);
-                slow = std::max(slow, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
-                c.time += c.dt;
-                for (const GameEvent& e : ev) if (e.type == GameEvent::Teleport) put(e.pos);
-                if (n % 60 == 0) look();
-                if (plays && q->phase == 1) return true;
-            }
-            return false;
-        };
-        put(spawn->pos);
-        q->enter(c, m);
-        run(45, false);
-        check(sound, m.name + ": left alone for a while, it stays in one piece");
-        put(spawn->pos);
-        q->enter(c, m);
-        check(q->phase == 0, m.name + ": it starts again");
-        const float from = c.time;
-        bool won = false;
-        int lost = 0;
-        for (int tries = 0; tries < 3 && !won; ++tries) {
-            const float t0 = c.time;
-            int was = 0;
-            while (c.time - t0 < (g == 0 ? 1500 : 600) && !won) { won = run(1, true); if (std::getenv("PARTY_LOG") && (int)(c.time - from) % 20 == 0) { std::string x, y; q->wrist(x, y); std::printf("%.0f %s | %s | %s  head %.1f %.1f %.1f hand %.1f %.1f %.1f\n", c.time - from, x.c_str(), y.c_str(), q->objective().c_str(), c.head.x, c.head.y, c.head.z, c.hands[1].pos.x, c.hands[1].pos.y, c.hands[1].pos.z); } lost += q->phase == 2 && was != 2; was = q->phase; }
-        }
-        std::printf("    %-18s won after %.0f s, %d lost; up to %zu vertices, %zu apes; slowest step %.1f ms\n", m.name.c_str(), won ? c.time - from : -1.0f, lost, most, folk, slow);
-        check(won, m.name + ": it can be won");
-        check(save.moreWins[g] == 1 && save.moreBest[g] > 0 && save.coins > 0, m.name + ": the win, the record and the coins are kept");
-        run(13, false);
-        check(q->phase == 0, m.name + ": and then there is another round");
-        check(sound && words, m.name + ": nothing drawn or written is broken");
-        check(most < 130000 && folk <= 36, m.name + ": the headset can draw it");
-        for (int w : {0, 1, 2, 9}) { put(spawn->pos); q->enter(c, m); vec3 h = c.head, a = h; q->shot(c, m, w, h, a); check(glm::length(a - h) > 0.1f, "a picture"); --g_pass; }
-    }
-    if (only >= 0) return;
-    Save a, b;
-    for (int i = 0; i < arcade::kMore; ++i) { a.moreBest[i] = 10 + i; a.moreWins[i] = i + 1; }
-    storeSave("party_test.sav", a);
-    check(loadSave("party_test.sav", b), "the save file reads back");
-    std::remove("party_test.sav");
-    bool same = true;
-    for (int i = 0; i < arcade::kMore; ++i) same &= b.moreBest[i] == a.moreBest[i] && b.moreWins[i] == a.moreWins[i];
-    check(same, "all sixteen records survive the save file");
-}
-
 int runGameTest(const char* group) {
     const std::string g = group;
     if (g.empty() || g == "maps") testMaps();
@@ -2083,9 +1487,7 @@ int runGameTest(const char* group) {
     if (g.empty() || g == "misc") testMisc();
     if (g.empty() || g == "nights") testNights();
     if (g.empty() || g == "hobs") testHobs();
-    if (g.empty() || g == "planets") testPlanets();
-    if (g.empty() || g == "arcade") testArcade();
-    if (g.empty() || g.rfind("party", 0) == 0) testParty(g.size() > 5 ? std::atoi(g.c_str() + 5) : -1);
+    if (g.empty() || g == "monk") testMonk();
     std::printf("%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

@@ -48,6 +48,11 @@ public:
     float needle() const { return glm::length(tip_); }
     glm::mat4 badgeFrame(const RigPose& p) const;          // on the left of the chest, +z out
     glm::mat4 hatFrame(const RigPose& p) const;            // origin on the crown, +y up, +z forward
+    // Clothes: the outline of the torso (or the head) in rings from bottom to top, measured on the model itself, in its rest pose.
+    // Ring i, point j lies at angle j / segs of a turn from the front (+z) towards +x. Draw it in shellFrame().
+    struct Shell { int rings = 0, segs = 0; std::vector<glm::vec3> mid; std::vector<float> r; };
+    Shell shell(bool head, float y0, float y1, int rings, int segs) const;   // y measured from the bone: chest or head
+    glm::mat4 shellFrame(const RigPose& p, bool head) const { return p.world[head ? head_ : chest_]; }
 
 private:
     bool needle_ = false;

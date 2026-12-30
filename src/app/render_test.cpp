@@ -113,7 +113,7 @@ ShotStage::~ShotStage() {
     vk.destroy();
 }
 
-void buildMap(Map& m, int zone) { if (zone == 0) facility::build(m); else if (zone == Z_LOBBY) btm::buildLobby(m); else if (zone == Z_SANDBOX) btm::buildSandbox(m); else if (zone == Z_HUB) hub::build(m); else if (zone == Z_PLANETS) planets::build(m); else if (zone == Z_TOWER) arcade::Tower::build(m); else if (zone == Z_HEIST) arcade::Heist::build(m); else if (zone == Z_JUNGLE) arcade::Jungle::build(m); else if (zone == Z_BANDIT) arcade::Bandit::build(m); else if (zone == Z_SCRIBBLE) arcade::Scribble::build(m); else if (zone == Z_BONGO) arcade::Bongo::build(m); else if (zone == Z_CANOPY) arcade::Canopy::build(m); else if (zone >= Z_MORE0 && zone < Z_COUNT) arcade::kMoreGame[zone - Z_MORE0].build(m); else btm::buildArena(m, zone - Z_ARENA0); }
+void buildMap(Map& m, int zone) { if (zone == 0) facility::build(m); else if (zone == Z_LOBBY) btm::buildLobby(m); else if (zone == Z_SANDBOX) btm::buildSandbox(m); else if (zone == Z_HUB) hub::build(m); else if (zone == Z_MONK) monk::build(m); else btm::buildArena(m, zone - Z_ARENA0); }
 
 int runBake(int argc, char** argv) {   // --bake-light <folder> [zone]
     if (argc < 1) return 1;
@@ -370,169 +370,40 @@ int runRenderScene(int argc, char** argv) {
             if (n != "hobswatch") s.look = glm::normalize(vec3(0, 0, -1));
             if (n != "hobswatch") {
                 s.tapWatch(); s.step(n == "hobsboot" ? 130 : 90 * 4);
-                if (n == "hobsgame") s.press(-0.47f, 0.095f);
-                if (n == "hobspage2" || n == "hobspage3") { s.press(1.08f, -0.295f); s.step(30); }
-                if (n == "hobspage3") { s.press(1.08f, -0.295f); s.step(30); }
-                if (n == "hobsmore") { s.press(1.08f, -0.295f); s.step(30); s.press(-0.94f, 0.095f); s.step(30); }
+                if (n == "hobsgame") s.press(-0.48f, -0.05f);
+                if (n == "hobsmonk") s.press(0.48f, -0.05f);
                 if (n == "hobsavatar") s.press(-0.20f, 0.34f);
                 s.in.hands[0].pos = s.in.head + vec3(-0.3f, -0.3f, -0.3f); s.in.hands[1].pos = s.in.head + vec3(0.3f, -0.3f, -0.3f); s.in.hands[1].rot = glm::quat(1, 0, 0, 0); s.step(3);
             }
         }
-        else if (n.rfind("pc", 0) == 0) {   // Planets Collide: pchome, pcboard, pcheroes, pcfly, pcpush, pcsky, pcthumb
-            s.g.save().pcDone = 3;
-            s.g.travel(Z_PLANETS);
-            s.step(90 * 6);
-            const vec3 home(planets::kSize / 2, 0, planets::kSize / 2);
-            auto lookAt = [&](const vec3& p) { s.look = glm::normalize(p - s.in.head); };
-            auto put = [&](const vec3& p) { s.g.pc().flying = true; s.in.head = p; s.in.hands[0].pos = p + vec3(-0.25f, -0.3f, -0.35f); s.in.hands[1].pos = p + vec3(0.25f, -0.3f, -0.35f); };
-            if (n == "pchome") { s.look = glm::normalize(vec3(0.05f, 0.05f, -1)); s.step(10); }
-            else if (n == "pcboard") { s.in.head = home + vec3(0, 0.85f, -4.2f); s.restHands(); lookAt(s.g.map().marker("missions")->pos); s.step(10); }
-            else if (n == "pcheroes") { s.look = glm::normalize(vec3(0, 0.05f, 1)); s.step(10); }
-            else {
-                const int k = n == "pcfly" || n == "pcthumb" || n == "pcearth" ? 1 : n == "pcsky" ? 4 : n == "pcmoon" ? 0 : n == "pcice" ? 2 : n == "pcdark" ? 5 : 3;
-                s.g.planetsStart(k);
-                Game::Pc& p = s.g.pc();
-                const vec3 mid = (p.pair.b[0].pos + p.pair.b[1].pos) * 0.5f, dir = glm::normalize(mid - home);
-                const float R = p.pair.b[0].r;
-                if (n == "pcfly") { put(mid - dir * 150.0f); p.vel = dir * 40.0f; }
-                else if (n == "pcsky") put(mid - dir * 260.0f);
-                else if (n == "pcearth" || n == "pcmoon" || n == "pcice" || n == "pclava" || n == "pcdark") put(p.pair.b[0].pos - dir * (R * 2.3f));
-                else if (n == "pcwalk") { const vec3 q = p.pair.b[0].pos; put(q - dir * (R + 2.2f)); }
-                else if (n == "pcthumb") {   // nearly touching, seen close
-                    for (int i = 0; i < 2; ++i) p.pair.b[i].pos = mid + (p.pair.b[i].pos - mid) * (1.12f * R / glm::length(p.pair.b[i].pos - mid));
-                    put(mid - dir * 62.0f);
-                }
-                else { const vec3 q = p.pair.b[0].pos; put(q - dir * (R + 1.5f)); }
-                p.wait = 0;
-                if (n == "pcpush") {
-                    for (int i = 0; i < 90 * 6; ++i) {
-                        const vec3 c = p.pair.b[0].pos, in = glm::normalize(c - s.in.head), side = glm::normalize(glm::cross(in, vec3(0, 1, 0))), up = glm::cross(side, in);
-                        put(c - in * (R + 1.0f));
-                        s.look = glm::normalize(in * 0.62f + up * 0.78f);
-                        for (int h = 0; h < 2; ++h) { s.in.hands[h].squeeze = i > 90 * 5.5f ? 1.0f : 0.0f; s.in.hands[h].pos = s.in.head + in * 0.62f + up * 0.12f + side * (h ? 0.22f : -0.22f); s.in.hands[h].rot = glm::quat_cast(glm::mat3(lookRot(-in))); }
-                        s.step(1);
-                    }
-                } else if (n == "pcwalk") {
-                    const vec3 c = p.pair.b[0].pos, in = glm::normalize(c - s.in.head), side = glm::normalize(glm::cross(in, vec3(0, 1, 0))), up = glm::cross(side, in);
-                    s.look = glm::normalize(in * 0.45f + up * 0.89f); s.in.hands[0].pos = s.in.hands[1].pos = s.in.head - vec3(0, 3, 0); s.step(90 * 6);
-                } else for (int i = 0; i < 4; ++i) { lookAt(n == "pcearth" || n == "pcmoon" || n == "pcice" || n == "pclava" || n == "pcdark" ? p.pair.b[0].pos : mid); s.step(n.size() > 4 && i == 3 ? 90 * 6 : 2); }
-                if (n == "pcthumb") { p.state = Game::Pc::WON; p.broken = -1; p.vel = vec3(0); for (auto& q : p.pair.b) q.vel = vec3(0); s.step(90 * 10); p.bare = true; put(s.in.head); lookAt(mid); s.in.hands[0].pos = s.in.hands[1].pos = s.in.head - vec3(0, 3, 0); s.step(2); }
-            }
-        }
-        else if (n.rfind("tower", 0) == 0 || n.rfind("heist", 0) == 0 || n.rfind("jungle", 0) == 0 || n.rfind("bandit", 0) == 0) {   // the monkey games: name, name2, name3, namethumb
-            const int z = n[0] == 't' ? Z_TOWER : n[0] == 'h' ? Z_HEIST : n[0] == 'j' ? Z_JUNGLE : Z_BANDIT;
-            s.g.travel(z);
+        else if (n.rfind("monk", 0) == 0) {   // Monk Games: monk, monkgate, monkball, monkcrowd, monkdesk, monktop, monkside, monkback, monkkeeper, monkdark, monkfight, monkthumb
+            s.g.save().monkNo = n == "monkdesk" ? 0 : 217;
+            s.g.travel(Z_MONK);
+            s.step(90 * 2);
+            monk::Hall& q = s.g.hall();
+            const vec3 mid(monk::kMid, 0, 0);
+            auto view = [&](const vec3& from, const vec3& to) { s.go(from); s.look = glm::normalize(to - from); s.step(3); };
+            auto stand = [&](int i, const vec3& p, float yaw) { q.apes[i].pos = q.apes[i].walk.pos = p; q.apes[i].yaw = q.apes[i].walk.yaw = yaw; q.apes[i].walk.path.clear(); q.apes[i].walk.wp = 0; q.apes[i].wait = 99; q.apes[i].gait.init = false; };
             s.step(90 * 7);
-            auto view = [&](const vec3& head, const vec3& at) { s.in.head = head; s.look = glm::normalize(at - head); s.in.hands[0].pos = head + vec3(-0.3f, -0.45f, -0.1f); s.in.hands[1].pos = head + vec3(0.3f, -0.45f, -0.1f); };
-            const bool thumb = n.find("thumb") != std::string::npos, two = n.back() == '2', three = n.back() == '3';
-            if (z == Z_TOWER) {
-                const arcade::Tower::Step q = arcade::Tower::step(12);
-                if (thumb) { view({24.5f, 9.0f, 27.0f}, {15, 11.0f, 15}); }
-                else if (two) view(q.top + vec3(0, 0.7f, 0), arcade::Tower::step(15).top);
-                else if (three) { const vec3 g = arcade::Tower::goal(); view(g + vec3(2.4f, 0.4f, 2.0f), g); }
-                else view({15, 0.6f, 23.5f}, {15, 4.5f, 17});
-            } else if (z == Z_HEIST) {
-                s.step(90 * 30);
-                if (thumb) view({18.5f, 3.2f, 21.0f}, {14, 0.6f, 14});
-                else if (two) view(arcade::Heist::base(0) + vec3(0, 1.0f, 1.0f), arcade::Heist::base(0) + vec3(0, 0.5f, -3));
-                else if (three) view({13, 1.0f, 17.6f}, {14.5f, 0.6f, 15});
-                else view({15, 0.6f, 24.5f}, {15, 0.7f, 15});
-            } else if (z == Z_JUNGLE) {
-                arcade::Jungle& j = s.g.jungle();
-                if (two || thumb || three) { j.state = 1; j.left = 40; j.away = 0; j.beast.pos = {22.0f - (thumb ? 0.6f : 3.0f), 0, 22.0f - 6.5f}; j.fuel = 45; }
-                s.step(3);
-                if (thumb) { j.beast.pos = {22.6f, 0, 16.2f}; j.beast.yaw = 0; j.beast.look = {0, 0, 1}; view({22.4f, 1.0f, 23.6f}, {22.3f, 1.0f, 17}); s.step(2); }
-                else if (two) view({22, 0.6f, 27}, {20, 1.0f, 17});
-                else if (three) view(j.babies[0].pos + vec3(2.0f, 0.8f, -1.6f), j.babies[0].pos + vec3(0, 0.4f, 0));
-                else view({22, 0.6f, 26.5f}, {22, 0.8f, 20});
-            } else {
-                s.step(90 * 3);
-                if (thumb) { arcade::Bandit& q = s.g.bandit(); for (int i = 1; i < 4; ++i) q.who[i].body.place({12.3f + i * 0.9f, 0, 11.4f + (i == 2 ? 0.5f : 0.0f)}, 0.0f, i % 3, i); q.who[2].body.reach = true; q.who[2].body.reachAt = vec3(14.1f, 1.0f, 12.6f); q.who[2].role = arcade::Bandit::BANDIT; view({14.1f, 1.1f, 14.6f}, {14.1f, 0.75f, 11.6f}); s.step(1); }
-                else if (two) view({19.5f, 4.5f, 19.5f}, {12, 0.3f, 12});
-                else view({14, 0.6f, 17.4f}, {14, 0.7f, 10});
+            if (n == "monkgate") view(mid + vec3(1.5f, 1.2f, 17), mid + vec3(0, 4.2f, 5));
+            else if (n == "monkball") view(mid + vec3(3, 1.0f, 33), monk::kBall);
+            else if (n == "monkcrowd" || n == "monkfight") {
+                for (int i = 0; i < 5; ++i) stand(i, mid + vec3(-1.9f + i * 0.95f, 0, 30.4f - 0.6f * (i % 2)), i == 1 ? 3.0f : 0.25f - 0.1f * i);
+                stand(9 + 8 - 1 + 1, mid + vec3(2.9f, 0, 28.0f), -0.3f);
+                s.step(80); if (n == "monkfight") { for (int i = 0; i < 2; ++i) { q.pillows[i].pos = q.apes[i * 2].eye + vec3(0, 0.1f, 0.9f); q.pillows[i].vel = {0, 0.5f, -7}; q.pillows[i].by = -2; } s.step(16); }
+                view(mid + vec3(0, 0.75f, 32.9f), mid + vec3(0, 0.55f, 30));
             }
-            s.step(thumb ? 0 : 3);
-        }
-        else if (n.rfind("scribble", 0) == 0 || n.rfind("bongo", 0) == 0 || n.rfind("canopy", 0) == 0) {
-            const int z = n[0] == 's' ? Z_SCRIBBLE : n[0] == 'b' ? Z_BONGO : Z_CANOPY;
-            s.g.save().bongoBeat = 1;
-            s.g.travel(z);
-            s.step(90 * 3);
-            auto view = [&](const vec3& head, const vec3& at) { s.in.head = head; s.look = glm::normalize(at - head); s.in.hands[0].pos = head + vec3(-0.3f, -0.45f, -0.1f); s.in.hands[1].pos = head + vec3(0.3f, -0.45f, -0.1f); };
-            const bool thumb = n.find("thumb") != std::string::npos, two = n.back() == '2', three = n.back() == '3';
-            if (z == Z_SCRIBBLE) {
-                arcade::Scribble& q = s.g.scribble();
-                s.step(90 * 6);
-                auto ring = [&](float x, float y, float rx, float ry, float a0, float a1, int ink) { q.ink = ink; glm::vec2 last(x + std::cos(a0) * rx, y + std::sin(a0) * ry); for (int i = 1; i <= 40; ++i) { const float a = a0 + (a1 - a0) * i / 40; const glm::vec2 p(x + std::cos(a) * rx, y + std::sin(a) * ry); q.line(last, p); last = p; } };
-                ring(0, -0.05f, 0.30f, 0.34f, 0, 6.3f, 4);
-                for (int i = 0; i < 9; ++i) ring(0, -0.05f, 0.27f - i * 0.03f, 0.31f - i * 0.034f, 0, 6.3f, i % 3 == 2 ? 4 : 1);
-                ring(0, -0.12f, 0.17f, 0.12f, 3.2f, 6.2f, 0); ring(0, -0.12f, 0.17f, 0.02f, 0, 3.2f, 0);
-                for (int i = 0; i < 5; ++i) { const float x = -0.14f + i * 0.07f; q.line({x - 0.03f, -0.10f}, {x, -0.17f}); q.line({x, -0.17f}, {x + 0.03f, -0.10f}); }
-                for (int e = -1; e <= 1; e += 2) { q.ink = 0; q.line({e * 0.14f, 0.24f}, {e * 0.24f, 0.46f}); q.line({e * 0.24f, 0.46f}, {e * 0.27f, 0.20f}); q.line({e * 0.28f, 0.0f}, {e * 0.46f, 0.12f}); q.line({e * 0.46f, 0.12f}, {e * 0.52f, 0.02f}); }
-                q.ink = 1;
-                if (n == "scribble") { s.in.head += vec3(0, 0.25f, 0.15f); s.look = {0, 0, -1}; s.step(2); s.in.hands[0].pos = s.in.head + vec3(-0.35f, -0.5f, -0.1f); s.in.hands[1].pos = s.in.head + vec3(0.25f, -0.25f, -0.4f); s.step(5); }
-                else {
-                    arcade::Ctx k; std::vector<GameEvent> ev; Rng rr(4); Save sv; k.ev = &ev; k.rng = &rr; k.save = &sv;
-                    q.finishDrawing(k);
-                    if (three) { s.step(90 * 1); s.in.head += vec3(0.25f, 0.3f, 0.6f); s.look = glm::normalize(vec3(-0.1f, 0.1f, -1)); s.step(60); }
-                    else {
-                        s.step(90 * 4); q.stun = 99; s.step(90 * 4);
-                        const vec3 eye = arcade::Scribble::cell(7, 0) + vec3(0.1f, thumb ? 0.55f : 0.75f, 0.2f);
-                        view(eye, eye + vec3(-0.05f, thumb ? 0.18f : 0.05f, 1));
-                        q.rubber[0].pos = arcade::Scribble::cell(7, 1) + vec3(thumb ? 0.55f : 0.6f, 0.55f, 0.3f); q.rubber[0].state = 0;
-                        q.beast.pos = arcade::Scribble::cell(7, two ? 2 : 1) + vec3(0, 0, thumb ? 0.2f : 0.9f); q.beast.path.clear(); q.stun = two ? 2 : 0;
-                        s.step(two ? 2 : 4);
-                    }
-                }
-            } else if (z == Z_BONGO) {
-                arcade::Bongo& q = s.g.bongo();
-                s.in.head.y = 0.85f; s.restHands(); s.look = glm::normalize(vec3(0, 0.12f, -1)); s.step(90 * 5);
-                if (n != "bongo") {
-                    arcade::Ctx k; std::vector<GameEvent> ev; Rng rr(4); Save sv; k.ev = &ev; k.rng = &rr; k.save = &sv;
-                    q.start(k, thumb ? 1 : 0);
-                    q.health = 0.6f;
-                    q.combo = 14;
-                    for (auto& w : q.notes) if (w.phrase < 3) w.state = 1;
-                    const float at = 7 * 8 * 60.0f / (thumb ? 116 : 96) + 0.55f;
-                    q.clock = at; q.segment = 8; q.theirNext = 7 * 16; for (auto& w : q.notes) if (w.at < at) w.state = 1;
-                    if (thumb) { s.in.head = {13, 1.5f, 16.6f}; s.look = glm::normalize(vec3(0, 0.08f, -1)); s.in.hands[0].pos = s.in.hands[1].pos = s.in.head - vec3(0, 3, 0); s.step(2); q.kit = {13, 0.95f, 15.2f}; s.step(1); }
-                    else { s.in.hands[0].pos = q.drum(0) + vec3(0, 0.12f, 0.1f); s.in.hands[1].pos = q.drum(2) + vec3(0, 0.12f, 0.1f); s.step(20); }
-                }
-            } else {
-                arcade::Canopy& q = s.g.canopy();
-                if (n != "canopy") {
-                    q.money = 640; q.wave = 6; q.state = arcade::Canopy::WAVE; q.queue = {0, 1, 2};
-                    const vec3 at[8] = {{9.0f, 0, 3.3f}, {7.3f, 0, 3.4f}, {5.4f, 0, 3.3f}, {3.4f, 0, 1.3f}, {10.6f, 0, 4.6f}, {3.4f, 0, 7.6f}, {8.2f, 0, 1.4f}, {10.6f, 0, 7.4f}};
-                    for (int i = 0; i < 8; ++i) q.towers.push_back({i % 4, 1 + (i % 3), at[i], 0, 0, 0});
-                    for (int i = 0; i < 13; ++i) q.bugs.push_back({i == 6 ? 4 : i % 4, 300, 330, 3.0f + i * 0.95f, 0, 0, 100 + i});
-                    s.step(40);
-                }
-                if (thumb) { view({4.2f, 0.95f, 4.55f}, {9.5f, 0.25f, 2.3f}); q.money = 640; }
-                else if (two) view({7.2f, 1.0f, 5.9f}, {7.4f, 0.35f, 2.4f});
-                else if (three) view({7.2f, 3.6f, 13.2f}, {7.0f, 0, 6.0f});
-                else view({7.25f, 0.75f, 9.0f}, {7.1f, 0.7f, 6});
-            }
-            s.step(thumb ? 0 : 1);
-        }
-        else if (n.rfind("more", 0) == 0) {   // more<game>_<scene>; scene 9 is the picture for the menu
-            int k = 0, which = 0;
-            if (std::sscanf(n.c_str(), "more%d_%d", &k, &which) < 1 || k < 0 || k >= arcade::kMore) { LOGE("no scene called %s", n.c_str()); return 1; }
-            s.g.travel(Z_MORE0 + k);
-            if (std::sscanf(n.c_str(), "more%*d_%d", &which) == 1 && which == 9) s.step(90 * 11); else s.step(90 * 2);   // the title has gone by then
-            arcade::Ctx c;
-            std::vector<GameEvent> ev;
-            Rng rng(5);
-            c.ev = &ev; c.rng = &rng; c.save = &s.g.save(); c.head = s.in.head; c.time = 3;
-            for (int h = 0; h < 2; ++h) c.hands[h] = s.in.hands[h];
-            vec3 head = s.in.head, at = head + s.look;
-            const glm::quat was = c.look;
-            s.g.more(k).shot(c, s.g.map(), which, head, at);
-            (void)was;
-            s.in.head = head;
-            s.look = glm::normalize(at - head);
-            for (int h = 0; h < 2; ++h) { s.in.hands[h] = c.hands[h]; s.in.hands[h].vel = vec3(0); if (which == 9) s.in.hands[h].pos = head - vec3(0, 3, 0); }
-            s.step(1);
-            s.in.head = head;
+            else if (n == "monkkeeper") { stand(18, mid + vec3(-0.7f, 0, 31), 0.2f); stand(19, mid + vec3(0.7f, 0, 31), 2.6f); s.step(80); view(mid + vec3(0, 0.8f, 33), mid + vec3(0, 0.75f, 31)); }
+            else if (n == "monkdesk") view(s.g.map().marker("desk")->pos + vec3(1.2f, 0.75f, 2.3f), s.g.map().marker("desk")->pos + vec3(0, 0.2f, 0));
+            else if (n == "monktop") view({3.0f, 7.5f, 25.5f}, {24, 3.5f, 12});
+            else if (n == "monkbed") view({6.0f, 5.6f, 22.0f}, {4.4f, 4.6f, 19});
+            else if (n == "monkback") view(mid + vec3(0, 1.4f, 27), mid + vec3(0, 5, 50));
+            else if (n == "monkside") view(mid + vec3(4, 1.2f, 30), {4, 3.5f, 18});
+            else if (n == "monkstair") view({12.6f, 0.9f, 20.5f}, {4, 3.2f, 18});
+            else if (n == "monkdoor") view(mid + vec3(7.2f, 0.9f, 10), mid + vec3(8.6f, 1.2f, 6));
+            else if (n == "monkdark") { q.dark = 20; s.step(200); view(mid + vec3(3.5f, 1.4f, 38), mid + vec3(-1, 4.2f, 15)); }
+            else if (n == "monkthumb") { s.go({2.0f, 7.5f, 45}); s.step(3); third = true; cam = mid + vec3(6.0f, 6.2f, 40); at = mid + vec3(-1.4f, 4.6f, 10); }
+            else view(s.in.head, s.in.head + vec3(0, 0.27f, -1));
         }
         else if (n.rfind("at:", 0) == 0) { float v[6] = {}; std::sscanf(n.c_str() + 3, "%f,%f,%f,%f,%f,%f", v, v + 1, v + 2, v + 3, v + 4, v + 5); s.g.setHusk(false); s.go({v[0], v[1], v[2]}); s.look = glm::normalize(vec3(v[3], v[4], v[5]) - s.in.head); s.step(200); }
         else { LOGE("no scene called %s", n.c_str()); return 1; }

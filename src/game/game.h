@@ -1,21 +1,17 @@
 #pragma once
-#include <memory>
 #include "game/ambient.h"
-#include "game/arcade.h"
-#include "game/party.h"
 #include "game/fright.h"
 #include "game/husk.h"
 #include "game/stalker.h"
 #include "game/map.h"
+#include "game/monk.h"
 #include "game/pet.h"
-#include "game/planets.h"
 #include "game/match.h"
 #include "game/save.h"
 #include "game/things.h"
 #include "game/ui.h"
 
-enum Zone { Z_FACILITY, Z_LOBBY, Z_ARENA0, Z_ARENA1, Z_ARENA2, Z_SANDBOX, Z_HUB, Z_PLANETS, Z_TOWER, Z_HEIST, Z_JUNGLE, Z_BANDIT, Z_SCRIBBLE, Z_BONGO, Z_CANOPY, Z_MORE0, Z_COUNT = Z_MORE0 + 16 };   // Z_MORE0..: the sixteen of party.h
-inline bool arcadeZone(int z) { return z >= Z_TOWER && z < Z_COUNT; }
+enum Zone { Z_FACILITY, Z_LOBBY, Z_ARENA0, Z_ARENA1, Z_ARENA2, Z_SANDBOX, Z_HUB, Z_MONK, Z_COUNT };
 
 // The whole game above the engine. It never touches Vulkan calls, OpenXR or the sound device: it gets hands and a head, and
 // hands back events, a picture description and collision meshes.
@@ -28,7 +24,6 @@ public:
         HandIn hands[2];
         bool touch[2] = {false, false};  // the hand rests on a surface
         bool lamp = false;               // button held: head lamp
-        bool a = false;                  // A on the right controller: fly
     };
     static constexpr int kPack = 8, kFuses = 3;
     static constexpr float kTitleTime = 14;
@@ -73,40 +68,11 @@ public:
     bool hobsOpen() const { return hobs_.open; }
     bool hobsBooting() const { return hobs_.open && hobs_.t < hobs_.boot; }
     int hobsPage() const { return hobs_.page; }
-    int hobsLeaf() const { return hobs_.leaf; }
-    int hobsGame() const { return hobs_.game; }
-    bool watchUsable() const { return zone_ == Z_HUB || arcadeZone(zone_) || (zone_ == Z_PLANETS && !pc_.flying) || (zone_ == Z_FACILITY && !danger() && !caught()); }
+    bool watchUsable() const { return zone_ == Z_HUB || zone_ == Z_MONK || (zone_ == Z_FACILITY && !danger() && !caught()); }
     glm::vec3 watchPos() const;                              // on the back of the left wrist
     glm::vec3 hobsPoint(float u, float v, float lift = 0) const;   // on the curved screen: u along it, v up; lift towards the player
     std::string objective() const;
-    // the monkey games (tower.cpp, heist.cpp, jungle.cpp, bandit.cpp)
-    arcade::Tower& tower() { return tower_; }
-    arcade::Heist& heist() { return heist_; }
-    arcade::Jungle& jungle() { return jungle_; }
-    arcade::Bandit& bandit() { return bandit_; }
-    arcade::Mini* mini(int z) { return z == Z_TOWER ? (arcade::Mini*)&tower_ : z == Z_HEIST ? (arcade::Mini*)&heist_ : z == Z_JUNGLE ? (arcade::Mini*)&jungle_ : z == Z_BANDIT ? (arcade::Mini*)&bandit_ : z == Z_SCRIBBLE ? (arcade::Mini*)&scribble_ : z == Z_BONGO ? (arcade::Mini*)&bongo_ : z == Z_CANOPY ? (arcade::Mini*)&canopy_ : z >= Z_MORE0 && z < Z_COUNT ? (arcade::Mini*)more_[z - Z_MORE0].get() : nullptr; }
-    arcade::Scribble& scribble() { return scribble_; }
-    arcade::Bongo& bongo() { return bongo_; }
-    arcade::Canopy& canopy() { return canopy_; }
-    arcade::More& more(int k) { return *more_[k]; }
-    std::unique_ptr<arcade::More> more_[arcade::kMore];
-    // Planets Collide (planetsplay.cpp)
-    struct Pc {
-        enum State { NONE, RUN, WON, LOST };
-        struct Rock { glm::vec3 pos, vel; float size, spin, life; };
-        int state = NONE, mission = 0, sel = 0, broken = -1, beam = -1, pushed = 0;
-        bool flying = false, bare = false;                   // bare: no signs in the sky (the menu picture)
-        bool cruise = false, wasA = false;                   // going where the right hand points, until A is clicked again
-        float flyT = 0;
-        planets::Pair pair;
-        glm::vec3 vel{0}, delta{0}, rel[2]{}, hitAt{0}, beamEnd{0};
-        float wait = 0, left = 0, miss = 0, when = 0, safeT = 0, endT = 0, frozen = 0, cool = 0, punchT = 0, hitT = 0, flash = 0, pushing = 0, predictT = 0, rumbleT = 0, windT = 0;
-        std::vector<Rock> debris;
-    };
-    Pc& pc() { return pc_; }
-    bool flying() const { return pc_.flying; }
-    glm::vec3 flight() const { return pc_.delta; }           // how far this frame's flying moved you: the app moves the rig by it
-    void planetsStart(int mission);
+    monk::Hall& hall() { return hall_; }                    // Monk Games
     float titleLeft() const { return titleT_; }
     float echo() const { return zone_ == Z_FACILITY ? 0.25f + 0.65f * gloom_ : zone_ >= Z_ARENA0 && zone_ <= Z_ARENA2 ? 0.7f : 0.25f; }
     void forceEscape() { fuses_ = kFuses; powerOn(); }       // tests, pictures
@@ -135,26 +101,11 @@ private:
     void hobsOpenNow();
     void hobsClose();
     void watch(Builder& b);
-    void arcadeUpdate(float dt);
-    arcade::Ctx arcadeCtx(float dt);
-    void arcadeApply(arcade::Ctx& c);
-    arcade::Tower tower_;
-    arcade::Heist heist_;
-    arcade::Jungle jungle_;
-    arcade::Bandit bandit_;
-    arcade::Scribble scribble_;
-    arcade::Bongo bongo_;
-    arcade::Canopy canopy_;
-    bool arcadeGrip_[2] = {}, arcadeTrigger_ = false;
-    int arcadeWalls_ = 0;
-    void planetsEnter();
-    void planetsUpdate(float dt);                            // flying comes first: it moves the head and hands
-    void planetsPanels();
-    void planetsPicture(SceneFrame& s, Builder& b);
-    void planetsBreak(int which);
-    void planetsWin(const char* how);
-    void planetsFail();
-    Pc pc_;
+    monk::Ctx monkCtx(float dt);
+    void monkApply(monk::Ctx& c);
+    void monkUpdate(float dt);
+    monk::Hall hall_;
+    bool monkGrip_[2] = {};
     void hubPicture(SceneFrame& s, Builder& b);             // what moves in the H.O.B.S. room (hublive.cpp)
     void doors(float dt);
     void panels();
@@ -218,8 +169,7 @@ private:
     std::string card_, cardSub_;
     glm::vec3 cardCol_{1}, blip_[4]{};
     struct Hobs {
-        bool open = false, booted = false, everOpened = false, armed = true, turned = false;   // turned: they know there are more pages
-        int leaf = 0;
+        bool open = false, booted = false, everOpened = false, armed = true;
         int page = HOBS_GAMES, game = 0;
         float t = 0, boot = 3.0f, yaw = 0, hintT = 2.0f;
         glm::vec3 axis{0};                    // the screen is part of a cylinder round this upright line
@@ -229,7 +179,6 @@ private:
         int hover[2] = {-1, -1}, last[2] = {-1, -1}, id = 0;
     } hobs_;
     bool hobsCard(Builder& b, float u, float v, int game);
-    float hobsHalfWidth() const;
     bool hobsButton(Builder& b, float u, float v, float w, float h, const std::string& label, const glm::vec3& col, bool enabled = true, bool lit = false);
     void hobsRect(Builder& b, float u, float v, float w, float h, int layer, const glm::vec3& col, float alpha, float lift, float glow = 0, glm::vec4 uv = glm::vec4(0, 0, 1, 1), int flags = 2) const;
     void hobsText(Builder& b, float u, float v, float h, const std::string& s, const glm::vec3& col, int align = 0, float glow = 0.7f, float lift = 0.012f) const;

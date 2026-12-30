@@ -227,12 +227,6 @@ SoundData makeSfx(int id) {
     case SND_GO: { Synth s(0.8f); s.fm(0, 0.7f, 1046.0f, 2.0f, 1.0f, 0.35f, 5.0f); s.fm(0.12f, 0.7f, 1568.0f, 2.0f, 1.0f, 0.3f, 5.0f); return s.d; }
     case SND_WHISTLE: { Synth s(0.9f); s.tone(0, 0.8f, [](float t) { return 2400.0f + 120.0f * std::sin(t * 55.0f); }, 0.3f, 0, 1.5f, 0.02f); s.noiseBurst(0, 0.8f, 0.12f, 1.5f, 0.9f, 0.1f); return s.d; }
     case SND_ROPE: { Synth s(0.7f); s.noiseSweep(0, 0.65f, 0.7f, [](float t) { return 0.04f + 0.25f * std::sin(t * 4.8f) * std::sin(t * 4.8f); }, [](float t) { return std::sin(t * 4.8f) * std::sin(t * 4.8f); }); return s.d; }
-    // ------------------------------------------------------------------ the monkey games
-    case SND_BONGO: { Synth s(0.6f, 22050); s.fm(0, 0.55f, 440.0f, 4.0f, 0.9f, 0.42f, 7.0f); s.tone(0, 0.5f, 440.0f, 0.25f, 0, 8.0f, 0.002f); s.tone(0, 0.14f, [](float t) { return 170.0f + 150.0f * std::exp(-t * 40.0f); }, 0.35f, 0, 26.0f, 0.001f); s.noiseBurst(0, 0.02f, 0.25f, 150.0f, 0.5f); return s.d; }
-    case SND_TOCK: { Synth s(0.12f); s.tone(0, 0.1f, [](float t) { return 260.0f + 120.0f * std::exp(-t * 60.0f); }, 0.4f, 0, 40.0f, 0.001f); return s.d; }
-    case SND_SCRIBBLE: { Synth s(0.16f); s.noiseSweep(0, 0.15f, 0.55f, [](float t) { return 0.35f + 0.25f * std::sin(t * 90.0f); }, [](float t) { return std::sin(std::min(1.0f, t / 0.15f) * 3.14159f); }); return s.d; }
-    case SND_POP: { Synth s(0.14f); s.tone(0, 0.12f, [](float t) { return 380.0f + 5200.0f * t; }, 0.45f, 0, 26.0f, 0.001f); s.noiseBurst(0, 0.02f, 0.4f, 160.0f, 0.7f); return s.d; }
-    case SND_BOING: { Synth s(0.6f); s.tone(0, 0.55f, [](float t) { return 170.0f + 90.0f * std::exp(-t * 3.0f) * std::sin(t * 60.0f) + 160.0f * t; }, 0.4f, 3, 5.0f); return s.d; }
     default: { Synth s(0.05f); (void)up; return s.d; }
     }
 }

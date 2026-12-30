@@ -201,6 +201,7 @@ void Game::survive() {
     husk_.reset(maps_[0], rng_, in_.head);
 }
 float Game::mainsLevel() const {
+    if (zone_ == Z_MONK) return hall_.lights;
     if (zone_ != Z_FACILITY) return zone_ >= Z_ARENA0 && zone_ <= Z_ARENA2 ? 0.45f : 1.0f;   // the arenas run on the emergency circuit
     const float out = phase_ == N_ESCAPE ? 0.62f + 0.30f * std::sin(time_ * 4.2f)   : 0.50f;
     const float wake = titleT_ > 0 ? 0.25f + 0.75f * (1 - smooth01(titleT_ / 1.5f)) : 1.0f;   // the lamps come on when the title goes
@@ -268,7 +269,7 @@ void Game::shiftPicture(SceneFrame& s, Builder& b) {
     s.look = f;
     s.fear = std::clamp(zone_ == Z_FACILITY ? fear_ : match_.active && match_.state == Match::ROUND && match_.monster != 0 ? 0.35f : 0.0f, 0.0f, 1.0f);
     s.mood = {glm::mix(0.35f, 1.0f, g), 0.55f * g, 0.45f, save_.comfort ? 0.0f : glm::mix(0.010f, 0.030f + 0.025f * s.fear, g)};
-    if (zone_ == Z_PLANETS || (arcadeZone(zone_) && zone_ != Z_JUNGLE)) s.mood = {0, 0, 0.45f, 0};   // a bright comic-book game: no horror grade
+    if (zone_ == Z_MONK) s.mood = {0.12f, 0, 0.45f, 0};   // clean, cold and bright
     s.power *= mainsLevel();
     if (zone_ == Z_FACILITY) {
         s.dark = fright_.closing();

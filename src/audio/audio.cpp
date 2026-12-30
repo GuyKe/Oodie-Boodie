@@ -11,7 +11,7 @@
 #endif
 
 bool Audio::init() {
-    for (int i = 0; i < SND_BAND0; ++i) sounds_[i] = makeSfx(i);   // the bands take longer: they are built with the music
+    for (int i = 0; i < SND_COUNT; ++i) sounds_[i] = makeSfx(i);
     decoder_ = std::thread([this] { buildThread(); });
 
 #ifdef __ANDROID__
@@ -45,9 +45,7 @@ bool Audio::init() {
 }
 
 void Audio::buildThread() {
-    if (!quit_) { tracks_[MUS_HUB].data = makeMusic(MUS_HUB); musicReady_[MUS_HUB] = true; }   // the first one you hear
-    for (int i = SND_BAND0; i < SND_COUNT && !quit_; ++i) { sounds_[i] = makeBand((i - SND_BAND0) / 2, (i - SND_BAND0) % 2); bandReady_[i - SND_BAND0] = true; }
-    for (int i = MUS_HUB + 1; i < MUS_COUNT && !quit_; ++i) {
+    for (int i = 0; i < MUS_COUNT && !quit_; ++i) {
         SoundData d = makeMusic(i);
         if (d.pcm.empty()) continue;
         tracks_[i].data = std::move(d);
@@ -90,13 +88,9 @@ void Audio::playMusic(int id, float fadeSeconds) {
 }
 
 void Audio::playSound(int id, float gain, float pitch, float pan) {
-    if (id < 0 || id >= SND_COUNT || (id >= SND_BAND0 && !bandReady_[id - SND_BAND0].load()) || sounds_[id].pcm.empty()) return;
+    if (id < 0 || id >= SND_COUNT || sounds_[id].pcm.empty()) return;
     std::lock_guard<std::mutex> lock(mu_);
-    if (voices_.size() > 32) {   // drop the oldest, but never the band
-        size_t old = 0;
-        while (old + 1 < voices_.size() && voices_[old].sound >= SND_BAND0) ++old;
-        voices_.erase(voices_.begin() + (long)old);
-    }
+    if (voices_.size() > 32) voices_.erase(voices_.begin());
     voices_.push_back({id, 0.0, gain, pitch, std::clamp(pan, -1.0f, 1.0f)});
 }
 

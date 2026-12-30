@@ -337,11 +337,6 @@ void Map::shell() {
         const Rect& r = R.r;
         inRoom((int)i);
         b.worldUv = true;
-        if (R.s.ceiling == CEIL_SKY) {   // out of doors: only something to stand on; what is seen is built by hand
-            b.worldUv = false;
-            b.cquad({r.x0, 0, r.z1}, {r.x1, 0, r.z1}, {r.x1, 0, r.z0}, {r.x0, 0, r.z0});
-            continue;
-        }
         b.quad({r.x0, 0, r.z1}, {r.x1, 0, r.z1}, {r.x1, 0, r.z0}, {r.x0, 0, r.z0}, R.s.floor);
         b.quad({r.x0, R.h, r.z0}, {r.x1, R.h, r.z0}, {r.x1, R.h, r.z1}, {r.x0, R.h, r.z1}, R.s.ceil);
         b.worldUv = false;
@@ -378,7 +373,7 @@ void Map::shell() {
                 const int mine = side > 0 ? l : l - 1, other = side > 0 ? l - 1 : l;
                 for (int t = t0; t < t0 + len;) {
                     const int r = id(mine, t), o = id(other, t);
-                    if (r < 0 || r == o || rooms[r].s.ceiling == CEIL_SKY) { ++t; continue; }
+                    if (r < 0 || r == o) { ++t; continue; }
                     int e = t;
                     while (e < t0 + len && id(mine, e) == r && id(other, e) != r) ++e;
                     const float s0 = t + (id(mine, t - 1) != r ? kWall : (id(other, t - 1) == r ? -kWall : 0.0f));
@@ -390,7 +385,7 @@ void Map::shell() {
             }
     }
     for (const Door& d : doors) doorFrame(d);
-    for (size_t i = 0; i < rooms.size(); ++i) if (rooms[i].s.ceiling != CEIL_SKY) { inRoom((int)i); ceilingOf((int)i); }
+    for (size_t i = 0; i < rooms.size(); ++i) { inRoom((int)i); ceilingOf((int)i); }
 }
 
 void Map::finish() {
