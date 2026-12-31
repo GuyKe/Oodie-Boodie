@@ -12,11 +12,16 @@ static const vec3 Y(0, 1, 0);
 namespace {
 struct Listing { int zone, thumb; const char* name; const char* about[8]; };
 const Listing kGames[] = {
+    {Z_STAGE, D_THUMB3, "INCURSION",
+     {"Two worlds are falling into each", "other, and yours is one of them.", "Fire missiles, buy the hero, fly:", "break the other world, or push both", "apart and save everybody.", "", "First a vote. Then five minutes.", "5 against 5  -  bots fill the teams"}},
+    {Z_CITY, D_THUMB4, "LAST STAND",
+     {"The sky over the city is torn open.", "Light in your palms, five robots", "beside you, waves of void drones.", "", "Take back the six star shards, then", "close both fists.", "", "5 waves and a king  -  with bots"}},
     {Z_FACILITY, D_THUMB, "SECTOR 9: THE FACILITY",
      {"The power is out in an abandoned", "research station, and something", "blind is listening for your hands.", "", "Find three fuses, power the reactor", "and run. Sell what you dig up.", "Dress your ape. Or be the monster.", "5 nights  -  1 player  -  scary"}},
     {Z_MONK, D_THUMB2, "MONK GAMES",
      {"720 monkeys, 720 bunks and one", "very large ball of bananas.", "Get your number and settle in.", "", "Climb the bunks, find the golden", "bananas, start a pillow fight.", "The first game is coming soon.", "the lobby is open  -  1 player"}},
 };
+bool inGame(int zone, int game) { return zone == game || (game == Z_STAGE && worldZone(zone)); }
 constexpr int kGameCount = (int)(sizeof kGames / sizeof kGames[0]);
 }  // namespace
 static constexpr float kR = 1.25f, kHalfW = 1.0f, kHalfH = 0.56f;   // radius, half the arc length and half the height
@@ -38,7 +43,7 @@ void Game::hobsOpenNow() {
     hobs_.boot = hobs_.booted ? 0.7f : 3.0f;   // the long greeting once, then just a blink
     hobs_.page = HOBS_GAMES;
     hobs_.game = 0;
-    for (int i = 0; i < kGameCount; ++i) if (kGames[i].zone == zone_) hobs_.game = i;
+    for (int i = 0; i < kGameCount; ++i) if (inGame(zone_, kGames[i].zone)) hobs_.game = i;
     const vec3 look = in_.look * vec3(0, 0, 1);
     hobs_.yaw = glm::length(flat(look)) > 0.2f ? yawOf(look) : meYaw_;
     hobs_.axis = {in_.head.x, std::max(in_.head.y + 0.08f, kHalfH + 0.06f), in_.head.z};
@@ -151,9 +156,9 @@ bool Game::hobsButton(Builder& b, float u, float v, float w, float h, const std:
 
 bool Game::hobsCard(Builder& b, float u, float v, int game) {
     const Listing& g = kGames[game];
-    const bool here = zone_ == g.zone, hit = hobsButton(b, u, v, 0.92f, 0.60f, "", here ? green : cyan);
-    hobsRect(b, u, v + 0.035f, 0.86f, 0.485f, g.thumb, vec3(1), 1, 0.010f, 0.1f);
-    hobsText(b, u, v - 0.252f, 0.042f, here ? std::string(g.name) + "  (HERE)" : std::string(g.name), here ? green : white, 0, 0.9f, 0.016f);
+    const bool here = inGame(zone_, g.zone), hit = hobsButton(b, u, v, 0.92f, 0.335f, "", here ? green : cyan);
+    hobsRect(b, u, v + 0.026f, 0.90f, 0.268f, g.thumb, vec3(1), 1, 0.010f, 0.1f, {0, 0.22f, 1, 0.80f});
+    hobsText(b, u, v - 0.137f, 0.034f, here ? std::string(g.name) + "  (HERE)" : std::string(g.name), here ? green : white, 0, 0.9f, 0.016f);
     return hit;
 }
 void Game::hobsPanels(Builder& b) {
@@ -186,18 +191,18 @@ void Game::hobsPanels(Builder& b) {
         if (hobsButton(b, -0.60f + i * 0.40f, 0.34f, 0.37f, 0.085f, tabs[i], cyan, true, hobs_.page == page[i] || (i == 0 && hobs_.page == HOBS_GAME))) hobs_.page = page[i];
 
     if (hobs_.page == HOBS_GAMES) {
-        for (int i = 0; i < kGameCount; ++i) if (hobsCard(b, (i - (kGameCount - 1) / 2.0f) * 0.96f, -0.05f, i)) { hobs_.game = i; hobs_.page = HOBS_GAME; }
+        for (int i = 0; i < kGameCount; ++i) if (hobsCard(b, i % 2 ? 0.48f : -0.48f, i < 2 ? 0.105f : -0.25f, i)) { hobs_.game = i; hobs_.page = HOBS_GAME; }
         hobsText(b, 0, -0.45f, 0.030f, "pick a game", grey * 0.8f);
     } else if (hobs_.page == HOBS_GAME) {
         const Listing& g = kGames[hobs_.game];
         hobsRect(b, -0.43f, -0.04f, 0.94f, 0.53f, g.thumb, vec3(1), 1, 0.006f, 0.1f);
         hobsText(b, 0.09f, 0.20f, 0.046f, g.name, cyan, 1, 1.2f);
         for (int i = 0; i < 8; ++i) if (*g.about[i]) hobsText(b, 0.09f, 0.11f - i * 0.052f, 0.030f, g.about[i], i == 7 ? amber : white, 1);
-        if (zone_ != g.zone) {
+        if (!inGame(zone_, g.zone)) {
             if (hobsButton(b, 0.54f, -0.405f, 0.80f, 0.14f, "PLAY", green, true, true)) { sfx(ev_, SND_LEVELUP, hobsPoint(0.5f, -0.4f), 0.6f); hobsClose(); travel(g.zone); return; }
         } else hobsButton(b, 0.54f, -0.405f, 0.80f, 0.14f, "YOU ARE IN THIS GAME", green, false);
         if (hobsButton(b, -0.70f, -0.405f, 0.40f, 0.11f, "BACK", cyan)) hobs_.page = HOBS_GAMES;
-        if (zone_ != Z_HUB && hobsButton(b, -0.19f, -0.405f, 0.54f, 0.11f, "LEAVE TO LOBBY", red)) { hobsClose(); travel(Z_HUB); return; }
+        if (zone_ != Z_NEXUS && hobsButton(b, -0.19f, -0.405f, 0.54f, 0.11f, "LEAVE TO LOBBY", red)) { hobsClose(); travel(Z_NEXUS); return; }
     } else if (hobs_.page == HOBS_AVATAR) {
         const vec3 at = hobsPoint(0, 0);
         for (int i = 0; i < kHats; ++i) {   // hats
@@ -235,7 +240,7 @@ void Game::hobsPanels(Builder& b) {
             else save_.badge = !save_.badge;
             saveWanted_ = true;
         }
-        hobsText(b, 0.23f, -0.41f, 0.030f, "everything here is the same as in the facility's wardrobe", grey);
+        hobsText(b, 0.23f, -0.41f, 0.030f, "your ape. the robot's paint, capes and armour: the cosmetics deck", grey);
     } else if (hobs_.page == HOBS_SETTINGS) {
         auto row = [&](float v, const char* n, float& x) {
             hobsText(b, -0.80f, v, 0.045f, n, white, 1);
@@ -305,7 +310,7 @@ void Game::watch(Builder& b) {
         b.text(now, {0, 0.004f, 0.003f}, {1, 0, 0}, {0, 1, 0}, 0.014f, white, 1.2f);
         b.text("H.O.B.S", {0, -0.015f, 0.003f}, {1, 0, 0}, {0, 1, 0}, 0.0065f, cyan, 1.4f);
     }
-    if (!hobs_.everOpened && hobs_.hintT > 1.5f && zone_ == Z_HUB) {   // somebody new: show them
+    if (!hobs_.everOpened && hobs_.hintT > 1.5f && (zone_ == Z_HUB || zone_ == Z_NEXUS)) {   // somebody new: show them
         const vec3 q = p + Y * 0.075f, to = flatDir(in_.head, q);
         b.text("TAP ME", q, vec3(-to.z, 0, to.x), Y, 0.012f, cyan * (0.6f + 0.4f * pulse), 1.6f);
     }

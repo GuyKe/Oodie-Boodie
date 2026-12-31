@@ -16,6 +16,10 @@ struct ShopItem { const char* name; int cost; };
 extern const ShopItem kHatShop[kHats];        // 0 = no hat
 extern const ShopItem kFurShop[kFurs];
 extern const ShopItem kMonsterShop[kMonsters];
+constexpr int kPaints = 6, kCapes = 6, kSuits = 3;
+extern const ShopItem kPaintShop[kPaints];
+extern const ShopItem kCapeShop[kCapes];      // 0 = none
+extern const ShopItem kSuitShop[kSuits];
 int monsterModel(int m);                      // MODEL_PLUSH, MODEL_HUSK or MODEL_NEEDLE
 int monsterSkin(int m);
 
@@ -37,6 +41,9 @@ struct Save {
     int gear = 0, charms = 0;                    // GearBit; charms break instead of you
     int notes = 0;                               // torn pages read (bits)
     int contract = 0, progress = 0, contracts = 0;   // the order on the depot's board, how much of it is done, orders finished
+    uint32_t paints = 1, capes = 1, suits = 1;   // the robot citizen's colours, the capes, the hero's armour: owned (bits)
+    int paint = 0, cape = 0, suit = 0;           // and worn
+    int incursions = 0, incSaved = 0, incWon = 0, lastStands = 0, bestWave = 0;   // played; both worlds saved; the other one broken; won; furthest
     int monkNo = 0;                              // Monk Games: your number (0: none yet)
     void clean();                                // repairs anything out of range
 };

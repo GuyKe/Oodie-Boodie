@@ -180,12 +180,66 @@ SoundData monkTrack() {   // Monk Games: a waltz for a music box, a tiptoeing ba
     t.normalize(0.62f);
     return t.d;
 }
+SoundData nexusTrack() {   // the space platform: slow brass over a pulse, and small lights far away
+    const float beat = 60.0f / 88, bar = beat * 4;
+    Track t(bar * 16);
+    const int root[8] = {-9, -9, -13, -11, -9, -6, -1, -2};
+    const bool minor[8] = {true, true, false, false, true, false, false, false};
+    static const int tune[8][4] = {{3, 99, 7, 99}, {10, 99, 99, 8}, {7, 99, 3, 99}, {5, 99, 99, 99}, {3, 7, 10, 99}, {15, 99, 13, 99}, {11, 99, 8, 99}, {10, 99, 99, 99}};
+    for (int k = 0; k < 16; ++k) {
+        const int r = root[k % 8], third = minor[k % 8] ? 3 : 4;
+        const float at = k * bar;
+        for (const int c : {-24, -12, -12 + third, -5}) t.pad(at, bar * 1.12f, note((float)(r + c)), c == -24 ? 0.16f : 0.07f, 0.25f);
+        for (int b = 0; b < 8; ++b) t.saw(at + b * beat / 2, beat * 0.4f, note((float)(r - 24 + (b % 4 == 3 ? 7 : 0))), 0.055f, 7.0f);
+        for (int b = 0; b < 16; ++b) { const int arp[4] = {0, third, 7, 12}; t.bell(at + b * beat / 4, note((float)(r + 12 + arp[(b * 3) % 4])), b % 4 ? 0.012f : 0.022f, 5.0f); }
+        for (int b = 0; b < 4; ++b) {
+            const int n = tune[k % 8][b];
+            if (n < 99) for (int o = 0; o < 2; ++o) t.saw(at + b * beat, beat * (b == 3 ? 1.0f : 1.8f), note((float)(n - 12 - 12 * o)), k >= 8 ? 0.07f : 0.045f, 1.3f);
+        }
+        t.kick(at, k >= 4 ? 0.55f : 0.3f);
+        if (k >= 4) t.kick(at + beat * 2.5f, 0.35f);
+        if (k >= 8) { t.snare(at + beat * 2, 0.10f); for (int b = 0; b < 8; ++b) t.hat(at + b * beat / 2, 0.03f); }
+        if (k % 8 == 7) t.noiseBurst(at + 2 * beat, 2 * beat, 0.05f, -1.2f, 0.3f, 0.1f, 1.0f);
+    }
+    t.normalize(0.62f);
+    return t.d;
+}
+SoundData riftTrack() {   // the war between two worlds: drums, low strings that saw, and horns that climb
+    const float beat = 60.0f / 146, bar = beat * 4;
+    Track t(bar * 24);
+    const int root[8] = {-10, -10, -14, -14, -7, -7, -12, -11};
+    const bool minor[8] = {true, true, false, false, true, true, false, false};
+    static const int horn[8] = {2, 5, 7, 10, 14, 12, 10, 9};
+    for (int k = 0; k < 24; ++k) {
+        const int r = root[k % 8], third = minor[k % 8] ? 3 : 4;
+        const float at = k * bar;
+        const bool full = k >= 4 && !(k >= 16 && k < 18);
+        for (int b = 0; b < 8; ++b) {
+            const int ost[8] = {0, 0, 7, 0, third, 0, 7, 12};
+            t.saw(at + b * beat / 2, beat * 0.42f, note((float)(r - 24 + ost[b])), 0.13f, 6.5f);
+            t.saw(at + b * beat / 2, beat * 0.42f, note((float)(r - 12 + ost[b])), 0.05f, 8.0f);
+            if (full) t.hat(at + b * beat / 2 + beat / 4, 0.05f);
+        }
+        t.kick(at, 0.8f);
+        t.kick(at + beat * 1.5f, 0.5f);
+        if (full) { t.kick(at + beat * 2.5f, 0.6f); t.snare(at + beat, 0.20f); t.snare(at + beat * 3, 0.24f); }
+        if (k % 4 == 3) for (int b = 0; b < 6; ++b) t.tone(at + beat * 2.5f + b * beat / 4, 0.25f, [b](float s) { return (120.0f - b * 9) * std::exp(-s * 5); }, 0.30f, 0, 9.0f);
+        for (const int c : {-12, -12 + third, -5, 0}) t.pad(at, bar * 1.05f, note((float)(r + c)), full ? 0.055f : 0.035f, 0.06f);
+        if (k >= 8) for (int o = 0; o < 3; ++o) t.saw(at, bar * (k % 2 ? 0.95f : 1.0f), note((float)(horn[k % 8] - 12 * o)), o ? 0.055f : 0.03f, 0.55f);
+        if (k >= 8 && k % 2) t.saw(at + beat * 3, beat * 0.9f, note((float)(horn[k % 8] + 2 - 12)), 0.05f, 2.0f);
+        if (k % 8 == 0) t.noiseBurst(at, 1.6f, 0.16f, 2.2f, 0.7f, 0.2f);
+    }
+    t.normalize(0.68f);
+    return t.d;
+}
 }  // namespace
 
 SoundData makeMusic(int id) {
     switch (id) {
     case MUS_HUB: return hubTrack();
     case MUS_MONK: return monkTrack();
+    case MUS_NEXUS: return nexusTrack();
+    case MUS_RIFT: return riftTrack();
     case MUS_BASE: return baseTrack();
     case MUS_HUNT: return huntTrack();
     case MUS_CHASE: return chaseTrack();

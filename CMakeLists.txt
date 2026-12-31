@@ -109,6 +109,11 @@ add_library(oodie_core STATIC
   src/game/hobs.cpp
   src/game/hub.cpp
   src/game/hublive.cpp
+  src/game/cosmos.cpp
+  src/game/riftmaps.cpp
+  src/game/rift.cpp
+  src/game/riftwar.cpp
+  src/game/riftsiege.cpp
   src/game/monkhall.cpp
   src/game/monk.cpp
   src/game/match.cpp

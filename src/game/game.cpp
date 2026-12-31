@@ -8,7 +8,7 @@
 using glm::vec3;
 static const vec3 X(1, 0, 0), Y(0, 1, 0), Z(0, 0, 1);
 
-void Game::init(const Save& s, uint32_t seed, bool startInHub) {
+void Game::init(const Save& s, uint32_t seed, int startZone) {
     save_ = s;
     save_.clean();
     rng_ = Rng(seed);
@@ -20,6 +20,10 @@ void Game::init(const Save& s, uint32_t seed, bool startInHub) {
         btm::buildSandbox(shared[Z_SANDBOX]);
         hub::build(shared[Z_HUB]);
         monk::build(shared[Z_MONK]);
+        rift::buildNexus(shared[Z_NEXUS]);
+        rift::buildStage(shared[Z_STAGE]);
+        for (int k = 0; k < rift::kLooks; ++k) rift::buildWorld(shared[Z_WORLD0 + k], k);
+        rift::buildCity(shared[Z_CITY]);
         for (int k = 0; k < btm::kMaps; ++k) btm::buildArena(shared[Z_ARENA0 + k], k);
     }
     maps_ = shared;
@@ -33,11 +37,12 @@ void Game::init(const Save& s, uint32_t seed, bool startInHub) {
     setNight(save_.night);
     fade_ = 1;
     hobs_ = Hobs();
-    zone_ = startInHub ? Z_HUB : Z_FACILITY;
-    if (startInHub) {   // the facility's loot and dead are not here; both come back on the way in
+    zone_ = startZone;
+    if (zone_ != Z_FACILITY) {   // the facility's loot and dead are not here; both come back on the way in
         items_.clear();
-        ambient_.build(maps_[Z_HUB], rng_.next());
+        ambient_.build(maps_[zone_], rng_.next());
     }
+    if (riftZone(zone_)) riftEnter();
     const vec3 at = maps_[zone_].marker("spawn")->pos;
     ev_.push_back({GameEvent::Teleport, 0, at, 1});
     pet_.place(at + Y * 0.3f);
@@ -74,7 +79,7 @@ bool Game::held(vec3& h) const {
 }
 float Game::restHeight() const {
     if (zone_ == Z_FACILITY) return room_ >= 0 && maps_[0].rooms[room_].safe ? 0.5f : 0.35f;
-    return zone_ == Z_LOBBY || zone_ == Z_SANDBOX || zone_ == Z_HUB || zone_ == Z_MONK ? 0.5f : 0.35f;
+    return zone_ == Z_LOBBY || zone_ == Z_SANDBOX || zone_ == Z_HUB || zone_ == Z_MONK || riftZone(zone_) ? 0.5f : 0.35f;
 }
 void Game::travel(int z) { if (travel_ < 0) { travel_ = z; ev_.push_back({GameEvent::Sfx, SND_ELEVATOR}); } }
 void Game::placeNotes() {   // one to a room, each in its own corner
@@ -167,7 +172,7 @@ void Game::arrive() {   // the fade is black: swap maps
     if (zone_ == Z_FACILITY) {
         match_.leave();
         tp.pos = maps_[0].marker("spawn")->pos;
-        if (from != Z_FACILITY && from != Z_HUB && from != Z_MONK) if (const Marker* k = maps_[0].marker("btm")) tp.pos = flat(k->pos) + vec3(-2.2f, 0, 2.6f);
+        if (from != Z_FACILITY && from != Z_HUB && from != Z_MONK && !riftZone(from)) if (const Marker* k = maps_[0].marker("btm")) tp.pos = flat(k->pos) + vec3(-2.2f, 0, 2.6f);
         husk_.reset(maps_[0], rng_, tp.pos);
         items_.fill(maps_[0], rng_);
         placeHeart();
@@ -192,6 +197,12 @@ void Game::arrive() {   // the fade is black: swap maps
         monk::Ctx c = monkCtx(0);
         hall_.enter(c, maps_[Z_MONK]);
         monkApply(c);
+        saveWanted_ = true;
+    } else if (riftZone(zone_)) {
+        match_.leave();
+        items_.clear();
+        tp.pos = maps_[zone_].marker("spawn")->pos;
+        riftEnter();
         saveWanted_ = true;
     } else {
         vec3 p{0};
@@ -465,7 +476,8 @@ void Game::body() {
     if (std::fabs(d) > slack) meYaw_ += d - std::copysign(slack, d);
     meYaw_ += std::remainder(want - meYaw_, 6.2831853f) * std::min(1.0f, in_.dt * 1.5f);
     const bool mon = wearingMonster();
-    const int model = mon ? monsterModel(myMonster()) : MODEL_PLAYER;
+    int fur = 0;
+    const int model = mon ? monsterModel(myMonster()) : myModel(fur);
     const float S = mon ? Match::kPlushScale : 1.0f;
     RigInput r;
     r.scale = S;
@@ -514,6 +526,7 @@ void Game::update(const Input& in) {
     HandIn uiHands[2] = {in_.hands[0], in_.hands[1]};
     hobsUpdate(dt, uiHands);
     ui_.frame(uiHands, &ev_);
+    riftUpdate(dt);
     body();
     doors(dt);
     bloodyHands(dt);
@@ -534,7 +547,7 @@ void Game::update(const Input& in) {
         sfx(ev_, SND_HEARTBEAT, heartAt, heart ? 0.9f : 0.5f, 1.15f);
         if (heart) { if (danger()) feedNoise(in_.head, 7.5f); ev_.push_back({GameEvent::Haptic, -1, {}, 0.25f}); }
     }
-    ambient_.update(dt, maps_[zone_], in_.head, zone_ == Z_LOBBY || zone_ == Z_SANDBOX || zone_ == Z_MONK || (zone_ == Z_FACILITY && !danger()) || caught(), ev_);
+    ambient_.update(dt, maps_[zone_], in_.head, zone_ == Z_LOBBY || zone_ == Z_SANDBOX || zone_ == Z_MONK || riftZone(zone_) || (zone_ == Z_FACILITY && !danger()) || caught(), ev_);
     for (size_t i = 0; i < lens_.size();) { Splat& q = lens_[i]; q.age += dt; q.y -= dt * 0.02f * q.size * 8; if (q.age > 5) { q = lens_.back(); lens_.pop_back(); } else ++i; }
     gore_.update(dt, w, rng_, &ev_);
     for (const Piece& p : gore_.pieces) if (p.heldBy == 20) bloody_[1] = 1;
@@ -619,6 +632,10 @@ void Game::update(const Input& in) {
         if (music != music_) { music_ = music; ev_.push_back({GameEvent::Music, music}); }
     } else if (zone_ == Z_HUB) {
         if (music_ != MUS_HUB) { music_ = MUS_HUB; ev_.push_back({GameEvent::Music, MUS_HUB}); ev_.push_back({GameEvent::Sfx, SND_SWELL, {}, 0.8f, 1.5f}); }
+    } else if (riftZone(zone_)) {
+        const rift::War& w2 = rift_.war;
+        const int want = zone_ == Z_NEXUS || zone_ == Z_STAGE ? MUS_NEXUS : worldZone(zone_) && w2.state == rift::War::END ? MUS_NONE : MUS_RIFT;
+        if (music_ != want) { music_ = want; ev_.push_back({GameEvent::Music, want}); }
     } else if (zone_ == Z_MONK) {
         monkUpdate(dt);
         if (music_ != MUS_MONK) { music_ = MUS_MONK; ev_.push_back({GameEvent::Music, MUS_MONK}); }
@@ -927,6 +944,7 @@ void Game::hud(Builder& b, float t) {
     if (coinFx_ > 0) { const vec3 d = flatDir(in_.head, coinPos_); b.text(coinText_, coinPos_ + Y * (0.35f * (1.6f - coinFx_)), vec3(-d.z, 0, d.x), Y, 0.13f, amber, 2.5f); }
     // a small display on the back of the left wrist
     if (zone_ == Z_HUB) watch(b);
+    else if (riftZone(zone_)) riftWrist(b);
     else if (zone_ == Z_MONK) {   // the watch, and beside it who you are
         watch(b);
         if (in_.hands[0].active) {
@@ -1009,15 +1027,18 @@ void Game::picture(SceneFrame& s, MeshData& dyn) {
     m.visible(s.eye[0], s.viewProj, s.roomVisible);
     // the player: a head only in the mirror
     const bool mon = wearingMonster(), alive = match_.playerAlive();
-    const int model = mon ? monsterModel(myMonster()) : MODEL_PLAYER, skin = mon ? monsterSkin(myMonster()) : save_.fur;
+    int skin = 0;
+    const int model = mon ? monsterModel(myMonster()) : myModel(skin);
+    if (mon) skin = monsterSkin(myMonster());
     if (alive) {
         CharDraw me = character(model, skin, me_, match_.playerParts() & ~PART_HEAD, 0, -1);
         me.inMirror = false;
+        if (riftZone(zone_)) me.fuzz = 0;
         if (mon) me.blood = std::min(0.6f, match_.apes[0].kills * 0.12f);
         { const int h = bloody_[1] > bloody_[0]; if (bloody_[h] > 0.1f) me.wound = glm::vec4(in_.hands[h].pos, 0.05f + 0.13f * bloody_[h]); }
         if (!mon && match_.playerParts() != PART_ALL) me.blood = 0.35f;
         s.chars.push_back(me);
-        if (!mon && save_.badge) { auto sc = b.with(Rig::get(model).badgeFrame(me_)); drawBadge(b); }
+        if (model == MODEL_PLAYER && save_.badge) { auto sc = b.with(Rig::get(model).badgeFrame(me_)); drawBadge(b); }
         if (s.mirror.enabled) {
             CharDraw r = character(model, skin, me_, PART_ALL, 1, -1);
             r.inWorld = false;
@@ -1075,6 +1096,13 @@ void Game::picture(SceneFrame& s, MeshData& dyn) {
     hobsPicture(s, b);
     hubPicture(s, b);
     if (zone_ == Z_MONK) hall_.draw(monkCtx(0), maps_[Z_MONK], s, b);
+    if (riftZone(zone_)) {
+        const rift::Ctx c = riftCtx(0);
+        if (zone_ == Z_NEXUS) rift_.nexus.draw(c, m, s, b);
+        else if (zone_ == Z_STAGE) rift_.stage.draw(c, m, s, b);
+        else if (zone_ == Z_CITY) rift_.siege.draw(c, m, s, b);
+        else rift_.war.draw(c, m, s, b);
+    }
     hud(b, t);
     shiftHud(b);
     if ((int)s.chars.size() > kMaxChars) s.chars.resize(kMaxChars);
@@ -1141,4 +1169,101 @@ void Game::monkUpdate(float dt) {
     if (travel_ < 0) hall_.update(c, maps_[Z_MONK]);
     monkApply(c);
     if (c.leave) travel(Z_HUB);
+}
+
+// ---------------------------------------------------------------------------------------------- Nexus Station, Incursion, Last Stand (rift*.cpp)
+int Game::myModel(int& skin) const {
+    skin = save_.fur;
+    if (!riftZone(zone_)) return MODEL_PLAYER;
+    if (worldZone(zone_) && rift_.war.hero) { skin = save_.suit; return MODEL_HERO; }
+    skin = save_.paint;
+    return MODEL_ROBOT;
+}
+rift::Ctx Game::riftCtx(float dt) {
+    rift::Ctx c;
+    c.dt = dt;
+    c.time = time_;
+    c.head = in_.head;
+    c.look = in_.look;
+    for (int h = 0; h < 2; ++h) c.hands[h] = in_.hands[h];
+    c.uiBusy = hobs_.open;
+    c.rng = &rng_;
+    c.save = &save_;
+    c.ui = &ui_;
+    c.ev = &ev_;
+    return c;
+}
+void Game::riftApply(rift::Ctx& c) {
+    if (!c.say.empty()) say(c.say, c.sayFor);
+    if (!c.card.empty()) card(c.card, c.cardSub, c.cardFor, c.cardCol);
+    saveWanted_ |= c.saveWanted;
+    shake_ = std::max(shake_, c.shake);
+}
+void Game::riftEnter() {
+    rift::Ctx c = riftCtx(0);
+    const Map& m = maps_[zone_];
+    if (zone_ == Z_NEXUS) rift_.nexus.enter(c, m);
+    else if (zone_ == Z_STAGE) rift_.stage.enter(c, m);
+    else if (zone_ == Z_CITY) rift_.siege.enter(c, m);
+    else {
+        rift_.war.home = zone_ - Z_WORLD0;
+        rift_.war.enter(c, m);
+    }
+    riftApply(c);
+}
+void Game::riftUpdate(float dt) {
+    if (!riftZone(zone_)) return;
+    rift::Ctx c = riftCtx(dt);
+    const Map& m = maps_[zone_];
+    for (int h = 0; h < 2; ++h) {
+        const bool grip = in_.hands[h].gripping(), pull = in_.hands[h].shooting();
+        c.grab[h] = grip && !riftGrip_[h];
+        c.pull[h] = pull && !riftPull_[h];
+        riftGrip_[h] = grip;
+        riftPull_[h] = pull;
+    }
+    c.a = in_.a && !riftA_;
+    c.b = in_.lamp && !riftB_;
+    riftA_ = in_.a;
+    riftB_ = in_.lamp;
+    rift_.war.fly.delta = vec3(0);
+    if (travel_ >= 0) return;
+    Builder panel(&uiMesh_);
+    c.panel = &panel;
+    if (zone_ == Z_NEXUS) rift_.nexus.update(c, m);
+    else if (zone_ == Z_STAGE) rift_.stage.update(c, m);
+    else if (zone_ == Z_CITY) rift_.siege.update(c, m);
+    else {
+        rift_.war.update(c, m);
+        const vec3 d = c.head - in_.head;   // flying: head and hands have moved
+        in_.head += d;
+        for (int h = 0; h < 2; ++h) { in_.hands[h].pos += d; prevHand_[h] += d; }
+    }
+    if (c.back.x > 1e8f && !flying() && in_.head.y < -9) {   // over the edge: space gives you back
+        c.back = m.marker("spawn")->pos;
+        c.sound(SND_SPARKLE, 0.9f, 1.2f);
+        c.tell("Caught by the tractor beam", 2.5f);
+    }
+    if (c.back.x < 1e8f) { GameEvent tp{GameEvent::Teleport}; tp.pos = c.back; tp.amount = 1; ev_.push_back(tp); first_ = true; meInit_ = false; }
+    riftApply(c);
+    if (c.go < 0) return;
+    if (c.go == Z_WORLD0) {   // the vote is over: which of the two worlds is yours?
+        const int pair = std::max(0, rift_.stage.chosen);
+        int foe = 0;
+        const int home = rift_.fieldFor(rng_, pair, foe);
+        rift_.war.begin(pair, home, foe);
+        travel(Z_WORLD0 + home);
+    } else travel(c.go);
+}
+void Game::riftWrist(Builder& b) {   // the watch, and a line of light over it
+    watch(b);
+    if (!in_.hands[0].active) return;
+    std::string big = std::to_string(save_.coins), small = "COINS";
+    vec3 col(1.0f, 0.75f, 0.3f);
+    if (worldZone(zone_)) { big = std::to_string((int)rift_.war.energy); small = rift_.war.state == rift::War::END ? "THE END" : "ENERGY   HOME " + std::to_string((int)std::ceil(rift_.war.side[0].hp)) + "%   THEM " + std::to_string((int)std::ceil(rift_.war.side[1].hp)) + "%"; col = {0.45f, 0.9f, 1.0f}; }
+    else if (zone_ == Z_STAGE) { big = rift_.stage.left > 0 ? rift::clockOf(rift_.stage.left) : std::string("GO"); small = "UNTIL THE NEXT INCURSION"; }
+    else if (zone_ == Z_CITY) { big = std::to_string(rift_.siege.shards) + " / 6"; small = "SHARDS   BEACON " + std::to_string((int)std::ceil(rift_.siege.core)) + "%"; col = {0.8f, 0.55f, 1.0f}; }
+    const vec3 p = watchPos() + Y * 0.085f, to = flatDir(in_.head, p), side(-to.z, 0, to.x);
+    b.text(big, p + Y * 0.012f, side, Y, 0.022f, col, 1.8f);
+    b.text(small, p - Y * 0.016f, side, Y, 0.0115f, vec3(0.95f), 1.2f);
 }

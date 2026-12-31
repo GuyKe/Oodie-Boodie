@@ -1,0 +1,215 @@
+// The space platforms and the two games that start there.
+//   NEXUS       a platform floating in space: portals, robots, and a second deck with the cosmetics
+//   STAGE       the same platform again, with the screen, the votes and the countdown to the next incursion
+//   INCURSION   two worlds, two teams, one collision course (riftwar.cpp)
+//   LAST STAND  a city, a hole in the sky and six star shards (riftsiege.cpp)
+// The maps are in riftmaps.cpp, the looks of things in cosmos.cpp. The Game hands over hands and a head and takes back sounds, words, coins and pictures.
+#pragma once
+#include <string>
+#include <vector>
+
+#include "game/cosmos.h"
+#include "game/husk.h"
+#include "game/map.h"
+#include "game/rig.h"
+#include "game/save.h"
+#include "game/ui.h"
+
+namespace rift {
+constexpr int kLooks = 4;                                 // earth, lava, ice, dark: a home for each (cosmos::Look)
+constexpr float kDeck = 17, kDeckMid = 34, kWardrobe = 9; // radius of the main platform and the middle of its map; radius of the cosmetics deck
+const glm::vec3 kWardrobeAt{69, 0, 34};
+constexpr float kBase = 28, kBaseMid = 32;                // the flat base on each world
+constexpr float kPlanetR = 120, kGap = 180;               // of both worlds, and the space between them when a match begins
+constexpr int kVotes = 3, kTeam = 5, kSilos = 3, kCells = 14;
+
+struct Pair { const char* name; const char* about; int a, b; };
+extern const Pair kPairs[kVotes];
+extern const char* const kWorldNames[kLooks];
+const glm::vec3 kSkyDir = glm::normalize(glm::vec3(0, 0.75f, -1));   // where the other world comes from
+
+void buildNexus(Map& m);
+void buildStage(Map& m);
+void buildWorld(Map& m, int look);
+void buildCity(Map& m);
+
+struct Ctx {
+    float dt = 1.0f / 90, time = 0;
+    glm::vec3 head{0};
+    glm::quat look{1, 0, 0, 0};
+    HandIn hands[2];
+    bool grab[2] = {}, pull[2] = {};            // the grip / the trigger closed this frame
+    bool a = false, b = false;                  // A, and B or Y, went down this frame
+    bool uiBusy = false;                        // the watch's screen is open
+    Rng* rng = nullptr;
+    Save* save = nullptr;
+    Ui* ui = nullptr;
+    Builder* panel = nullptr;                   // where panels are drawn during update()
+    std::vector<GameEvent>* ev = nullptr;
+    // what comes back
+    std::string say, card, cardSub;
+    float sayFor = 0, cardFor = 0, shake = 0;
+    glm::vec3 cardCol{1};
+    bool saveWanted = false;
+    int go = -1;                                // travel to this zone
+    glm::vec3 back{1e9f};                       // put the player's feet here
+
+    glm::vec3 gaze() const { return look * glm::vec3(0, 0, 1); }
+    glm::vec3 aim(int h) const { return glm::normalize(hands[h].rot * glm::vec3(0, -0.35f, -1)); }
+    void tell(const std::string& s, float seconds = 4) { say = s; sayFor = seconds; }
+    void banner(const std::string& x, const std::string& y, float seconds, const glm::vec3& col) { card = x; cardSub = y; cardFor = seconds; cardCol = col; }
+    void sound(int id, float gain = 1, float pitch = 1) { ev->push_back({GameEvent::Sfx, id, {}, pitch, gain}); }
+    void soundAt(int id, const glm::vec3& p, float gain = 1, float pitch = 1) { sfx(*ev, id, p, gain, pitch); }
+    void buzz(int hand, float k) { ev->push_back({GameEvent::Haptic, hand, {}, k}); }
+};
+
+struct Bot {                                    // a robot citizen nobody is steering
+    std::string name;
+    int paint = 0, cape = 0, hat = 0;
+    Walker walk;
+    Gait gait;
+    RigPose pose;
+    glm::vec3 eye{0}, lookAt{0};
+    float wait = 0, sayT = 0, speed = 1.9f, down = 0;
+    std::string words;
+    int job = 0;                                // in a match: what it is on its way to do
+    float purse = 0;
+    void place(const glm::vec3& p, float yaw) { walk = Walker(); walk.pos = p; walk.yaw = yaw; walk.look = {std::sin(yaw), 0, std::cos(yaw)}; gait = Gait(); }
+    void speak(const std::string& s, float seconds = 3.5f) { words = s; sayT = seconds; }
+    void step(Ctx& c, const Map& m, const glm::vec3& look);   // walks its path and moves its body
+};
+void nameBots(std::vector<Bot>& bots, int n, Rng& r);
+void drawBot(const Bot& a, const Ctx& c, SceneFrame& s, Builder& b, float nameDist = 10);
+
+// ---------------------------------------------------------------------------------------------- the lobby
+struct Nexus {
+    std::vector<Bot> bots;
+    float t = 0, chatT = 3, enterT = 0;
+    void enter(Ctx& c, const Map& m);
+    void update(Ctx& c, const Map& m);
+    void draw(const Ctx& c, const Map& m, SceneFrame& s, Builder& b) const;
+};
+// ---------------------------------------------------------------------------------------------- the vote
+struct Stage {
+    static constexpr float kWait = 40;
+    std::vector<Bot> bots;
+    int vote[16] = {};                          // 0 = you; -1 none
+    float left = kWait, t = 0, chatT = 2, flash = 0;
+    int shown = 0, ending = 0, chosen = -1;     // the match that is still running: which pair, how it ends
+    void enter(Ctx& c, const Map& m);
+    void update(Ctx& c, const Map& m);
+    void draw(const Ctx& c, const Map& m, SceneFrame& s, Builder& b) const;
+    int votes(int k) const;
+};
+// ---------------------------------------------------------------------------------------------- the match
+struct Flight {                                 // a hero in the air: A starts and stops it, the right hand steers
+    bool on = false, cruise = false;
+    glm::vec3 vel{0}, delta{0};
+    float t = 0;
+};
+struct War {
+    enum State { INTRO, FIGHT, END };
+    enum How { NONE, STOPPED, WE_WON, WE_LOST, BOTH_LOST };
+    static constexpr float kTime = 270;         // until they touch, if nobody does anything
+    static constexpr float kHeroCost = 400, kShieldCost = 150, kGenCost = 120, kMissileCost = 60, kNovaCost = 200, kRepairCost = 180;
+    static constexpr float kEscape = 200;       // pushed this far apart they are free of each other
+    struct Rocket { int team = 0; bool nova = false; glm::vec3 from{0}, to{0}, pos{0}, dir{0, 1, 0}; float t = 0, life = 8, size = 1.4f; bool mine = false; };
+    struct Fx { glm::vec3 pos{0}; float t = 0, life = 1, size = 3; glm::vec3 col{1}; bool foe = false; };   // foe: it sits on the other world and moves with it
+    struct Debris { glm::vec3 pos{0}, vel{0}; float size = 1, spin = 0, hot = 1; };
+    struct Champion { int team = 1; glm::vec3 pos{0}, vel{0}, goal{0}, aimAt{0}; float hp = 100, t = 0, think = 0, fire = 0, stun = 0; int suit = 1; std::string name; bool pushing = false; };
+    struct Side { float hp = 100, purse = 60, gens = 0, shield = 0; bool hero = false; float nextHero = 1e9f, nextShot = 9; std::vector<int> crew; };
+
+    int pair = 0, home = 0, foe = 0;            // looks of the two worlds
+    State state = INTRO;
+    How how = NONE;
+    float t = 0, endT = 0, gap = kGap, closing = 0, base = 0, flash = 0, red = 0, whenT = 0;
+    Side side[2];                               // 0 is yours
+    std::vector<Bot> bots;                      // your four
+    std::vector<Rocket> rockets;
+    std::vector<Fx> fx;
+    std::vector<Debris> debris;
+    std::vector<Champion> heroes;               // the ones you are not
+    struct Cell { glm::vec3 pos{0}; float off = 0; };
+    std::vector<Cell> cells;
+    float silo[kSilos] = {};                    // seconds until the next one is on the rails
+    // you
+    bool hero = false;
+    float energy = 80, heroHp = 100, novaCool = 0, pushing = 0, beamT = 0, turretT = 0, rumble = 0, sound = 0, hurtT = 0;
+    glm::vec3 beamEnd{0};
+    int beaming = 0, turret = -1, gens = 0;     // beaming: 1 the other world, 2 a hero, 3 nothing
+    float dealt = 0, pushed = 0;
+    int shots = 0, stopped = 0, earned = 0;
+    bool told[8] = {};
+    Flight fly;
+
+    void begin(int pairIndex, int homeLook, int foeLook) { *this = War(); pair = pairIndex; home = homeLook; foe = foeLook; }
+    void enter(Ctx& c, const Map& m);
+    void update(Ctx& c, const Map& m);
+    void draw(const Ctx& c, const Map& m, SceneFrame& s, Builder& b) const;
+    glm::vec3 homePos() const { return {kBaseMid, -kPlanetR - 0.4f, kBaseMid}; }
+    glm::vec3 foePos() const { return homePos() + kSkyDir * (2 * kPlanetR + gap); }
+    glm::vec3 foeBase() const { const glm::vec3 c = foePos(); return c + glm::normalize(glm::vec3(kBaseMid, 0, kBaseMid) - c) * kPlanetR; }
+    float left() const;                         // seconds until they touch at this speed (999: they will not)
+    bool launch(Ctx& c, const Map& m, int team, int from, bool nova, bool mine);
+    void hurt(Ctx& c, int team, float k);
+    void finish(Ctx& c, How h);
+    bool buy(Ctx& c, float cost, const glm::vec3& at);
+    void becomeHero(Ctx& c);
+    void becomeHero0() { hero = true; heroHp = 100; }        // for pictures
+    void hurt0(int team) { broke = team; }                   // for pictures and tests: that world breaks on the next frame
+    int broke = -1;
+private:
+    void updateRockets(Ctx& c, const Map& m);
+    void updateCrew(Ctx& c, const Map& m);
+    void updateFoes(Ctx& c, const Map& m);
+    void updateHeroes(Ctx& c, const Map& m);
+    void updateFlight(Ctx& c, const Map& m);
+    void updatePowers(Ctx& c, const Map& m);
+    void panels(Ctx& c, const Map& m);
+    void boom(Ctx& c, const glm::vec3& p, float size, const glm::vec3& col, bool foe, float loud = 1);
+    void shatter(Ctx& c, int team);
+};
+// ---------------------------------------------------------------------------------------------- the second game
+struct Siege {
+    enum State { READY, WAVE, REST, BOSS, FIST, SNAP, WON, LOST };
+    enum Kind { DRONE, HUNTER, BRUTE, TYRANT };
+    static constexpr int kWaves = 5;
+    struct Foe { int kind = DRONE; glm::vec3 pos{0}, vel{0}, goal{0}; float hp = 1, maxHp = 1, think = 0, fire = 2, flash = 0, seed = 0, windup = 0; bool dead = false; RigPose pose; };
+    struct Bolt { glm::vec3 pos{0}, vel{0}; int by = 0; float life = 3, size = 0.09f, hurt = 1; glm::vec3 col{1}; };   // by: -1 theirs, 0 you, 1.. robots
+    struct Dust { glm::vec3 pos{0}, vel{0}, col{1}; float life = 1, size = 0.05f; };
+    State state = READY;
+    int wave = 0, spawned = 0, toSpawn = 0, shards = 0, kills = 0, earned = 0, downs = 0;
+    float t = 0, stateT = 0, spawnT = 0, core = 100, hp = 100, charge[2] = {}, hurtT = 0, flash = 0, downT = 0, fistT = 0;
+    std::vector<Bot> bots;
+    std::vector<Foe> foes;
+    std::vector<Bolt> bolts;
+    std::vector<Dust> dust;
+    std::vector<War::Fx> fx;
+    glm::vec3 drop{0};                          // where the next shard lies or falls
+    float dropFrom = 0;
+    bool dropped = false;
+    void enter(Ctx& c, const Map& m);
+    void update(Ctx& c, const Map& m);
+    void draw(const Ctx& c, const Map& m, SceneFrame& s, Builder& b) const;
+    void next(Ctx& c, State s);
+    void spawn(Ctx& c, int kind);
+    void hit(Ctx& c, Foe& f, float k, const glm::vec3& at, int by);
+private:
+    void updateFoes(Ctx& c, const Map& m);
+    void updateBolts(Ctx& c, const Map& m);
+    void updateBots(Ctx& c, const Map& m);
+    void dusty(Ctx& c, const glm::vec3& p, int n, const glm::vec3& col, float speed, float life = 1.2f);
+};
+
+struct Rift {                                   // everything together, as the Game keeps it
+    Nexus nexus;
+    Stage stage;
+    War war;
+    Siege siege;
+    int fieldFor(Rng& r, int pair, int& foeLook) const;   // which world of the pair you get
+};
+void whiteout(Builder& b, const glm::vec3& eye, const glm::vec3& f, const glm::vec3& u, const glm::vec3& col, float alpha);   // the whole view goes bright
+void sign(Builder& b, const glm::vec3& viewer, const glm::vec3& at, const std::string& s, float height, const glm::vec3& col, float glow);   // turned to the viewer
+std::string clockOf(float seconds);             // 1:05
+void robotLook(const Save& s, int& skin);       // the player's colour
+}  // namespace rift

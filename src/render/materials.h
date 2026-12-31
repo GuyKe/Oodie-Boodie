@@ -4,7 +4,9 @@
 // Layers of the environment texture arrays (assets/tex/mat_NN.jpg + nrm_NN.jpg), in the order tools/make_textures.py writes them.
 enum MatLayer : uint8_t {
     M_PLAIN, M_CONCRETE, M_FLOOR, M_PANEL, M_METAL, M_TREAD, M_GRATE, M_TILE, M_WALLTILE, M_RUST, M_WOOD, M_HAZARD, M_CORRUGATED, M_CEILING,
-    M_CARDBOARD, M_FABRIC, M_BRICK, M_VENT, M_RUBBER, M_ROCK, M_SERVER, M_FLESH, M_CIRCUIT, M_WALLPAPER, M_CHECKER, M_SOIL, M_GOLD, M_COUNT
+    M_CARDBOARD, M_FABRIC, M_BRICK, M_VENT, M_RUBBER, M_ROCK, M_SERVER, M_FLESH, M_CIRCUIT, M_WALLPAPER, M_CHECKER, M_SOIL, M_GOLD,
+    // whole worlds, wrapped round a sphere (colour; in nrm: r = water, b = what shines by itself). world.frag knows the first one by number.
+    M_P_MOON, M_P_EARTH, M_P_ICE, M_P_LAVA, M_P_GIANT, M_P_GIANT2, M_P_DARK, M_COUNT
 };
 // Decals with alpha (assets/tex/dec_NN.png).
 enum DecalLayer : uint8_t {
@@ -13,6 +15,8 @@ enum DecalLayer : uint8_t {
     D_POOL, D_SPRAY, D_DRIP, D_SPECK, D_TRAIL,
     D_THUMB, D_PANE,   // a picture of the facility, and the pane of a hologram
     D_THUMB2,          // a picture of the Monk Games dormitory
+    D_CLOUDS, D_HALO, D_NEBULA,   // the weather round a world, its air, gas between the stars
+    D_THUMB3, D_THUMB4,           // Incursion and Last Stand
     D_COUNT,
     D_FONT = 255   // glyphs come from the distance-field font instead
 };

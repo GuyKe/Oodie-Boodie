@@ -20,7 +20,7 @@ bool App::init(const PlatformInfo& platform) {
         const auto t0 = std::chrono::steady_clock::now();
         Save save;
         if (!loadSave(savePath_, save)) LOGI("No save file yet (%s)", savePath_.c_str());
-        game_.init(save, (uint32_t)std::time(nullptr), true);
+        game_.init(save, (uint32_t)std::time(nullptr), Z_NEXUS);
         for (int z = 0; z < Z_COUNT; ++z) zones_.push_back(game_.map(z).zone());
         LOGI("Maps built in %.1f s", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
         built_ = true;
@@ -147,7 +147,11 @@ void App::tick() {
             gi.touch[h] = !held && loco_.handTouching(h);
             gi.lamp |= frame.hands[h].active && frame.hands[h].secondary > 0.8f;
         }
+        loco_.setFlying(game_.flying());
+        gi.a = frame.hands[1].active && frame.hands[1].primary > 0.8f;
         game_.update(gi);
+        loco_.setFlying(game_.flying());
+        loco_.shift(game_.flight());
         handleEvents(frame, handLocal);
         audio_.setMusicVolume(game_.save().music);
         audio_.setSfxVolume(game_.save().sfx);

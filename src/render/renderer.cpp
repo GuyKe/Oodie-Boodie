@@ -17,8 +17,9 @@
 using glm::vec3;
 using glm::vec4;
 
-const char* const kModelNames[MODEL_COUNT] = {"husk", "plush", "player", "needle", "plushie"};
-const char* const kSkinNames[MODEL_COUNT][kSkinsPerModel] = {{"rust", "moss", "ash", "-"}, {"crimson", "black", "mould", "-"}, {"brown", "charcoal", "blue", "dummy"}, {"rag", "ash", "rust", "-"}, {"crimson", "black", "teal", "mould"}};
+const char* const kModelNames[MODEL_COUNT] = {"husk", "plush", "player", "needle", "robot", "hero", "plushie"};
+const char* const kSkinNames[MODEL_COUNT][kSkinsPerModel] = {{"rust", "moss", "ash", "-", "-", "-"}, {"crimson", "black", "mould", "-", "-", "-"}, {"brown", "charcoal", "blue", "dummy", "-", "-"}, {"rag", "ash", "rust", "-", "-", "-"},
+    {"amber", "crimson", "cobalt", "jade", "ghost", "midnight"}, {"azure", "void", "solar", "crimson", "-", "-"}, {"crimson", "black", "teal", "mould", "-", "-"}};
 
 namespace {
 constexpr uint32_t kDynVerts = 140000, kDynIndices = 360000;
@@ -278,9 +279,9 @@ bool Renderer::init(VkContext* ctx, VkFormat colorFormat, VkExtent2D extent, con
     sl.bindingCount = 1;
     sl.pBindings = &b1;
     VKT(vkCreateDescriptorSetLayout(dev, &sl, nullptr, &set1_));
-    const VkDescriptorPoolSize ps[3] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 16}, {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 16}, {CI, 16 * 6 + 3 * MODEL_COUNT * kSkinsPerModel}};
+    const VkDescriptorPoolSize ps[3] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 24}, {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 24}, {CI, 24 * 6 + 3 * MODEL_COUNT * kSkinsPerModel}};
     VkDescriptorPoolCreateInfo pi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-    pi.maxSets = 16 + MODEL_COUNT * kSkinsPerModel;
+    pi.maxSets = 24 + MODEL_COUNT * kSkinsPerModel;
     pi.poolSizeCount = 3;
     pi.pPoolSizes = ps;
     VKT(vkCreateDescriptorPool(dev, &pi, nullptr, &pool_));
@@ -392,6 +393,7 @@ bool Renderer::loadAssets() {
         for (int s = 0; s < kSkinsPerModel; ++s) names.push_back(std::string("tex/") + kModelNames[m] + "_" + kSkinNames[m][s] + ".jpg");
         names.push_back(std::string("tex/") + kModelNames[m] + "_normal.jpg");
         names.push_back(std::string("tex/") + kModelNames[m] + "_glow.jpg");
+        for (int s = 0; s < kSkinsPerModel; ++s) names.push_back(std::string("tex/") + kModelNames[m] + "_" + kSkinNames[m][s] + "_glow.jpg");   // some skins have lights of their own
     }
     std::vector<Image> im(names.size());
     std::atomic<size_t> next{0};
@@ -421,13 +423,20 @@ bool Renderer::loadAssets() {
         std::memcpy(g.vb.mapped, sm.v.data(), sm.v.size() * 52);
         std::memcpy(g.ib.mapped, sm.idx.data(), sm.idx.size() * 4);
         g.indices = (uint32_t)sm.idx.size();
-        const size_t base = charTex_.size(), src = charBase + (size_t)m * (kSkinsPerModel + 2);
-        for (int s = 0; s < kSkinsPerModel + 2; ++s) {
+        const size_t src = charBase + (size_t)m * (2 * kSkinsPerModel + 2);
+        size_t at[2 * kSkinsPerModel + 2] = {};   // where each picture went; a skin that does not exist looks like the first
+        for (int s = 0; s < 2 * kSkinsPerModel + 2; ++s) {
             Image& i = im[src + s];
             const bool nrm = s == kSkinsPerModel;
-            if (!i.w) { if (s < 3) return false; i = nrm ? flat : black; }   // only the plushie has a fourth colour
+            if (!i.w) {
+                if (s < 3) return false;
+                if (s < kSkinsPerModel) { at[s] = at[0]; continue; }
+                if (s > kSkinsPerModel + 1) { at[s] = at[kSkinsPerModel + 1]; continue; }
+                i = nrm ? flat : black;
+            }
             Tex t;
             if (!texture({std::move(i)}, nrm ? U : S, true, false, t)) return false;
+            at[s] = charTex_.size();
             charTex_.push_back(t);
         }
         for (int s = 0; s < kSkinsPerModel; ++s) {
@@ -437,7 +446,7 @@ bool Renderer::loadAssets() {
             ai.pSetLayouts = &set1_;
             VKT(vkAllocateDescriptorSets(ctx_->device, &ai, &g.sets[s]));
             const auto L = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-            const VkDescriptorImageInfo ii[3] = {{repeat_, charTex_[base + s].view, L}, {repeat_, charTex_[base + kSkinsPerModel].view, L}, {repeat_, charTex_[base + kSkinsPerModel + 1].view, L}};
+            const VkDescriptorImageInfo ii[3] = {{repeat_, charTex_[at[s]].view, L}, {repeat_, charTex_[at[kSkinsPerModel]].view, L}, {repeat_, charTex_[at[kSkinsPerModel + 2 + s]].view, L}};
             VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
             w.dstSet = g.sets[s];
             w.descriptorCount = 3;

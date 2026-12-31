@@ -6,12 +6,15 @@
 #include "game/map.h"
 #include "game/monk.h"
 #include "game/pet.h"
+#include "game/rift.h"
 #include "game/match.h"
 #include "game/save.h"
 #include "game/things.h"
 #include "game/ui.h"
 
-enum Zone { Z_FACILITY, Z_LOBBY, Z_ARENA0, Z_ARENA1, Z_ARENA2, Z_SANDBOX, Z_HUB, Z_MONK, Z_COUNT };
+enum Zone { Z_FACILITY, Z_LOBBY, Z_ARENA0, Z_ARENA1, Z_ARENA2, Z_SANDBOX, Z_HUB, Z_MONK, Z_NEXUS, Z_STAGE, Z_WORLD0, Z_WORLD1, Z_WORLD2, Z_WORLD3, Z_CITY, Z_COUNT };
+constexpr bool riftZone(int z) { return z >= Z_NEXUS && z <= Z_CITY; }      // the platforms in space and what they lead to
+constexpr bool worldZone(int z) { return z >= Z_WORLD0 && z <= Z_WORLD3; }
 
 // The whole game above the engine. It never touches Vulkan calls, OpenXR or the sound device: it gets hands and a head, and
 // hands back events, a picture description and collision meshes.
@@ -23,13 +26,14 @@ public:
         glm::quat look{1, 0, 0, 0};      // turns +z to where the eyes point
         HandIn hands[2];
         bool touch[2] = {false, false};  // the hand rests on a surface
-        bool lamp = false;               // button held: head lamp
+        bool lamp = false;               // B or Y held: head lamp; the nova burst
+        bool a = false;                  // A held: fly
     };
     static constexpr int kPack = 8, kFuses = 3;
     static constexpr float kTitleTime = 14;
     enum Phase { N_REST, N_FIND, N_ESCAPE };   // of the night
 
-    void init(const Save& s, uint32_t seed, bool startInHub = false);   // the app starts in the H.O.B.S. room
+    void init(const Save& s, uint32_t seed, int startZone = Z_FACILITY);   // the app starts in Z_NEXUS
     void update(const Input& in);
     // the picture: s.viewProj, s.eye and s.time must be set
     void picture(SceneFrame& s, MeshData& dynamic);
@@ -68,10 +72,13 @@ public:
     bool hobsOpen() const { return hobs_.open; }
     bool hobsBooting() const { return hobs_.open && hobs_.t < hobs_.boot; }
     int hobsPage() const { return hobs_.page; }
-    bool watchUsable() const { return zone_ == Z_HUB || zone_ == Z_MONK || (zone_ == Z_FACILITY && !danger() && !caught()); }
+    bool watchUsable() const { return zone_ == Z_HUB || zone_ == Z_MONK || (riftZone(zone_) && !flying()) || (zone_ == Z_FACILITY && !danger() && !caught()); }
     glm::vec3 watchPos() const;                              // on the back of the left wrist
     glm::vec3 hobsPoint(float u, float v, float lift = 0) const;   // on the curved screen: u along it, v up; lift towards the player
     std::string objective() const;
+    bool flying() const { return worldZone(zone_) && rift_.war.fly.on; }
+    glm::vec3 flight() const { return rift_.war.fly.delta; }   // how far this frame's flying moved you: the app moves the rig by it
+    rift::Rift& rift() { return rift_; }                    // the space platforms, Incursion, Last Stand
     monk::Hall& hall() { return hall_; }                    // Monk Games
     float titleLeft() const { return titleT_; }
     float echo() const { return zone_ == Z_FACILITY ? 0.25f + 0.65f * gloom_ : zone_ >= Z_ARENA0 && zone_ <= Z_ARENA2 ? 0.7f : 0.25f; }
@@ -105,6 +112,14 @@ private:
     void monkApply(monk::Ctx& c);
     void monkUpdate(float dt);
     monk::Hall hall_;
+    rift::Ctx riftCtx(float dt);
+    void riftApply(rift::Ctx& c);
+    void riftEnter();
+    void riftUpdate(float dt);                               // before the body is posed: flying moves the head and hands
+    int myModel(int& skin) const;
+    void riftWrist(Builder& b);
+    rift::Rift rift_;
+    bool riftGrip_[2] = {}, riftPull_[2] = {}, riftA_ = false, riftB_ = false;
     bool monkGrip_[2] = {};
     void hubPicture(SceneFrame& s, Builder& b);             // what moves in the H.O.B.S. room (hublive.cpp)
     void doors(float dt);

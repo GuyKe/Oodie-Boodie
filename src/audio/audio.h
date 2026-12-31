@@ -28,9 +28,11 @@ enum SoundId {
     SND_DRIP, SND_SQUEAK, SND_FLIES, SND_CRUNCH, SND_TEAR,
     // the dark
     SND_WHISPER, SND_STINGER, SND_BREAKER, SND_GIGGLE, SND_SIREN, SND_RUMBLE, SND_SWELL, SND_MOAN,
+    // between worlds
+    SND_SPARKLE, SND_BOOM, SND_LAUNCH, SND_LASER, SND_ZAP,
     SND_COUNT
 };
-enum MusicId { MUS_NONE = -1, MUS_HUB = 0, MUS_BASE, MUS_HUNT, MUS_CHASE, MUS_BACKROOMS, MUS_GAMES, MUS_MONSTER, MUS_ARENA, MUS_MONK, MUS_COUNT };
+enum MusicId { MUS_NONE = -1, MUS_HUB = 0, MUS_BASE, MUS_HUNT, MUS_CHASE, MUS_BACKROOMS, MUS_GAMES, MUS_MONSTER, MUS_ARENA, MUS_MONK, MUS_NEXUS, MUS_RIFT, MUS_COUNT };
 
 SoundData makeSfx(int id);       // the synthesised effects
 SoundData makeMusic(int id);     // the synthesised loops (a few seconds of CPU each: the app builds them on a background thread)

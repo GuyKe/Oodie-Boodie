@@ -1,17 +1,46 @@
 #!/usr/bin/env python3
-"""FBX (HuskApe / PlushMonster / GorillaPlayer) -> assets/models/*.omdl, plus JPEG textures.
+"""FBX (HuskApe / PlushMonster / GorillaPlayer / RobotCitizen / HeroPlayer ...) -> assets/models/*.omdl, plus JPEG textures.
 Needs `pip install bpy pillow`. Usage: convert_models.py <folder with the three unzipped folders> <repo assets folder> [preview folder]
 .omdl: "OMD1", u32 bones, u32 vertices, u32 indices; bones {char name[24]; i32 parent; f32 head[3]; f32 tail[3]};
 vertices {f32 pos[3], normal[3], uv[2]; u8 joints[4]; f32 weights[4]}; u32 indices. Metres, y up, the model faces +z, _L is at +x."""
 import bpy, struct, sys, os, math
-from PIL import Image
+from PIL import Image, ImageChops
 src, out = sys.argv[1], sys.argv[2]
 prev = sys.argv[3] if len(sys.argv) > 3 else None
 MODELS = [("husk", "husk/HuskApe/HuskApe", ["rust", "moss", "ash"], []),
           ("plush", "plush/PlushMonster/PlushMonster", ["crimson", "black", "mould"], ["normal", "glow"]),
           ("player", "player/GorillaPlayer/GorillaPlayer", ["brown", "charcoal", "blue"], ["normal"]),
           ("plushie", "plushie/MonsterPlushie/MonsterPlushie", ["crimson", "black", "teal", "mould"], ["normal"]),   # no skeleton
-          ("needle", "needle/NeedleMonster/NeedleMonster", ["rag", "ash", "rust"], ["normal", "glow"])]
+          ("needle", "needle/NeedleMonster/NeedleMonster", ["rag", "ash", "rust"], ["normal", "glow"]),
+          ("robot", "robot/RobotCitizen/RobotCitizen", [], []),   # flat colours: paint() makes its skins from the palette
+          ("hero", "hero/HeroPlayer/HeroPlayer", ["azure", "void", "solar", "azure_glow", "void_glow", "solar_glow"], ["normal"])]
+# the robot uses seven cells of its 8 x 8 palette: main, trim, metal, dark, joints, face, and the lights of its eyes
+PAINTS = {"amber": None,
+          "crimson": ((176, 26, 24), (232, 196, 120), (120, 112, 116), (40, 34, 38), (214, 160, 50), (255, 190, 80)),
+          "cobalt": ((28, 74, 190), (220, 228, 240), (126, 138, 160), (30, 36, 52), (190, 40, 44), (110, 200, 255)),
+          "jade": ((26, 130, 74), (208, 220, 170), (110, 124, 116), (30, 44, 38), (206, 170, 60), (150, 255, 120)),
+          "ghost": ((226, 230, 236), (150, 160, 176), (170, 178, 190), (62, 68, 80), (90, 200, 230), (120, 240, 255)),
+          "midnight": ((26, 22, 44), (96, 60, 170), (72, 70, 96), (16, 14, 24), (170, 60, 220), (220, 110, 255))}
+def paint(palette):
+    cells = {"main": (3, 3), "trim": (2, 3), "metal": (5, 3), "dark": (4, 3), "joint": (6, 3), "eyes": (0, 4)}
+    for name, c in PAINTS.items():
+        im = Image.open(palette).convert("RGB"); glow = Image.new("RGB", im.size, (0, 0, 0)); u = im.size[0] // 8
+        if c:
+            for k, col in zip(cells, c): im.paste(col, (cells[k][0] * u, cells[k][1] * u, (cells[k][0] + 1) * u, (cells[k][1] + 1) * u))
+        e = cells["eyes"]; box = (e[0] * u, e[1] * u, (e[0] + 1) * u, (e[1] + 1) * u)
+        glow.paste(im.getpixel((box[0] + 2, box[1] + 2)), box)
+        im.save(os.path.join(out, "tex", "robot_%s.jpg" % name), quality=96, subsampling=0); glow.save(os.path.join(out, "tex", "robot_%s_glow.jpg" % name), quality=96, subsampling=0)
+def rival(src_dir):   # the other side's hero: the azure one with red where it was blue, a black cape and hot lights
+    for part in ("", "_glow"):
+        im = Image.open(os.path.join(src_dir, "HeroPlayer_azure%s.png" % part)).convert("RGB").resize((1024, 1024), Image.LANCZOS)
+        r, g, b = im.split()
+        if part: out_im = Image.merge("RGB", (b, r.point(lambda v: v * 9 // 10 + 20 if v > 40 else v), r.point(lambda v: v // 4)))
+        else:
+            red = Image.merge("RGB", (b.point(lambda v: min(255, v * 5 // 4)), r.point(lambda v: v * 3 // 5), r.point(lambda v: v * 3 // 5)))
+            cape = Image.merge("RGB", (r.point(lambda v: v // 6), g.point(lambda v: v // 3), r.point(lambda v: v // 5)))
+            blue = ImageChops.subtract(b, r).point(lambda v: 255 if v > 6 else 0); crimson = ImageChops.subtract(r, ImageChops.add(g, g)).point(lambda v: 255 if v > 12 else 0)
+            out_im = Image.composite(red, im, blue); out_im = Image.composite(cape, out_im, crimson)
+        out_im.save(os.path.join(out, "tex", "hero_crimson%s.jpg" % part), quality=92)
 def yup(v): return (v[0], v[2], -v[1])
 for name, path, skins, extra in MODELS:
     if not os.path.exists(os.path.join(src, path + ".fbx")): continue   # only what was handed in is converted again
@@ -54,11 +83,13 @@ for name, path, skins, extra in MODELS:
             f.write(struct.pack("<24si6f", b.name.encode(), idx[b.parent.name] if b.parent else -1, *yup(arm.matrix_world @ b.head_local), *yup(arm.matrix_world @ b.tail_local)))
         f.write(b"".join(verts)); f.write(struct.pack("<%dI" % len(ind), *ind))
     print(name, len(order), "bones", len(verts), "verts", len(ind) // 3, "tris")
+    if name == "robot": paint(os.path.join(src, "robot/RobotCitizen/RobotPalette.png"))
+    if name == "hero": rival(os.path.join(src, "hero/HeroPlayer"))
     for s in skins + extra:
         im = Image.open(os.path.join(src, path + "_" + s + ".png")).convert("RGB")
         if max(im.size) > 1024: im = im.resize((1024, 1024), Image.LANCZOS)
         im.save(os.path.join(out, "tex", "%s_%s.jpg" % (name, s)), quality=93, subsampling=0)
-    if prev:
+    if prev and skins:
         sc = bpy.context.scene
         cam = bpy.data.objects.new("c", bpy.data.cameras.new("c")); sc.collection.objects.link(cam); sc.camera = cam
         from mathutils import Vector

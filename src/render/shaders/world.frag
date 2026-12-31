@@ -20,7 +20,31 @@ void main() {
     vec3 c;
     bool lamp = vMat.w != 0u && vMat.y != 0u;   // on the mains
     if (lamp) glow *= mains(vPos);
-    if (glow > 1.5 || lamp) { c = albedo * glow; gAir = c * 0.1; }
+    const uint PLANET = 27u;   // M_P_MOON in materials.h
+    if (glow > 1.5 && vMat.x >= PLANET && vMat.x < PLANET + 7u) {
+        // a whole world. The vertex colour is its sunlight; the rest is worked out here, pixel by pixel
+        const vec3 air[7] = vec3[7](vec3(0.35, 0.36, 0.42), vec3(0.22, 0.52, 1.0), vec3(0.45, 0.80, 1.0), vec3(1.0, 0.30, 0.04), vec3(0.55, 0.55, 1.0), vec3(1.0, 0.70, 0.40), vec3(0.60, 0.08, 1.0));
+        const vec3 sun = vec3(0.442, 0.589, 0.638);
+        int k = int(vMat.x - PLANET);
+        vec3 n = normalize(vN), view = normalize(eye - vPos);
+        vec3 mask = texture(uNrm, uv).rgb;
+        // finer grain from the same map, laid over it many times: there is always something more to see
+        float grain = dot(texture(uMat, vec3(vUv * vec2(9.0, 7.0), uv.z)).rgb, vec3(0.333)) / max(dot(textureLod(uMat, vec3(0.5, 0.5, uv.z), 16.0).rgb, vec3(0.333)), 0.01);
+        vec3 tex = texture(uMat, uv).rgb * mix(1.0, clamp(grain, 0.35, 1.9), 0.30);
+        vec3 light = vCol.rgb * glow;
+        float day = clamp(light.g * 0.9, 0.0, 1.0);
+        c = tex * light;
+        float shine = k == 1 ? 1.0 - smoothstep(0.04, 0.16, vCol.g) : 1.0;   // towns only show at night
+        c = mix(c, k == 1 ? vec3(1.6, 1.0, 0.42) : tex * 1.9, mask.b * shine);
+        c += vec3(1.0, 0.92, 0.75) * mask.r * day * pow(max(dot(n, normalize(sun + view)), 0.0), 70.0) * 0.9;   // the sun on the water
+        float rim = 1.0 - abs(dot(n, view));
+        c = mix(c, air[k] * (0.08 + 1.1 * day), pow(rim, 3.0) * (k == 0 ? 0.25 : 0.85));
+        float broken = vCol.a + (grain - 1.0) * 0.30;   // cracking: scorched ground, then a red edge, and white heat only down in the middle
+        c = mix(c, tex * 0.10, smoothstep(0.10, 0.45, broken) * step(0.02, vCol.a) * 0.85);
+        c = mix(c, mix(vec3(0.95, 0.10, 0.01), vec3(2.0, 0.72, 0.12), smoothstep(0.75, 1.15, broken)), smoothstep(0.42, 0.62, broken) * step(0.02, vCol.a));
+        gAir = c * 0.02;
+    }
+    else if (glow > 1.5 || lamp) { c = albedo * glow; gAir = c * 0.1; }
     else {
         vec3 nr = texture(uNrm, uv).rgb;
         vec3 gn = normalize(vN);

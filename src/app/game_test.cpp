@@ -20,6 +20,7 @@ void Sim::step(int n, bool follow) {
         vec3 held;
         if (g.held(held)) { const vec3 d = held - in.head; in.head = held; if (follow) for (HandIn& h : in.hands) h.pos += d; }
         g.update(in);
+        if (g.flying()) { const vec3 d = g.flight(); in.head += d; for (HandIn& h : in.hands) h.pos += d; }   // the app does this with the whole play space
         for (GameEvent& e : g.takeEvents()) {
             if (e.type == GameEvent::Teleport) { in.head = e.pos + vec3(0, 0.75f, 0); restHands(); }
             seen.push_back(e);
@@ -86,7 +87,7 @@ static void testHobs() {
         check(s.g.hobsOpen() && s.g.hobsBooting(), "a tap on the watch starts H.O.B.S.");
         s.step(90 * 4);
         check(!s.g.hobsBooting() && s.g.hobsPage() == Game::HOBS_GAMES, "it boots into the games");
-        s.press(-0.42f, -0.10f);
+        s.press(-0.48f, -0.235f);
         check(s.g.hobsPage() == Game::HOBS_GAME, "the facility's picture opens its page");
         s.press(-0.70f, -0.405f);
         check(s.g.hobsPage() == Game::HOBS_GAMES, "and back");
@@ -95,7 +96,7 @@ static void testHobs() {
         s.tapWatch();
         s.step(90);
         check(s.g.hobsOpen() && !s.g.hobsBooting(), "it is quicker the second time");
-        s.press(-0.42f, -0.10f);
+        s.press(-0.48f, -0.235f);
         s.press(0.54f, -0.405f);
         s.step(90 * 2);
         check(s.g.zone() == Z_FACILITY && !s.g.hobsOpen() && !s.g.items().list.empty(), "PLAY goes to the facility");
@@ -105,10 +106,10 @@ static void testHobs() {
         s.tapWatch();
         s.step(90 * 2);
         check(s.g.hobsOpen(), "the watch works in the safe zone");
-        s.press(-0.42f, -0.10f);
+        s.press(-0.48f, -0.235f);
         s.press(-0.19f, -0.405f);
         s.step(90 * 2);
-        check(s.g.zone() == Z_HUB, "and leads back to the lobby");
+        check(s.g.zone() == Z_NEXUS, "and leads back to the station");
     }
     {
         Sim s(61, {}, true);
@@ -161,7 +162,7 @@ static void testMonk() {
         s.step(30);
         s.tapWatch();
         s.step(90 * 4);
-        s.press(0.48f, -0.05f);
+        s.press(0.48f, -0.235f);
         check(s.g.hobsPage() == Game::HOBS_GAME, "its picture opens its page");
         s.press(0.54f, -0.405f);
         s.step(90 * 2);
@@ -172,13 +173,13 @@ static void testMonk() {
         check(music, "it has its own music");
         s.tapWatch();
         s.step(90 * 2);
-        s.press(-0.48f, -0.05f);
+        s.press(-0.48f, -0.235f);
         s.press(0.54f, -0.405f);
         s.step(90 * 2);
         check(s.g.zone() == Z_FACILITY && flat(s.in.head - s.g.map(0).marker("spawn")->pos) == vec3(0), "the watch leads on to the facility, at its front door");
         s.tapWatch();
         s.step(90 * 2);
-        s.press(0.48f, -0.05f);
+        s.press(0.48f, -0.235f);
         s.press(0.54f, -0.405f);
         s.step(90 * 2);
         grip(s, 1, s.g.map().marker("exit")->pos);
@@ -339,6 +340,340 @@ static void testMonk() {
     }
 }
 
+// ------------------------------------------------------------------------------------------------ Nexus Station, Incursion and the Last Stand
+struct Budget {   // draws now and then and remembers the worst
+    size_t verts = 0, chars = 0;
+    double ms = 0;
+    int n = 0;
+    bool ok = true;
+    void look(Sim& s) {
+        SceneFrame f;
+        MeshData d;
+        f.eye[0] = f.eye[1] = s.in.head;
+        f.viewProj[0] = f.viewProj[1] = glm::mat4(1);
+        const auto t0 = std::chrono::steady_clock::now();
+        s.g.picture(f, d);
+        ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        ++n;
+        verts = std::max(verts, d.v.size());
+        chars = std::max(chars, f.chars.size());
+        ok &= f.chars.size() <= (size_t)kMaxChars && d.v.size() < 140000 && d.solid.size() + d.blend.size() < 360000;
+        for (const Vertex& v : d.v) ok &= std::isfinite(v.pos.x + v.pos.y + v.pos.z);
+        for (const CharDraw& c : f.chars) ok &= std::isfinite(c.joints[0][3].x);
+        for (const DynLight& l : f.lights) ok &= std::isfinite(l.pos.x + l.color.x + l.intensity);
+    }
+    void report(const char* what) const { check(ok && ms / std::max(1, n) < 12, std::string(what) + ": inside the budget"); std::printf("        %.2f ms a picture, at most %zu vertices and %zu characters\n", ms / std::max(1, n), verts, chars); }
+};
+static void walkThrough(Sim& s, const char* name, int index = 0) {
+    const Marker* k = s.g.map().marker(name, index);
+    const vec3 n(std::sin(k->yaw), 0, std::cos(k->yaw)), p = flat(k->pos) + Y * 0.8f;
+    const int zone = s.g.zone();
+    for (int i = 0; i <= 60 && s.g.zone() == zone; ++i) { s.in.head = p + n * (1.5f - i * 0.05f); s.restHands(); s.step(1); }
+    s.step(90 * 2);
+}
+static void testRift() {
+    std::printf("Nexus Station\n");
+    Budget lobby;
+    {
+        Sim s(81);
+        s.g.init({}, 81, Z_NEXUS);
+        s.step(30);
+        check(s.g.zone() == Z_NEXUS && !s.g.danger(), "the game starts on the station");
+        bool music = false;
+        for (const GameEvent& e : s.seen) music |= e.type == GameEvent::Music && e.id == MUS_NEXUS;
+        check(music, "it has its own music");
+        check(s.g.rift().nexus.bots.size() >= 6, "robots keep you company");
+        for (int i = 0; i < 90 * 40; ++i) { s.step(1); if (i % 90 == 0) lobby.look(s); }
+        bool on = true;
+        for (const auto& a : s.g.rift().nexus.bots) on &= std::fabs(a.walk.pos.y) < 0.3f && s.g.map().nav.walkable(flat(a.walk.pos));
+        check(on, "and none of them walks off the edge");
+        const std::pair<const char*, int> gates[3] = {{"incursion", Z_STAGE}, {"laststand", Z_CITY}, {"archive", Z_HUB}};
+        for (const auto& [name, zone] : gates) {
+            s.g.travel(Z_NEXUS);
+            s.step(90 * 2);
+            walkThrough(s, name);
+            check(s.g.zone() == zone, std::string("the ") + name + " portal leads where it says");
+        }
+        s.g.travel(Z_NEXUS);
+        s.step(90 * 2);
+        s.in.head = {-4, -9.5f, 3};
+        s.restHands();
+        s.step(3);
+        check(xzDist(s.in.head, s.g.map().marker("spawn")->pos) < 1 && s.in.head.y > 0.3f, "whoever falls into space is brought back");
+        s.tapWatch();
+        s.step(90 * 4);
+        check(s.g.hobsOpen(), "the watch works here");
+    }
+    {   // the cosmetics platform
+        Save v;
+        v.coins = 2000;
+        Sim s(82, v);
+        s.g.travel(Z_NEXUS);
+        s.step(90 * 2);
+        s.click("shopA", 0, 0.44f);
+        check(s.g.save().paint == 1 && s.g.save().coins == 2000 - kPaintShop[1].cost, "paint is bought and worn");
+        s.click("shopA", -0.78f, 0.44f);
+        check(s.g.save().paint == 0 && s.g.save().coins == 2000 - kPaintShop[1].cost, "the old colour costs nothing");
+        s.click("shopA", 0, -0.29f);
+        const int c1 = s.g.save().coins;
+        check(s.g.save().cape == 1 && c1 == 2000 - kPaintShop[1].cost - kCapeShop[1].cost, "a cape");
+        s.click("shopB", 0, 0.49f);
+        check(s.g.save().suit == 1 && s.g.save().coins == c1 - kSuitShop[1].cost, "and armour for the hero");
+        s.g.save().coins = 5;
+        s.click("shopB", 0.78f, 0.49f);
+        check(s.g.save().suit == 1 && s.g.save().coins == 5, "nothing is sold on credit");
+        lobby.look(s);
+        Save& w = s.g.save();
+        w.incursions = 4; w.incSaved = 2; w.incWon = 1; w.lastStands = 3; w.bestWave = 6;
+        const char* f = "rift_test_save.txt";
+        Save b;
+        check(storeSave(f, w) && loadSave(f, b) && b.paint == w.paint && b.paints == w.paints && b.cape == 1 && b.capes == w.capes && b.suit == 1 && b.suits == w.suits && b.incursions == 4 && b.incSaved == 2 && b.incWon == 1 && b.lastStands == 3 && b.bestWave == 6, "all of it is kept in the save file");
+        if (std::FILE* q = std::fopen(f, "w")) { std::fputs("FACILITY1\ncoins 50\npaint 77\ncape -3\nsuit 9\n", q); std::fclose(q); }
+        Save d;
+        check(loadSave(f, d) && d.paint >= 0 && d.paint < kPaints && d.cape >= 0 && d.cape < kCapes && d.suit >= 0 && d.suit < kSuits, "and a damaged one is mended");
+        std::remove(f);
+    }
+    std::printf("Incursion\n");
+    {   // the vote
+        Sim s(83);
+        s.g.travel(Z_STAGE);
+        s.step(90 * 2);
+        rift::Stage& q = s.g.rift().stage;
+        s.go(s.g.map().marker("vote", 2)->pos + Y * 0.8f);
+        s.step(20);
+        check(q.vote[0] == 2, "standing on a pad is a vote");
+        const float before = q.left;
+        s.step(90 * 5);
+        check(q.left < before - 4.5f, "the clock runs");
+        s.step(90 * 24);
+        int all = 0;
+        for (int k = 0; k < rift::kVotes; ++k) all += q.votes(k);
+        check(all == (int)q.bots.size() + 1, "every robot votes too (" + std::to_string(all) + ")");
+        for (int i = 0; i < 90 * 12; ++i) { s.step(1); if (i % 60 == 0) lobby.look(s); }
+        const int best = std::max({q.votes(0), q.votes(1), q.votes(2)});
+        for (int i = 0; i < 90 * 14 && s.g.zone() == Z_STAGE; ++i) { s.step(1); if (i % 60 == 0) lobby.look(s); }
+        check(q.chosen >= 0 && q.votes(q.chosen) == best, "the most wanted match is played");
+        check(worldZone(s.g.zone()), "and the portal takes everybody there");
+        s.step(90);
+        check(s.g.rift().war.home == s.g.zone() - Z_WORLD0 && s.g.rift().war.bots.size() == 4, "with four robots on your side");
+        s.g.travel(Z_STAGE);
+        s.step(90 * 2);
+        walkThrough(s, "back");
+        check(s.g.zone() == Z_NEXUS, "there is a way back to the station");
+    }
+    lobby.report("station and stage");
+    using W = rift::War;
+    auto start = [](Sim& s, int pair, int home, int foe) { s.g.rift().war.begin(pair, home, foe); s.g.travel(Z_WORLD0 + home); s.step(90 * 2); for (int i = 0; i < 90 * 12 && s.g.rift().war.state == W::INTRO; ++i) s.step(1); };
+    Budget war;
+    {   // eight matches in which you do nothing at all
+        int ends[5] = {}, home = 0;
+        float shortest = 999, longest = 0;
+        bool on = true;
+        for (int k = 0; k < 8; ++k) {
+            Sim s(90 + k);
+            const int homes[4] = {0, 1, 2, 3}, foes[4] = {0, 2, 1, 0};
+            start(s, k % 3, homes[k % 4], foes[k % 4]);
+            s.in.dt = 1 / 30.0f;
+            W& w = s.g.rift().war;
+            int i = 0;
+            for (; i < 30 * 420 && w.state != W::END; ++i) { s.step(1); if (i % 300 == 0) { war.look(s); for (const auto& a : w.bots) on &= std::isfinite(a.walk.pos.x) && s.g.map().nav.walkable(flat(a.walk.pos)); } }
+            ++ends[w.how];
+            shortest = std::min(shortest, i / 30.0f);
+            longest = std::max(longest, i / 30.0f);
+            for (int j = 0; j < 30 * 9; ++j) { s.step(1); if (j % 40 == 0) war.look(s); }
+            s.step(30 * 5);
+            home += s.g.zone() == Z_STAGE;
+        }
+        check(ends[W::NONE] == 0 && home == 8, "every match ends, and everybody goes back to the stage");
+        check(on, "no robot leaves the base");
+        check(shortest > 60 && longest < 400, "a match lasts between one and seven minutes (" + std::to_string((int)shortest) + " to " + std::to_string((int)longest) + " s)");
+        std::printf("        without you: both saved %d, yours only %d, theirs only %d, both lost %d\n", ends[W::STOPPED], ends[W::WE_WON], ends[W::WE_LOST], ends[W::BOTH_LOST]);
+        check(ends[W::STOPPED] + ends[W::WE_WON] < 8, "you are needed");
+    }
+    {   // missiles and the shop
+        Sim s(84);
+        start(s, 0, 0, 0);
+        W& w = s.g.rift().war;
+        w.energy = 60;
+        w.side[1].shield = 0;
+        s.click("silopanel", -0.31f, -0.02f);
+        check(w.shots == 1 && w.energy < 20 && !w.rockets.empty() && w.rockets.back().team == 0, "a missile is bought and launched");
+        const float hp = w.side[1].hp;
+        for (auto& a : w.bots) a.purse = -999;
+        for (int i = 0; i < 90 * 16 && w.side[1].hp >= hp; ++i) { s.step(1); if (i % 60 == 0) war.look(s); }
+        check(w.side[1].hp < hp, "and hurts the other world");
+        w.energy = 0;
+        const int n = w.shots;
+        s.click("silopanel", -0.31f, -0.02f);
+        check(w.shots == n, "no energy, no missile");
+        w.energy = 150;
+        s.click("shop", -0.2f, 0.06f);
+        check(w.side[0].shield > 2.5f, "a shield");
+        w.energy = 120;
+        s.click("shop", -0.2f, -0.24f);
+        check(w.gens == 1, "a generator");
+        // a gun against a missile
+        w.rockets.clear();
+        W::Rocket r;
+        r.team = 1;
+        r.from = w.foeBase();
+        r.to = {rift::kBaseMid, 0, rift::kBaseMid};
+        r.pos = r.from;
+        w.rockets.push_back(r);
+        const Marker& t = *s.g.map().marker("turret", 0);
+        w.side[0].shield = 0;
+        const float mine = w.side[0].hp;
+        s.go(t.pos + Y * 0.3f);
+        s.in.hands[1].trigger = 1;
+        for (int i = 0; i < 90 * 9 && w.stopped == 0; ++i) {
+            for (const auto& q : w.rockets) if (q.team == 1) { s.look = glm::normalize(q.pos - s.in.head); break; }
+            const vec3 a = glm::normalize(vec3(0, -0.35f, -1)), ax = glm::cross(a, s.look);
+            for (int h = 0; h < 2; ++h) s.in.hands[h].rot = glm::angleAxis(std::acos(glm::clamp(glm::dot(a, s.look), -1.0f, 1.0f)), glm::length(ax) > 1e-4f ? glm::normalize(ax) : Y);
+            s.step(1);
+        }
+        s.in.hands[1].trigger = 0;
+        check(w.stopped == 1 && w.side[0].hp == mine, "a gun shoots a missile down");
+    }
+    {   // the hero
+        Sim s(85);
+        start(s, 0, 0, 0);
+        W& w = s.g.rift().war;
+        w.energy = 399;
+        s.click("shop", -0.2f, 0.36f);
+        check(!w.hero, "not quite enough for the hero");
+        w.energy = 400;
+        s.click("shop", -0.2f, 0.36f);
+        check(w.hero && w.energy < 5, "400 energy make you the hero");
+        w.side[1].nextHero = 1e9f;
+        w.heroes.clear();
+        for (auto& a : w.bots) a.purse = -9999;
+        w.side[0].purse = -9999;
+        w.side[1].nextShot = 1e9f;
+        s.go({rift::kBaseMid, 0.9f, rift::kBaseMid});
+        s.in.a = true;
+        s.step(2);
+        s.in.a = false;
+        check(s.g.flying(), "A takes off");
+        s.look = {0, 1, -0.05f};
+        for (int h = 0; h < 2; ++h) s.in.hands[h].rot = glm::angleAxis(1.9f, vec3(1, 0, 0));
+        for (int i = 0; i < 90 * 8 && s.in.head.y < 30; ++i) { s.step(1); if (i % 40 == 0) war.look(s); }
+        check(s.in.head.y > 16, "and climbs (" + std::to_string((int)s.in.head.y) + " m)");
+        auto face = [&] { s.look = glm::normalize(w.foePos() - s.in.head); const vec3 a = glm::normalize(vec3(0, -0.35f, -1)), ax = glm::cross(a, s.look); for (int h = 0; h < 2; ++h) { s.in.hands[h].rot = glm::angleAxis(std::acos(glm::clamp(glm::dot(a, s.look), -1.0f, 1.0f)), glm::normalize(ax)); s.in.hands[h].pos = s.in.head + s.look * 0.5f + vec3(h ? 0.25f : -0.25f, 0, 0); } };
+        face();
+        const float hp = w.side[1].hp;
+        s.in.hands[1].trigger = 1;
+        for (int i = 0; i < 90 * 3; ++i) { face(); s.step(1); if (i % 60 == 0) war.look(s); }
+        s.in.hands[1].trigger = 0;
+        check(w.side[1].hp < hp - 1, "the beam burns the other world (" + std::to_string(hp - w.side[1].hp) + " in three seconds)");
+        const float gap = w.gap;
+        for (HandIn& h : s.in.hands) h.squeeze = 1;
+        int i = 0;
+        for (; i < 90 * 300 && w.state == W::FIGHT; ++i) { face(); s.step(1); if (i % 200 == 0) war.look(s); }
+        check(w.gap > gap && w.how == W::STOPPED, "both hands push the worlds apart until both are safe (" + std::to_string(i / 90) + " s)");
+        check(s.g.save().incSaved == 1 && s.g.save().incursions == 1 && s.g.save().coins > 0, "and that is remembered, and paid");
+        for (HandIn& h : s.in.hands) h.squeeze = 0;
+        s.step(90 * 13);
+        check(s.g.zone() == Z_STAGE && !s.g.flying(), "after which you walk again");
+    }
+    {   // each side's end
+        Sim s(86);
+        start(s, 1, 1, 2);
+        W& w = s.g.rift().war;
+        w.hurt0(1);
+        s.step(3);
+        check(w.how == W::WE_WON && s.g.save().incWon == 1, "their world breaks: yours lives");
+        for (int i = 0; i < 90 * 8; ++i) { s.step(1); if (i % 30 == 0) war.look(s); }
+        start(s, 2, 3, 0);
+        w.hurt0(0);
+        s.step(3);
+        check(w.how == W::WE_LOST, "your world breaks");
+        for (int i = 0; i < 90 * 8; ++i) { s.step(1); if (i % 30 == 0) war.look(s); }
+        start(s, 0, 0, 0);
+        w.gap = 0.05f;
+        w.side[1].nextHero = 1e9f;
+        s.step(90);
+        check(w.how == W::BOTH_LOST, "they touch: nobody is left");
+        for (int i = 0; i < 90 * 8; ++i) { s.step(1); if (i % 30 == 0) war.look(s); }
+    }
+    war.report("the match");
+    std::printf("Last Stand\n");
+    using G = rift::Siege;
+    Budget city;
+    {   // from the first wave to the last
+        Sim s(87);
+        s.g.travel(Z_CITY);
+        s.step(90 * 2);
+        G& q = s.g.rift().siege;
+        check(q.bots.size() == 5 && q.state == G::READY, "five robots stand with you");
+        const vec3 post = s.g.map().marker("spawn")->pos + Y * 0.8f;
+        s.go(post);
+        int most = 0;
+        for (int i = 0; i < 90 * 600 && q.state < G::FIST; ++i) {
+            const G::Foe* best = nullptr;
+            for (const auto& f : q.foes) if (!f.dead && (!best || glm::length(f.pos - s.in.head) < glm::length(best->pos - s.in.head))) best = &f;
+            if (best) { s.look = glm::normalize(best->pos - s.in.head); const vec3 a = glm::normalize(vec3(0, -0.35f, -1)), ax = glm::cross(a, s.look); for (int h = 0; h < 2; ++h) s.in.hands[h].rot = glm::angleAxis(std::acos(glm::clamp(glm::dot(a, s.look), -1.0f, 1.0f)), glm::length(ax) > 1e-4f ? glm::normalize(ax) : Y); }
+            for (HandIn& h : s.in.hands) h.trigger = best ? 1.0f : 0.0f;
+            if (q.dropped && q.drop.y < 1.2f) s.go(q.drop + vec3(0, 0.1f, 0.2f));
+            most = std::max(most, (int)q.foes.size());
+            s.step(1);
+            if (i % 200 == 0) city.look(s);
+            if (q.state == G::LOST) break;
+        }
+        check(q.shards == 6 && q.state == G::FIST, "five waves and the king: six shards (" + std::to_string((int)q.t) + " s, " + std::to_string(q.kills) + " beaten, down " + std::to_string(q.downs) + " times, beacon " + std::to_string((int)q.core) + ")");
+        check(most >= 8 && most <= 31, "at most " + std::to_string(most) + " at once");
+        for (HandIn& h : s.in.hands) { h.trigger = 0; h.squeeze = 1; }
+        for (int i = 0; i < 90 * 8; ++i) { s.step(1); if (i % 20 == 0) city.look(s); }
+        check(q.state == G::WON && q.foes.empty() && s.g.save().lastStands == 1 && s.g.save().coins > 150, "two fists, and they are dust");
+        s.step(90 * 12);
+        check(s.g.zone() == Z_NEXUS, "home to the station");
+    }
+    {   // without you
+        Sim s(88);
+        s.g.travel(Z_CITY);
+        s.step(90 * 2);
+        s.in.dt = 1 / 30.0f;
+        G& q = s.g.rift().siege;
+        s.go(s.g.map().marker("spawn")->pos + Y * 0.8f);
+        int i = 0;
+        for (; i < 30 * 900 && q.state < G::FIST; ++i) { s.step(1); if (i % 300 == 0) city.look(s); }
+        check(q.state >= G::FIST, "it comes to an end even if you do nothing (" + std::to_string(i / 30) + " s, wave " + std::to_string(q.wave) + (q.state == G::LOST ? ", lost)" : ", won)"));
+        q.state = G::WAVE;
+        q.core = -1;
+        s.step(3);
+        check(q.state == G::LOST, "a dark beacon loses the city");
+        s.step(30 * 9);
+        check(s.g.zone() == Z_NEXUS, "and you go home");
+        s.g.travel(Z_CITY);
+        s.step(30 * 3);
+        walkThrough(s, "leave");
+        check(s.g.zone() == Z_NEXUS, "you may also just leave");
+    }
+    {   // the palm shield
+        Sim s(89);
+        s.g.travel(Z_CITY);
+        s.step(90 * 2);
+        G& q = s.g.rift().siege;
+        s.go(s.g.map().marker("spawn")->pos + Y * 0.8f);
+        s.in.hands[1].squeeze = 1;
+        s.in.hands[1].pos = s.in.head + vec3(0, 0, -0.45f);
+        G::Bolt b;
+        b.by = -1;
+        b.pos = s.in.head + vec3(0, 0, -3);
+        b.vel = {0, 0, 11};
+        q.bolts.push_back(b);
+        s.step(40, false);
+        bool mine = false;
+        for (const auto& x : q.bolts) mine |= x.by == 0 && x.vel.z < 0;
+        check(mine && q.hp == 100, "a closed palm sends a shot back");
+        b.pos = s.in.head + vec3(0, 0, -3);
+        s.in.hands[1].squeeze = 0;
+        q.bolts.push_back(b);
+        s.step(40, false);
+        check(q.hp < 100, "an open one does not");
+    }
+    city.report("the city");
+}
+
 // ------------------------------------------------------------------------------------------------ maps
 static void testMaps() {
     std::printf("Maps\n");
@@ -372,6 +707,11 @@ static void testMaps() {
         // sealed: rays from the middle of every room, in every direction, end on something
         int leak = 0;
         Rng g(11);
+        if (riftZone(z)) {   // out here there is no roof: what counts is that the edge has a rail where people walk
+            check(m.nav.walkable(flat(hub)), n + "you arrive on solid ground");
+            std::printf("        %zu triangles, %zu lamps, %zu markers\n", m.triangles(), m.lamps.size(), m.markers.size());
+            continue;
+        }
         for (const Room& R : m.rooms) for (int k = 0; k < 90; ++k) { CastHit h; vec3 p = R.r.mid(); p.y = R.h - 0.45f; if (!m.bakeWorld.raycast(p, g.unit(), 200, h)) ++leak; }
         check(leak == 0, n + "no holes to fall out of (" + std::to_string(leak) + " rays escaped)");
         std::printf("        %zu triangles, %zu rooms, %zu lamps, %zu loot spots, %zu markers\n", m.triangles(), m.rooms.size(), m.lamps.size(), m.loot.size(), m.markers.size());
@@ -1168,7 +1508,7 @@ static void testMisc() {
             std::vector<GameEvent> ev;
             const vec3 eye = m.rooms[m.rooms.size() / 2].r.mid() + Y;
             for (int i = 0; i < 90 * 20; ++i) a.update(1 / 90.0f, m, eye, false, ev);
-            if (z == Z_LOBBY || z == Z_SANDBOX || z == Z_HUB || z == Z_MONK) { check(a.bodies().empty() && a.rats() == 0, m.name + " is clean"); continue; }
+            if (z == Z_LOBBY || z == Z_SANDBOX || z == Z_HUB || z == Z_MONK || riftZone(z)) { check(a.bodies().empty() && a.rats() == 0, m.name + " is clean"); continue; }
             int out = 0;
             for (const auto& q : a.bodies()) { if (q.room < 0) ++out; for (const glm::mat4& w : q.pose.world) (void)w; }
             check(a.bodies().size() >= 4 && out == 0 && ev.size() < 400, m.name + ": " + std::to_string(a.bodies().size()) + " bodies, " + std::to_string(a.rats()) + " rats");
@@ -1488,6 +1828,7 @@ int runGameTest(const char* group) {
     if (g.empty() || g == "nights") testNights();
     if (g.empty() || g == "hobs") testHobs();
     if (g.empty() || g == "monk") testMonk();
+    if (g.empty() || g == "rift") testRift();
     std::printf("%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

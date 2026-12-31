@@ -8,9 +8,9 @@
 #include "vk_context.h"
 
 constexpr int kMaxJoints = 40, kMaxChars = 36, kDynLights = 4;
-enum ModelId { MODEL_HUSK, MODEL_PLUSH, MODEL_PLAYER, MODEL_NEEDLE, MODEL_PLUSHIE, MODEL_COUNT };
+enum ModelId { MODEL_HUSK, MODEL_PLUSH, MODEL_PLAYER, MODEL_NEEDLE, MODEL_ROBOT, MODEL_HERO, MODEL_PLUSHIE, MODEL_COUNT };
 constexpr int kRigged = MODEL_PLUSHIE;   // the plushie is one piece: no skeleton to pose
-constexpr int kSkinsPerModel = 4;
+constexpr int kSkinsPerModel = 6;
 extern const char* const kModelNames[MODEL_COUNT];
 extern const char* const kSkinNames[MODEL_COUNT][kSkinsPerModel];
 

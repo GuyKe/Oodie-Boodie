@@ -270,6 +270,7 @@ void Game::shiftPicture(SceneFrame& s, Builder& b) {
     s.fear = std::clamp(zone_ == Z_FACILITY ? fear_ : match_.active && match_.state == Match::ROUND && match_.monster != 0 ? 0.35f : 0.0f, 0.0f, 1.0f);
     s.mood = {glm::mix(0.35f, 1.0f, g), 0.55f * g, 0.45f, save_.comfort ? 0.0f : glm::mix(0.010f, 0.030f + 0.025f * s.fear, g)};
     if (zone_ == Z_MONK) s.mood = {0.12f, 0, 0.45f, 0};   // clean, cold and bright
+    if (riftZone(zone_)) s.mood = {0.10f, 0, 0.45f, 0};
     s.power *= mainsLevel();
     if (zone_ == Z_FACILITY) {
         s.dark = fright_.closing();

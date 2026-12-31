@@ -205,6 +205,46 @@ SoundData makeSfx(int id) {
         s.normalize(0.85f);
         return s.d;
     }
+    case SND_SPARKLE: {   // a ring of sparks: crackle that swirls, and glass far inside it
+        Synth s(1.6f);
+        s.noiseSweep(0, 1.5f, 0.5f, [](float t) { return 0.35f + 0.3f * std::sin(t * 26); }, [](float t) { return std::min(1.0f, t * 6) * std::exp(-t * 1.8f) * (0.6f + 0.4f * std::sin(t * 60)); });
+        for (int i = 0; i < 14; ++i) s.fm(0.03f + i * 0.075f, 0.3f, 1400.0f + 230.0f * ((i * 5) % 9), 2.7f, 1.2f, 0.07f, 14.0f);
+        s.tone(0, 1.4f, [](float t) { return 150.0f + 210.0f * t; }, 0.10f, 4, 1.8f, 0.05f);
+        s.normalize(0.75f);
+        return s.d;
+    }
+    case SND_BOOM: {   // a very large explosion a long way off
+        Synth s(3.0f);
+        s.noiseSweep(0, 2.9f, 3.2f, [](float t) { return 0.02f + 0.30f * std::exp(-t * 7); }, [](float t) { return std::min(1.0f, t * 90) * std::exp(-t * 1.9f); });
+        s.tone(0, 1.6f, [](float t) { return 30.0f + 72.0f * std::exp(-t * 7); }, 0.75f, 0, 2.4f);
+        s.noiseBurst(0, 0.10f, 0.6f, 40.0f, 0.8f, 0.1f);
+        for (int i = 0; i < 7; ++i) s.noiseBurst(0.35f + i * 0.21f, 0.16f, 0.22f, 22.0f, 0.12f);
+        s.normalize(0.95f);
+        return s.d;
+    }
+    case SND_LAUNCH: {   // a missile leaves
+        Synth s(2.4f);
+        s.noiseSweep(0, 2.3f, 1.3f, [](float t) { return 0.05f + 0.22f * std::min(1.0f, t * 1.2f); }, [](float t) { return std::min(1.0f, t * 9) * std::exp(-std::max(0.0f, t - 0.5f) * 1.7f); });
+        s.tone(0, 2.2f, [](float t) { return 58.0f + 90.0f * t; }, 0.22f, 4, 1.2f, 0.06f);
+        s.noiseBurst(0, 0.12f, 0.8f, 30.0f, 0.5f);
+        s.normalize(0.85f);
+        return s.d;
+    }
+    case SND_LASER: {   // a beam that hums
+        Synth s(0.5f);
+        s.tone(0, 0.48f, [](float t) { return 420.0f - 260.0f * t + 24.0f * std::sin(t * 190); }, 0.28f, 4, 4.0f);
+        s.tone(0, 0.48f, [](float t) { return 844.0f - 540.0f * t; }, 0.16f, 0, 5.0f);
+        s.noiseBurst(0, 0.4f, 0.12f, 6.0f, 0.7f, 0.3f);
+        s.normalize(0.6f);
+        return s.d;
+    }
+    case SND_ZAP: {
+        Synth s(0.25f);
+        s.tone(0, 0.24f, [](float t) { return 1500.0f * std::exp(-t * 14) + 140.0f; }, 0.4f, 1, 12.0f);
+        s.noiseBurst(0, 0.12f, 0.35f, 28.0f, 0.9f, 0.4f);
+        s.normalize(0.7f);
+        return s.d;
+    }
     case SND_SWELL: {   // rises and stops dead
         Synth s(2.6f);
         for (int i = 0; i < 5; ++i) { const float b = 180.0f * (1.0f + i * 0.333f); s.tone(0, 2.45f, [b, i](float t) { return b * (1.0f + 0.13f * t * t / 6.0f * (1 + i * 0.4f)); }, 0.013f, 4, -1.25f, 0.6f); }

@@ -113,7 +113,7 @@ ShotStage::~ShotStage() {
     vk.destroy();
 }
 
-void buildMap(Map& m, int zone) { if (zone == 0) facility::build(m); else if (zone == Z_LOBBY) btm::buildLobby(m); else if (zone == Z_SANDBOX) btm::buildSandbox(m); else if (zone == Z_HUB) hub::build(m); else if (zone == Z_MONK) monk::build(m); else btm::buildArena(m, zone - Z_ARENA0); }
+void buildMap(Map& m, int zone) { if (zone == 0) facility::build(m); else if (zone == Z_LOBBY) btm::buildLobby(m); else if (zone == Z_SANDBOX) btm::buildSandbox(m); else if (zone == Z_HUB) hub::build(m); else if (zone == Z_MONK) monk::build(m); else if (zone == Z_NEXUS) rift::buildNexus(m); else if (zone == Z_STAGE) rift::buildStage(m); else if (zone == Z_CITY) rift::buildCity(m); else if (worldZone(zone)) rift::buildWorld(m, zone - Z_WORLD0); else btm::buildArena(m, zone - Z_ARENA0); }
 
 int runBake(int argc, char** argv) {   // --bake-light <folder> [zone]
     if (argc < 1) return 1;
@@ -370,8 +370,8 @@ int runRenderScene(int argc, char** argv) {
             if (n != "hobswatch") s.look = glm::normalize(vec3(0, 0, -1));
             if (n != "hobswatch") {
                 s.tapWatch(); s.step(n == "hobsboot" ? 130 : 90 * 4);
-                if (n == "hobsgame") s.press(-0.48f, -0.05f);
-                if (n == "hobsmonk") s.press(0.48f, -0.05f);
+                if (n == "hobsgame") s.press(-0.48f, 0.12f);
+                if (n == "hobsmonk") s.press(0.48f, -0.24f);
                 if (n == "hobsavatar") s.press(-0.20f, 0.34f);
                 s.in.hands[0].pos = s.in.head + vec3(-0.3f, -0.3f, -0.3f); s.in.hands[1].pos = s.in.head + vec3(0.3f, -0.3f, -0.3f); s.in.hands[1].rot = glm::quat(1, 0, 0, 0); s.step(3);
             }
@@ -404,6 +404,103 @@ int runRenderScene(int argc, char** argv) {
             else if (n == "monkdark") { q.dark = 20; s.step(200); view(mid + vec3(3.5f, 1.4f, 38), mid + vec3(-1, 4.2f, 15)); }
             else if (n == "monkthumb") { s.go({2.0f, 7.5f, 45}); s.step(3); third = true; cam = mid + vec3(6.0f, 6.2f, 40); at = mid + vec3(-1.4f, 4.6f, 10); }
             else view(s.in.head, s.in.head + vec3(0, 0.27f, -1));
+        }
+        else if (n.rfind("rift", 0) == 0) {   // riftlobby, riftportal, riftclose, riftwear, riftsiegegate, riftabove, riftstage, riftpads, riftend, riftopen
+            Save& v = s.g.save();
+            v.coins = 640; v.cape = 1; v.capes = 7; v.paint = 0; v.incursions = 12; v.incSaved = 5; v.name = "OODIE";
+            const bool stage = n == "riftstage" || n == "riftpads" || n == "riftend" || n == "riftopen";
+            s.g.travel(stage ? Z_STAGE : Z_NEXUS);
+            s.step(90 * 9);
+            auto view = [&](const vec3& p, const vec3& to) { s.go(p); s.look = glm::normalize(to - p); s.step(2); };
+            const Map& m = s.g.map();
+            const vec3 c(rift::kDeckMid, 0, rift::kDeckMid);
+            if (n == "riftlobby") view(c + vec3(0, 0.95f, 8.2f), c + vec3(0, 2.0f, -12));
+            else if (n == "riftportal") view(m.marker("incursion")->pos + vec3(1.6f, 0.9f, 6.2f), m.marker("incursion")->pos + vec3(0, 2.3f, 0));
+            else if (n == "riftclose") view(m.marker("incursion")->pos + vec3(-2.6f, 0.7f, 3.4f), m.marker("incursion")->pos + vec3(1.0f, 1.4f, 0));
+            else if (n == "riftsiegegate") view(m.marker("laststand")->pos + vec3(6.2f, 1.0f, 2.6f), m.marker("laststand")->pos + vec3(0, 2.1f, 0));
+            else if (n == "riftarchive") view(m.marker("archive")->pos + vec3(3.2f, 0.9f, -2.8f), m.marker("archive")->pos + vec3(0, 1.4f, 0));
+            else if (n == "riftwear") view(rift::kWardrobeAt + vec3(-6.6f, 1.3f, 0), rift::kWardrobeAt + vec3(1, 0.75f, 0));
+            else if (n == "riftshop") view(rift::kWardrobeAt + vec3(-3.0f, 1.1f, -2.4f), m.marker("shopA")->pos);
+            else if (n == "riftshopb") view(rift::kWardrobeAt + vec3(-3.0f, 1.1f, 2.4f), m.marker("shopB")->pos);
+            else if (n == "riftrobot") { s.g.rift().nexus.bots.resize(1); s.step(200); view(rift::kWardrobeAt + vec3(0.2f, 1.1f, 3.9f), m.marker("paint", 5)->pos + vec3(0.6f, 0.7f, 0)); }
+            else if (n == "riftabove") { s.step(2); third = true; cam = c + vec3(-16, 15, 34); at = c + vec3(9, -2, 0); }
+            else if (n == "riftwell") view(c + vec3(2.6f, 1.0f, 4.2f), c + vec3(0, 1.5f, 0));
+            else {
+                rift::Stage& q = s.g.rift().stage;
+                q.ending = 1; q.shown = 0;
+                s.step(90 * 14);
+                if (n == "riftend") q.left = 0.3f;
+                if (n == "riftopen") q.left = -1.0f;
+                if (n == "riftend") { view(c + vec3(0, 0.95f, 6), c + vec3(0, 4.9f, -12)); s.step(80); }
+                else if (n == "riftopen") { q.chosen = 1; view(c + vec3(1.5f, 0.95f, 6.5f), c + vec3(0, 2.6f, -4)); s.step(170); }
+                else if (n == "riftpads") view(c + vec3(-3.2f, 1.0f, -2.2f), c + vec3(0.5f, 1.3f, -8));
+                else view(c + vec3(0, 0.95f, 5.0f), c + vec3(0, 3.8f, -12));
+            }
+        }
+        else if (n.rfind("war", 0) == 0) {   // war0..3, warclose, warshop, warsilo, wargun, warfly, warbeam, warpush, warfoe, warwin, warlose, warsaved, warthumb
+            Save& v = s.g.save();
+            v.suit = 0;
+            rift::War& w = s.g.rift().war;
+            const int home = n == "war1" || n == "warlose" ? 1 : n == "war2" || n == "warbeam" ? 2 : n == "war3" ? 3 : 0;
+            w.begin(0, home, n == "warclose" || n == "warpush" ? 3 : home == 1 ? 2 : home == 2 ? 1 : home == 3 ? 0 : n == "warthumb" ? 1 : 0);
+            s.g.travel(Z_WORLD0 + home);
+            s.step(90 * 2);
+            auto view = [&](const vec3& p, const vec3& to) { s.go(p); s.look = glm::normalize(to - p); s.step(2); };
+            const Map& m = s.g.map();
+            const vec3 c(rift::kBaseMid, 0, rift::kBaseMid);
+            view(c + vec3(0, 0.9f, 12.5f), c + vec3(0, 7.6f, -10));
+            s.step(90 * 5);
+            w.side[1].nextShot = 1;
+            w.side[0].purse = 200;
+            s.step(90 * 6);
+            auto airborne = [&](const vec3& p) { w.becomeHero0(); w.fly.on = true; w.fly.t = 0; s.in.head = p; s.restHands(); s.look = glm::normalize(w.foePos() - p); s.step(3); };
+            if (n == "warclose") { w.gap = 34; w.side[1].hp = 60; s.step(60); }
+            else if (n == "warshop") view(m.marker("shop")->pos + vec3(3.6f, -0.35f, 1.3f), m.marker("shop")->pos + vec3(0, 0, -0.8f));
+            else if (n == "warsilo") view(m.marker("silopanel", 1)->pos + vec3(1.2f, -0.3f, 3.4f), m.marker("silopanel", 1)->pos + vec3(0, 1.1f, -3));
+            else if (n == "wargun") { view(m.marker("turret", 0)->pos + vec3(0.3f, -0.1f, 1.3f), m.marker("turret", 0)->pos + vec3(0, 1.6f, -4)); }
+            else if (n == "warground") view(c + vec3(5, 0.9f, 9), c + vec3(-9, 0.8f, 0));
+            else if (n == "warsouth") view(c + vec3(3, 0.9f, 2), c + vec3(-2, 3.5f, 22));
+            else if (n == "warfly" || n == "warbeam" || n == "warpush" || n == "warfoe") {
+                airborne(c + vec3(2, 34, -8));
+                if (n == "warfly") { s.look = glm::normalize(vec3(-0.1f, -0.75f, -0.8f)); s.step(3); }
+                if (n == "warbeam") { s.in.hands[1].trigger = 1; for (int h = 0; h < 2; ++h) s.in.hands[h].rot = glm::angleAxis(0.95f, vec3(1, 0, 0)); s.step(40); }
+                if (n == "warpush") { w.gap = 60; for (int h = 0; h < 2; ++h) { s.in.hands[h].squeeze = 1; s.in.hands[h].rot = glm::angleAxis(0.95f, vec3(1, 0, 0)); s.in.hands[h].pos = s.in.head + vec3(h ? 0.25f : -0.25f, 0.05f, -0.45f); } s.step(60, false); }
+                if (n == "warfoe") { w.side[1].nextHero = 0; s.step(90 * 4); for (auto& h : w.heroes) h.pos = s.in.head + glm::normalize(w.foePos() - s.in.head) * 9.0f + vec3(2.5f, 0, 0); s.step(20); }
+            }
+            else if (n == "warwin") { w.side[1].hp = 0.01f; w.hurt0(1); s.step(110); }
+            else if (n == "warlose") { w.side[0].hp = 0.01f; w.hurt0(0); s.step(150); }
+            else if (n == "warsaved") { w.gap = 201; s.step(100); }
+            else if (n == "warthumb") { w.gap = 60; w.side[1].hp = 55; airborne(c + vec3(0, 26, 0)); w.heroes.clear(); rift::War::Champion h; h.team = 0; h.suit = 0; for (bool& q : w.told) q = true; s.step(90 * 4); h.pos = s.in.head + vec3(-1.5f, -0.5f, -3.4f); h.goal = h.pos; h.vel = {0, 3, -9}; h.think = 9; h.t = 3.4f; h.aimAt = w.foePos(); w.heroes.push_back(h); s.step(6); w.hero = false; }
+        }
+        else if (n.rfind("siege", 0) == 0) {   // siege, siegewave, siegeboss, siegefist, siegesnap, siegethumb, siegewon
+            s.g.travel(Z_CITY);
+            s.step(90 * 2);
+            rift::Siege& q = s.g.rift().siege;
+            auto view = [&](const vec3& p, const vec3& to) { s.go(p); s.look = glm::normalize(to - p); s.step(2); };
+            const vec3 c(32, 0, 32);
+            view(c + vec3(1.5f, 0.95f, 10), c + vec3(0, 5.6f, -12));
+            if (n == "siegewave" || n == "siegethumb") {
+                q.wave = 3; q.shards = 3; q.state = rift::Siege::WAVE; q.toSpawn = 22;
+                s.step(90 * 7);
+                q.foes.clear();
+                q.dropped = false;
+                q.spawned = 0;
+                q.spawnT = 0;
+                for (int k = 0; k < 15; ++k) { rift::Siege::Foe f; f.seed = k * 1.7f; f.fire = 3; q.foes.push_back(f); }
+                int i = 0;
+                for (auto& f : q.foes) { f.kind = i % 5 == 0 ? rift::Siege::BRUTE : i % 2 ? rift::Siege::HUNTER : rift::Siege::DRONE; f.hp = f.maxHp = 30; f.pos = c + vec3(((i * 7) % 5 - 2) * 2.7f + (i / 5) * 0.8f, 1.9f + (i % 3) * 1.25f, 5.0f - (i / 5) * 2.6f); f.goal = f.pos; f.think = 9; ++i; }
+                s.in.hands[1].trigger = 1;
+                s.step(14);
+            } else if (n == "siegeboss") { q.wave = 5; q.shards = 5; q.state = rift::Siege::REST; q.stateT = 6.9f; s.step(90 * 4); if (!q.foes.empty()) { q.foes[0].pos = c + vec3(0, 4.4f, -2); q.foes[0].goal = q.foes[0].pos; } s.step(30); }
+            else if (n == "siegefist" || n == "siegesnap" || n == "siegewon") {
+                q.shards = 5; q.dropped = true; q.drop = s.in.head; q.state = rift::Siege::BOSS;
+                s.step(5);
+                int i = 0;
+                for (auto& f : q.foes) { f.pos = c + vec3((i % 5 - 2) * 2.4f, 2.2f + (i % 3) * 1.4f, 1 - (i / 4) * 2.4f); f.goal = f.pos; f.think = 20; ++i; }
+                for (int h = 0; h < 2; ++h) { s.in.hands[h].squeeze = 1; s.in.hands[h].pos = s.in.head + vec3(h ? 0.24f : -0.24f, -0.10f, -0.5f); }
+                s.step(n == "siegefist" ? 100 : 118, false);
+                s.step(n == "siegesnap" ? 210 : n == "siegewon" ? 90 * 9 : 0, false);
+            }
         }
         else if (n.rfind("at:", 0) == 0) { float v[6] = {}; std::sscanf(n.c_str() + 3, "%f,%f,%f,%f,%f,%f", v, v + 1, v + 2, v + 3, v + 4, v + 5); s.g.setHusk(false); s.go({v[0], v[1], v[2]}); s.look = glm::normalize(vec3(v[3], v[4], v[5]) - s.in.head); s.step(200); }
         else { LOGE("no scene called %s", n.c_str()); return 1; }

@@ -336,6 +336,7 @@ void Map::shell() {
         const Room& R = rooms[i];
         const Rect& r = R.r;
         inRoom((int)i);
+        if (R.s.ceiling == CEIL_SPACE) continue;
         b.worldUv = true;
         b.quad({r.x0, 0, r.z1}, {r.x1, 0, r.z1}, {r.x1, 0, r.z0}, {r.x0, 0, r.z0}, R.s.floor);
         b.quad({r.x0, R.h, r.z0}, {r.x1, R.h, r.z0}, {r.x1, R.h, r.z1}, {r.x0, R.h, r.z1}, R.s.ceil);
@@ -373,7 +374,7 @@ void Map::shell() {
                 const int mine = side > 0 ? l : l - 1, other = side > 0 ? l - 1 : l;
                 for (int t = t0; t < t0 + len;) {
                     const int r = id(mine, t), o = id(other, t);
-                    if (r < 0 || r == o) { ++t; continue; }
+                    if (r < 0 || r == o || rooms[r].s.ceiling == CEIL_SPACE) { ++t; continue; }
                     int e = t;
                     while (e < t0 + len && id(mine, e) == r && id(other, e) != r) ++e;
                     const float s0 = t + (id(mine, t - 1) != r ? kWall : (id(other, t - 1) == r ? -kWall : 0.0f));
@@ -385,7 +386,7 @@ void Map::shell() {
             }
     }
     for (const Door& d : doors) doorFrame(d);
-    for (size_t i = 0; i < rooms.size(); ++i) { inRoom((int)i); ceilingOf((int)i); }
+    for (size_t i = 0; i < rooms.size(); ++i) if (rooms[i].s.ceiling != CEIL_SPACE) { inRoom((int)i); ceilingOf((int)i); }
 }
 
 void Map::finish() {
@@ -495,6 +496,7 @@ void NavGrid::build(const CollisionWorld& w, const Map& m) {
         room_[c] = (int16_t)r;
         vec3 push;
         if (r < 0 || m.solidAt(p + vec3(0, 0.4f, 0)) || w.depenetrate(p + vec3(0, 0.42f, 0), 0.34f, push) || w.depenetrate(p + vec3(0, 1.0f, 0), 0.3f, push)) continue;
+        if (CastHit h; m.rooms[r].s.ceiling == CEIL_SPACE && !w.raycast(p + vec3(0, 0.4f, 0), vec3(0, -1, 0), 0.7f, h)) continue;   // nothing to stand on
         ok_[c] = 1;
         ++count_;
     }
