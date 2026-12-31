@@ -29,7 +29,7 @@ void main() {
         vec3 n = normalize(vN), view = normalize(eye - vPos);
         vec3 mask = texture(uNrm, uv).rgb;
         // finer grain from the same map, laid over it many times: there is always something more to see
-        float grain = dot(texture(uMat, vec3(vUv * vec2(9.0, 7.0), uv.z)).rgb, vec3(0.333)) / max(dot(textureLod(uMat, vec3(0.5, 0.5, uv.z), 16.0).rgb, vec3(0.333)), 0.01);
+        float grain = dot(texture(uMat, vec3(vUv * vec2(16.0, 7.0), uv.z)).rgb, vec3(0.333)) / max(dot(textureLod(uMat, vec3(0.5, 0.5, uv.z), 16.0).rgb, vec3(0.333)), 0.01);
         vec3 tex = texture(uMat, uv).rgb * mix(1.0, clamp(grain, 0.35, 1.9), 0.30);
         vec3 light = vCol.rgb * glow;
         float day = clamp(light.g * 0.9, 0.0, 1.0);

@@ -771,7 +771,7 @@ void War::draw(const Ctx& c, const Map& m, SceneFrame& s, Builder& b) const {
     };
     if (state != END) {
         if (!hero || eye.y < 6) board(kMidBase + vec3(0, 7.6f, -27), X, glm::normalize(vec3(0, 1, 0.2f)), 1.9f);
-        else { const vec3 f = c.gaze(), u = c.look * Y, r = glm::cross(f, u); board(eye + f * 2.2f - u * 1.16f, r, u, 0.17f); }
+        else { const vec3 f = c.gaze(), u = c.look * Y, r = glm::cross(f, u); board(eye + f * 2.2f - u * 0.80f, r, u, 0.17f); }
     }
     if (hero && state == FIGHT) {
         const vec3 f = c.gaze(), u = c.look * Y, r = glm::cross(f, u), p = eye + f * 2.0f + u * 0.78f;
