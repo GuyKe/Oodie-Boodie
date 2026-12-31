@@ -183,7 +183,7 @@ void Game::hobsPanels(Builder& b) {
     }
     hobsText(b, -kHalfW + 0.06f, kHalfH - 0.08f, 0.055f, "H.O.B.S.", cyan, 1, 1.4f);
     hobsText(b, -kHalfW + 0.46f, kHalfH - 0.085f, 0.030f, "hello, " + save_.name, grey, 1);
-    hobsText(b, kHalfW - 0.42f, kHalfH - 0.08f, 0.042f, std::to_string(save_.coins) + " COINS", amber, 0, 1.0f);
+    hobsText(b, kHalfW - 0.42f, kHalfH - 0.08f, 0.042f, std::to_string(save_.coins) + " SPACECOINS", amber, 0, 1.0f);
     if (hobsButton(b, kHalfW - 0.09f, kHalfH - 0.08f, 0.09f, 0.08f, "X", red)) { hobsClose(); return; }
     static const char* tabs[4] = {"GAMES", "AVATAR", "SETTINGS", "STATS"};
     static const int page[4] = {HOBS_GAMES, HOBS_AVATAR, HOBS_SETTINGS, HOBS_STATS};
@@ -224,13 +224,13 @@ void Game::hobsPanels(Builder& b) {
             const bool own = save_.monsters >> shown & 1u;
             if (hobsButton(b, -0.38f, -0.19f, 0.10f, 0.085f, "<", cyan)) shown = (shown + kMonsters - 1) % kMonsters;
             if (hobsButton(b, 0.84f, -0.19f, 0.10f, 0.085f, ">", cyan)) shown = (shown + 1) % kMonsters;
-            const std::string label = std::string("MONSTER: ") + kMonsterShop[shown].name + (save_.monster == shown ? "  (WORN)" : own ? "  (WEAR)" : "  " + std::to_string(kMonsterShop[shown].cost) + " COINS");
+            const std::string label = std::string("MONSTER: ") + kMonsterShop[shown].name + (save_.monster == shown ? "  (WORN)" : own ? "  (WEAR)" : "  " + std::to_string(kMonsterShop[shown].cost) + " SPACECOINS");
             if (hobsButton(b, 0.23f, -0.19f, 1.06f, 0.085f, label, save_.monster == shown ? green : own ? cyan : red, true, save_.monster == shown)) buy(save_.monsters, save_.monster, shown, kMonsterShop[shown], at);
         }
         const std::string plush = !save_.buddy ? "PLUSHIE " + std::to_string(kPlushieCost) : save_.buddyOn ? std::string("PLUSHIE: ON") : std::string("PLUSHIE: OFF");
         if (hobsButton(b, -0.22f, -0.295f, 0.43f, 0.085f, plush, save_.buddyOn ? green : save_.buddy ? cyan : amber, true, save_.buddyOn != 0)) {
             if (!save_.buddy) {
-                if (save_.coins < kPlushieCost) { sfx(ev_, SND_BUZZ, at, 0.8f); say("You need " + std::to_string(kPlushieCost - save_.coins) + " more coins", 2); }
+                if (save_.coins < kPlushieCost) { sfx(ev_, SND_BUZZ, at, 0.8f); say("You need " + std::to_string(kPlushieCost - save_.coins) + " more spacecoins", 2); }
                 else { save_.coins -= kPlushieCost; save_.buddy = save_.buddyOn = 1; saveWanted_ = true; sfx(ev_, SND_LEVELUP, at, 0.8f); }
             } else { save_.buddyOn = !save_.buddyOn; saveWanted_ = true; pet_.held = -1; }
         }

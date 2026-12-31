@@ -4,6 +4,7 @@
 #include "light.glsl"
 layout(set = 0, binding = 4) uniform sampler2DArray uDecal;
 layout(set = 0, binding = 5) uniform sampler2D uFont;
+layout(set = 0, binding = 9) uniform sampler2DArray uGlobeD;
 layout(location = 0) in vec3 vPos;
 layout(location = 1) in vec3 vN;
 layout(location = 2) in vec2 vUv;
@@ -19,6 +20,9 @@ void main() {
         float d = texture(uFont, vUv).r;
         float w = max(fwidth(d) * 0.7, 0.004);
         t = vec4(1.0, 1.0, 1.0, smoothstep(0.5 - w, 0.5 + w, d));
+    } else if (vMat.x == 254u) {   // clouds overhead: big ones, eaten at the edges by small ones that drift faster
+        float big = texture(uGlobeD, vec3(vUv, 4.0)).r, small = texture(uGlobeD, vec3(vUv.yx * 4.3 + F.misc.y * 0.0011, 4.0)).r;
+        t = vec4(vec3(1.0), smoothstep(0.04, 0.85, big * (0.75 + 0.9 * small) + small * 0.16));
     } else t = texture(uDecal, vec3(vUv, float(vMat.x)));
     t.rgb *= vCol.rgb;
     t.a *= vCol.a;

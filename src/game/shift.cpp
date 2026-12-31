@@ -190,7 +190,7 @@ void Game::survive() {
     const int s = (int)nightT_;
     char tm[16];
     std::snprintf(tm, sizeof tm, "%d:%02d", s / 60, s % 60);
-    std::string sub = "+" + std::to_string(pay) + " COINS     TIME " + tm + "     " + (nightDeaths_ == 0 ? std::string("NOT A SCRATCH") : "DIED " + std::to_string(nightDeaths_) + (nightDeaths_ == 1 ? " TIME" : " TIMES"));
+    std::string sub = "+" + std::to_string(pay) + " SPACECOINS     TIME " + tm + "     " + (nightDeaths_ == 0 ? std::string("NOT A SCRATCH") : "DIED " + std::to_string(nightDeaths_) + (nightDeaths_ == 1 ? " TIME" : " TIMES"));
     card("NIGHT " + std::to_string(n) + " SURVIVED", sub, 8, {0.45f, 1.0f, 0.6f});
     if (first) save_.best = std::min(99, n + 1);
     if (first && n == kNights) { save_.hats |= 1u << kMaskHat; save_.hat = kMaskHat; say("You lived through the last night. The BONE MASK is yours. There is always overtime.", 9); }
@@ -245,14 +245,14 @@ void Game::shiftPanels(Builder& b) {
     }
     if (const Marker* k = m.marker("gear")) if (glm::length(k->pos - in_.head) < 9) {
         ui_.begin(b, k->pos, k->yaw, 1.8f, 1.45f, "GEAR", blue);
-        ui_.text(0, 0.50f, 0.05f, std::to_string(save_.coins) + " COINS", amber, 0, 1.2f);
+        ui_.text(0, 0.50f, 0.05f, std::to_string(save_.coins) + " SPACECOINS", amber, 0, 1.2f);
         for (int i = 0; i < 4; ++i) {
             const float y = 0.34f - i * 0.25f;
             const bool charm = i == 3, own = !charm && (save_.gear >> i & 1);
             const std::string label = std::string(kGearShop[i].name) + (own ? "   OWNED" : charm ? "   " + std::to_string(kGearShop[i].cost) + "     YOU HAVE " + std::to_string(save_.charms) : "   " + std::to_string(kGearShop[i].cost));
             if (ui_.button(0, y, 1.5f, 0.14f, label, own ? green : charm ? red : blue, !own, own)) {
                 if (charm && save_.charms >= kMaxCharms) { sfx(ev_, SND_BUZZ, k->pos, 0.8f); say("You cannot carry more than three", 2); }
-                else if (save_.coins < kGearShop[i].cost) { sfx(ev_, SND_BUZZ, k->pos, 0.8f); say("You need " + std::to_string(kGearShop[i].cost - save_.coins) + " more coins", 2); }
+                else if (save_.coins < kGearShop[i].cost) { sfx(ev_, SND_BUZZ, k->pos, 0.8f); say("You need " + std::to_string(kGearShop[i].cost - save_.coins) + " more spacecoins", 2); }
                 else { save_.coins -= kGearShop[i].cost; if (charm) ++save_.charms; else save_.gear |= 1 << i; saveWanted_ = true; sfx(ev_, SND_LEVELUP, k->pos, 0.8f); }
             }
             ui_.text(0, y - 0.105f, 0.033f, kGearShop[i].text, grey);

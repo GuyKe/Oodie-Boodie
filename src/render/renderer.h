@@ -108,7 +108,7 @@ private:
     uint32_t jointStride_ = 0, dynSolid_ = 0, dynBlend_ = 0;
     MeshData pending_;
     bool pendingValid_ = false;
-    Tex matCol_, matNrm_, decals_, font_;
+    Tex matCol_, matNrm_, globe_, globeD_, decals_, font_;
     std::vector<Tex> charTex_;
     Model models_[MODEL_COUNT];
     std::vector<Zone> zones_;

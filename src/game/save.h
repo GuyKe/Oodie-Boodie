@@ -42,6 +42,7 @@ struct Save {
     int notes = 0;                               // torn pages read (bits)
     int contract = 0, progress = 0, contracts = 0;   // the order on the depot's board, how much of it is done, orders finished
     uint32_t paints = 1, capes = 1, suits = 1;   // the robot citizen's colours, the capes, the hero's armour: owned (bits)
+    int hero = 0;                                // 1: the hero of the Incursion has been bought
     int paint = 0, cape = 0, suit = 0;           // and worn
     int incursions = 0, incSaved = 0, incWon = 0, lastStands = 0, bestWave = 0;   // played; both worlds saved; the other one broken; won; furthest
     int monkNo = 0;                              // Monk Games: your number (0: none yet)

@@ -365,7 +365,7 @@ void Hall::updatePillows(Ctx& c, const Map& m) {
                 c.sound(SND_HITMARK, 0.4f);
                 if (a.kind == PLAYER) a.cross = 16;   // it wants its own back
                 if (hits == 1) c.tell("A hit! Mind the ones that come back.", 3);
-                if (hits % 10 == 0) { c.save->coins += 10; c.saveWanted = true; c.banner("PILLOW MASTER", std::to_string(hits) + " hits  -  10 coins", 3, kWarm); c.sound(SND_LEVELUP, 0.7f); }
+                if (hits % 10 == 0) { c.save->coins += 10; c.saveWanted = true; c.banner("PILLOW MASTER", std::to_string(hits) + " hits  -  10 spacecoins", 3, kWarm); c.sound(SND_LEVELUP, 0.7f); }
             }
             p.vel = p.vel * -0.15f + Y * 1.2f;
             p.by = -1;
@@ -448,7 +448,7 @@ void Hall::update(Ctx& c, const Map& m) {
             burst(c, g.pos, 14, kWarm, 1.2f);
             c.sound(SND_COIN, 0.8f, 1.0f + 0.05f * found);
             c.buzz(-1, 0.5f);
-            c.tell("Golden banana " + std::to_string(found) + " of " + std::to_string(gold.size()) + "  -  3 coins", 2.5f);
+            c.tell("Golden banana " + std::to_string(found) + " of " + std::to_string(gold.size()) + "  -  3 spacecoins", 2.5f);
         } else if (g.fly > 0 && g.fly < 1) {
             g.fly += dt / 2.2f;
             const vec3 top = kBall + Y * (kBallR + 0.5f);
@@ -461,7 +461,7 @@ void Hall::update(Ctx& c, const Map& m) {
         c.save->coins += 60;
         c.saveWanted = true;
         for (int i = 0; i < 4; ++i) burst(c, kBall - Y * (kBallR + 0.4f), 40, i % 2 ? kWarm : kCold, 5);
-        c.banner("EVERY GOLDEN BANANA", "60 coins, and a very full ball", 5, kWarm);
+        c.banner("EVERY GOLDEN BANANA", "60 spacecoins, and a very full ball", 5, kWarm);
         c.sound(SND_QUEST, 0.9f);
     }
     bank = std::min(bank, (float)kPileMax);

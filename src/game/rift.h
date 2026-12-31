@@ -111,7 +111,10 @@ struct War {
     enum State { INTRO, FIGHT, END };
     enum How { NONE, STOPPED, WE_WON, WE_LOST, BOTH_LOST };
     static constexpr float kTime = 270;         // until they touch, if nobody does anything
-    static constexpr float kHeroCost = 400, kShieldCost = 150, kGenCost = 120, kMissileCost = 60, kNovaCost = 200, kRepairCost = 180;
+    static constexpr float kShieldCost = 150, kGenCost = 120, kMissileCost = 60, kNovaCost = 200, kRepairCost = 180;
+    static constexpr int kHeroPrice = 1500;     // in spacecoins, once: after that the armour is yours in every match
+    static constexpr float kArmourWait = 45, kArmourMend = 40;   // seconds until armour you already own is ready, and until it is whole again
+    static constexpr float kIntro = 12.5f, kFar = 258;           // the other world comes out of a portal in the sky, this much further away than it stops
     static constexpr float kEscape = 200;       // pushed this far apart they are free of each other
     struct Rocket { int team = 0; bool nova = false; glm::vec3 from{0}, to{0}, pos{0}, dir{0, 1, 0}; float t = 0, life = 8, size = 1.4f; bool mine = false; };
     struct Fx { glm::vec3 pos{0}; float t = 0, life = 1, size = 3; glm::vec3 col{1}; bool foe = false; };   // foe: it sits on the other world and moves with it
@@ -140,6 +143,8 @@ struct War {
     float dealt = 0, pushed = 0;
     int shots = 0, stopped = 0, earned = 0;
     bool told[8] = {};
+    float armour = kArmourWait;                 // seconds until the hero can be put on
+    int cue = 0;                                // of the opening
     Flight fly;
 
     void begin(int pairIndex, int homeLook, int foeLook) { *this = War(); pair = pairIndex; home = homeLook; foe = foeLook; }
@@ -149,6 +154,7 @@ struct War {
     glm::vec3 homePos() const { return {kBaseMid, -kPlanetR - 0.4f, kBaseMid}; }
     glm::vec3 foePos() const { return homePos() + kSkyDir * (2 * kPlanetR + gap); }
     glm::vec3 foeBase() const { const glm::vec3 c = foePos(); return c + glm::normalize(glm::vec3(kBaseMid, 0, kBaseMid) - c) * kPlanetR; }
+    float portal() const;                       // how far open the hole in the sky is, 0..1
     float left() const;                         // seconds until they touch at this speed (999: they will not)
     bool launch(Ctx& c, const Map& m, int team, int from, bool nova, bool mine);
     void hurt(Ctx& c, int team, float k);

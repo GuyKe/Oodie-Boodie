@@ -1,5 +1,5 @@
-// INCURSION: two worlds are falling into each other, and five robots live on each. Missiles go up from the silos, energy buys the
-// hero, and the hero can break the other world - or push both apart. If nobody does anything, nobody is left.
+// INCURSION: two worlds are falling into each other, and five robots live on each. Missiles go up from the silos, spacecoins buy
+// the hero, and the hero can break the other world - or push both apart. If nobody does anything, nobody is left.
 #include <algorithm>
 #include <cmath>
 
@@ -17,6 +17,7 @@ static const vec3 kMidBase(kBaseMid, 0, kBaseMid);
 static vec3 teamCol(int t) { return t ? kTheirs : kOurs; }
 static vec3 siloMouth(const Map& m, int i) { return m.marker("silo", i)->pos + Y * 1.2f; }
 
+float War::portal() const { return state == INTRO ? smooth01((t - 0.9f) / 2.3f) * (1 - smooth01((t - 10.2f) / 1.7f)) : 0.0f; }
 float War::left() const { return closing > 0.02f ? gap / closing : 999; }
 void War::boom(Ctx& c, const vec3& p, float size, const vec3& col, bool foeSide, float loud) {
     if (fx.size() > 40) fx.erase(fx.begin());
@@ -79,11 +80,11 @@ void War::finish(Ctx& c, How h) {
     turret = -1;
     Save& s = *c.save;
     ++s.incursions;
-    earned = (h == STOPPED ? 160 : h == WE_WON ? 110 : h == WE_LOST ? 30 : 15) + std::min(40, (int)dealt) + std::min(40, (int)pushed) + stopped * 3;
-    if (h == STOPPED) { ++s.incSaved; c.banner("INCURSION STOPPED", "both worlds live  -  +" + std::to_string(earned) + " coins", 9, kGreen); c.sound(SND_LEVELUP, 1, 0.8f); flash = 0.7f; }
-    else if (h == WE_WON) { ++s.incWon; c.banner("YOUR WORLD LIVES", "the other one does not  -  +" + std::to_string(earned) + " coins", 9, kOurs); shatter(c, 1); }
-    else if (h == WE_LOST) { c.banner("YOUR WORLD IS GONE", "+" + std::to_string(earned) + " coins", 9, kTheirs); shatter(c, 0); }
-    else { c.banner("BOTH WORLDS ARE GONE", "somebody should have pushed  -  +" + std::to_string(earned) + " coins", 9, kTheirs); shatter(c, 1); shatter(c, 0); }
+    earned = (h == STOPPED ? 400 : h == WE_WON ? 300 : h == WE_LOST ? 100 : 60) + std::min(80, 2 * (int)dealt) + std::min(80, 2 * (int)pushed) + stopped * 10;
+    if (h == STOPPED) { ++s.incSaved; c.banner("INCURSION STOPPED", "both worlds live  -  +" + std::to_string(earned) + " spacecoins", 9, kGreen); c.sound(SND_LEVELUP, 1, 0.8f); flash = 0.7f; }
+    else if (h == WE_WON) { ++s.incWon; c.banner("YOUR WORLD LIVES", "the other one does not  -  +" + std::to_string(earned) + " spacecoins", 9, kOurs); shatter(c, 1); }
+    else if (h == WE_LOST) { c.banner("YOUR WORLD IS GONE", "+" + std::to_string(earned) + " spacecoins", 9, kTheirs); shatter(c, 0); }
+    else { c.banner("BOTH WORLDS ARE GONE", "somebody should have pushed  -  +" + std::to_string(earned) + " spacecoins", 9, kTheirs); shatter(c, 1); shatter(c, 0); }
     s.coins += earned;
     c.saveWanted = true;
 }
@@ -119,12 +120,13 @@ void War::enter(Ctx& c, const Map& m) {
     nameBots(bots, kTeam - 1, *c.rng);
     for (int i = 0; i < (int)bots.size(); ++i) { bots[i].place(m.nav.nearest(kMidBase + vec3((i - 1.5f) * 2.0f, 0, 3.6f)), 3.14159f); bots[i].paint = i % 2 ? 2 : 0; bots[i].cape = 2; bots[i].wait = 0.5f * i; bots[i].speed = 2.5f; }
     for (int i = 0; i < m.markerCount("cell"); ++i) { Cell q; q.pos = m.marker("cell", i)->pos; cells.push_back(q); }
-    side[0].nextHero = c.rng->range(125, 165);
-    side[1].nextHero = c.rng->range(85, 125);
+    side[0].nextHero = c.rng->range(132, 172);
+    side[1].nextHero = c.rng->range(92, 132);
     side[1].nextShot = c.rng->range(8, 14);
     side[0].purse = 40;
-    c.banner(std::string(kWorldNames[home]) + "  VS  " + (home == foe ? std::string(kWorldNames[foe]) + " II" : std::string(kWorldNames[foe])), "stop the incursion. any way you can.", 6, kAmber);
-    c.sound(SND_SIREN, 0.6f, 0.8f);
+    gap = kGap + kFar;
+    c.banner("LOOK UP", "something is coming through", 5, kAmber);
+    c.sound(SND_ALARM, 0.45f, 0.8f);
 }
 
 // ---------------------------------------------------------------------------------------------- the frame
@@ -244,7 +246,9 @@ void War::updatePowers(Ctx& c, const Map&) {
     } else if (c.b) c.tell("Nova burst in " + std::to_string((int)std::ceil(novaCool)) + " s", 1.5f);
     if (heroHp <= 0) {
         hero = false;
-        c.banner("YOUR ARMOUR IS BROKEN", "buy it again at the shop", 5, kTheirs);
+        armour = kArmourMend;
+        told[6] = false;
+        c.banner("YOUR ARMOUR IS BROKEN", "it will be mended in " + std::to_string((int)kArmourMend) + " seconds", 5, kTheirs);
         c.sound(SND_GLASS, 1, 0.6f);
         red = 1;
     }
@@ -450,7 +454,19 @@ void War::panels(Ctx& c, const Map& m) {
         };
         bool ally = false;
         for (const Champion& h : heroes) ally |= h.team == 0;
-        if (row(0.36f, hero ? "YOU ARE THE HERO" : "BECOME THE HERO", "fly, burn their world, or push it away", kHeroCost, !hero, kGold)) becomeHero(c);
+        {   // the hero: spacecoins, once
+            Save& s = *c.save;
+            const bool own = s.hero > 0, ready = armour <= 0, can = own ? ready : s.coins >= kHeroPrice;
+            const std::string n = hero ? "YOU ARE THE HERO" : !own ? "BUY THE HERO" : ready ? "PUT ON THE ARMOUR" : "ARMOUR READY IN " + std::to_string((int)std::ceil(armour));
+            const bool hit = ui.button(-0.20f, 0.36f, 1.25f, 0.19f, n, kGold, !hero && state == FIGHT && (!own || ready), can && !hero);
+            ui.text(0.66f, own ? 0.37f : 0.385f, own ? 0.052f : 0.062f, own ? "YOURS" : std::to_string(kHeroPrice), can ? kGreen : kGrey, 0, 1.0f);
+            if (!own) ui.text(0.66f, 0.325f, 0.030f, "SPACECOINS", can ? kGreen : kGrey, 0, 1.0f);
+            ui.text(-0.20f, 0.235f, 0.034f, own ? "fly, burn their world, or push it away" : "yours for good. you have " + std::to_string(s.coins) + " spacecoins", kGrey);
+            if (hit && !own) {
+                if (s.coins < kHeroPrice) { c.soundAt(SND_BUZZ, k.pos, 0.8f); c.tell("You need " + std::to_string(kHeroPrice - s.coins) + " more spacecoins. Every incursion pays", 3); }
+                else { s.coins -= kHeroPrice; s.hero = 1; c.saveWanted = true; c.soundAt(SND_COIN, k.pos, 1); becomeHero(c); }
+            } else if (hit && ready) becomeHero(c);
+        }
         if (row(0.06f, side[0].shield > 0 ? "SHIELD: " + std::to_string((int)std::ceil(side[0].shield)) + " HITS LEFT" : "PLANET SHIELD", "takes the next three missiles", kShieldCost, side[0].shield <= 0, kOurs)) { side[0].shield = 3; c.sound(SND_SWELL, 0.7f, 1.4f); }
         if (row(-0.24f, gens < 4 ? "GENERATOR  " + std::to_string(gens) + "/4" : std::string("GENERATOR: FULL"), "more energy for you, every second", kGenCost, gens < 4, kGreen)) { ++gens; c.sound(SND_GEN, 0.8f); }
         if (row(-0.54f, "REPAIR THE PLANET", "gives your world 15 health back", kRepairCost, side[0].hp < 99, {1.0f, 0.5f, 0.6f})) { side[0].hp = std::min(100.0f, side[0].hp + 15); c.sound(SND_LEVELUP, 0.7f, 1.2f); }
@@ -469,7 +485,16 @@ void War::update(Ctx& c, const Map& m) {
         updateCrew(c, m);
         base = kGap / kTime;
         closing = base;
-        if (t > 6) { state = FIGHT; c.sound(SND_GO, 0.9f); c.tell("Launch missiles from a silo, or earn the hero at the shop. Blue cells are energy.", 7); }
+        // a hole opens in the sky, a world comes out of it, and the hole falls shut behind it
+        const float out = smooth01((t - 3.0f) / 7.0f);
+        gap = kGap + kFar * (1 - out);
+        if (cue == 0 && t > 0.8f) { ++cue; c.sound(SND_SWELL, 0.9f, 0.6f); c.sound(SND_SPARKLE, 0.8f, 0.6f); }
+        if (cue == 1 && t > 3.0f) { ++cue; c.sound(SND_BOOM, 0.8f, 0.45f); c.sound(SND_RUMBLE, 1, 0.7f); c.buzz(-1, 0.8f); }
+        if (cue == 2 && t > 5.6f) { ++cue; c.sound(SND_RUMBLE, 1, 0.6f); c.sound(SND_MOAN, 0.5f, 0.5f); }
+        if (cue == 3 && t > 8.6f) { ++cue; c.sound(SND_SIREN, 0.7f, 0.8f); c.banner(std::string(kWorldNames[home]) + "  VS  " + (home == foe ? std::string(kWorldNames[foe]) + " II" : std::string(kWorldNames[foe])), "stop the incursion. any way you can.", 5, kAmber); }
+        if (cue == 4 && t > 11.7f) { ++cue; c.sound(SND_BOOM, 0.7f, 0.7f); flash = std::max(flash, 0.35f); c.shake = std::max(c.shake, 0.8f); }
+        if (out > 0 && out < 1) c.shake = std::max(c.shake, 0.30f * std::sin(out * 3.14159f));
+        if (t > kIntro) { gap = kGap; state = FIGHT; c.sound(SND_GO, 0.9f); c.tell("Launch missiles from a silo, or push it away as the hero. Blue cells are energy.", 7); }
         panels(c, m);
         return;
     }
@@ -492,7 +517,8 @@ void War::update(Ctx& c, const Map& m) {
         for (const HandIn& h : c.hands) if (h.active) d = std::min(d, glm::length(h.pos - q.pos));
         if (d < 0.5f && c.head.y < 3) { q.off = 13; energy += 25; c.soundAt(SND_PICKUP, q.pos, 0.7f, 1.3f); c.soundAt(SND_ZAP, q.pos, 0.3f, 1.8f); c.buzz(-1, 0.4f); }
     }
-    if (!told[6] && energy >= kHeroCost && !hero) { told[6] = true; c.tell("You can afford the hero! The shop is on the left", 5); c.sound(SND_QUEST, 0.7f); }
+    armour = std::max(0.0f, armour - c.dt);
+    if (!told[6] && !hero && (c.save->hero ? armour <= 0 : t > kIntro + 14 && c.save->coins >= kHeroPrice)) { told[6] = true; c.tell(c.save->hero ? "Your armour is ready! The shop is on the left" : "You can afford the hero! The shop is on the left", 5); c.sound(SND_QUEST, 0.7f); }
     // ---- the guns: stand at one, aim, hold the trigger
     turret = -1;
     if (!hero && !c.uiBusy) for (int i = 0; i < 2; ++i) {
@@ -543,18 +569,26 @@ void War::update(Ctx& c, const Map& m) {
 }
 
 // ---------------------------------------------------------------------------------------------- the picture
+static void wave(Builder& b, const vec3& p, const vec3& n, float size, const vec3& col, float a) { b.decal(p, -n, std::fabs(n.y) > 0.95f ? Z : Y, size, size, D_HALO, col, a, 3, 2); }
 void War::draw(const Ctx& c, const Map& m, SceneFrame& s, Builder& b) const {
     const vec3 eye = c.head;
     const float near = std::clamp(1 - gap / kGap, 0.0f, 1.0f);
     cosmos::SkyStyle sky;
-    if (home == cosmos::LOOK_EARTH) { sky.up = {0.02f, 0.05f, 0.16f}; sky.down = {0.18f, 0.34f, 0.62f}; sky.stars = 0.8f; sky.gas = 0.22f; }
-    else if (home == cosmos::LOOK_LAVA) { sky.up = {0.05f, 0.012f, 0.02f}; sky.down = {0.55f, 0.16f, 0.05f}; sky.gasA = {0.2f, 0.04f, 0.02f}; sky.gas = 0.22f; }
-    else if (home == cosmos::LOOK_ICE) { sky.up = {0.015f, 0.05f, 0.11f}; sky.down = {0.24f, 0.44f, 0.60f}; sky.gasA = {0.02f, 0.18f, 0.16f}; sky.gas = 0.25f; }
-    else { sky.up = {0.02f, 0.008f, 0.04f}; sky.down = {0.20f, 0.05f, 0.30f}; sky.gas = 0.35f; }
-    sky.down = glm::mix(sky.down, vec3(0.62f, 0.14f, 0.05f), near * near * 0.7f);   // the closer they are, the redder the air
-    const float height = std::clamp((eye.y - 8) / 55, 0.0f, 1.0f);
-    sky.down *= 1 - 0.8f * height;
+    sky.air = 1;
+    sky.gas = 0;
+    sky.galaxy = 0.8f;
+    if (home == cosmos::LOOK_EARTH) { sky.up = {0.016f, 0.040f, 0.135f}; sky.down = {0.36f, 0.41f, 0.50f}; }
+    else if (home == cosmos::LOOK_LAVA) { sky.up = {0.070f, 0.034f, 0.030f}; sky.down = {0.50f, 0.21f, 0.09f}; sky.sunCol = {1.0f, 0.72f, 0.45f}; }
+    else if (home == cosmos::LOOK_ICE) { sky.up = {0.016f, 0.045f, 0.12f}; sky.down = {0.36f, 0.50f, 0.62f}; }
+    else { sky.up = {0.014f, 0.010f, 0.030f}; sky.down = {0.15f, 0.09f, 0.23f}; }
+    const float doom = smooth01((near - 0.15f) / 0.70f), open = portal();   // the closer they are, the redder and darker the air
+    sky.down = glm::mix(sky.down, vec3(0.40f, 0.095f, 0.022f), doom * 0.94f) * (1 - 0.35f * open);
+    sky.up = glm::mix(sky.up, vec3(0.050f, 0.011f, 0.007f), doom * 0.94f) * (1 - 0.35f * open);
+    const float height = std::clamp((eye.y - 8) / 70, 0.0f, 1.0f);
+    sky.down *= 1 - 0.6f * height;
     sky.up *= 1 - 0.7f * height;
+    { const float q = kPlanetR / (kPlanetR + std::max(0.0f, eye.y - 1)); sky.dip = std::sqrt(std::max(0.0f, 1 - q * q)); }
+    s.power *= 1 - 0.38f * doom - 0.18f * open;   // and the other world stands in the light
     cosmos::sky(b, eye, c.time, sky);
 
     // ---- the other world
@@ -568,33 +602,58 @@ void War::draw(const Ctx& c, const Map& m, SceneFrame& s, Builder& b) const {
         d.look = foe;
         d.which = 1;
         d.hurt = std::clamp((1 - side[1].hp / 100) * 0.75f + near * near * 0.15f, 0.0f, 1.0f);
-        d.spin = 0.4f;
-        d.relief = 1.2f;
+        d.spin = 2.6f + c.time * 0.002f;
+        d.heat = smooth01((near - 0.30f) / 0.65f);
+        d.through = &sky;
         cosmos::planet(b, eye, c.time, d, sun);
+        if (open > 0.01f) {   // the hole it comes out of
+            const vec3 at = homePos() + kSkyDir * (kGap + 2 * kPlanetR + 126), pn = -kSkyDir;
+            cosmos::PortalDraw q;
+            const float R = 152 * ps;
+            q.pos = cosmos::seenWith(eye, at, ps).pos - Y * (R * 3);
+            q.lift = R * 3;
+            q.n = pn;
+            q.r = R;
+            q.power = open;
+            q.mirror = false;
+            q.sparks = 620;
+            q.inside = {0.10f, 0.035f, 0.008f};
+            cosmos::portal(b, eye, c.time, q);
+            b.decal(cosmos::seenWith(eye, at - pn * 5.0f, ps).pos, pn, Y, R * 5.0f * open, R * 5.0f * open, D_SOFT, {1.0f, 0.42f, 0.10f}, 0.40f * open, 3, 2);   // behind it: only what shines past the ring
+            s.lights[3] = DynLight();
+            s.lights[3].pos = kMidBase + vec3(0, 26, -26);
+            s.lights[3].radius = 90;
+            s.lights[3].color = {1.0f, 0.50f, 0.18f};
+            s.lights[3].intensity = 420 * open * (0.92f + 0.08f * std::sin(c.time * 23));
+        } else if (near > 0.3f) {
+            s.lights[3] = DynLight();
+            s.lights[3].pos = kMidBase + vec3(0, 26, -26);
+            s.lights[3].radius = 90;
+            s.lights[3].color = {1.0f, 0.30f, 0.09f};
+            s.lights[3].intensity = 620 * smooth01((near - 0.3f) / 0.7f) * (0.90f + 0.10f * std::sin(c.time * 9));
+        }
         // what stands on it: seen from below, upside down
         vec3 u = glm::normalize(glm::cross(fn, X)), v = glm::cross(fn, u);
         Rng g(99 + foe);
         const vec3 lit = foe == cosmos::LOOK_LAVA ? vec3(1.0f, 0.5f, 0.15f) : foe == cosmos::LOOK_DARK ? vec3(0.85f, 0.3f, 1.0f) : foe == cosmos::LOOK_ICE ? vec3(0.5f, 0.9f, 1.0f) : vec3(1.0f, 0.82f, 0.5f);
         for (int i = 0; i < 46; ++i) {
-            const float a = g.range(0, 6.28f), r = 4 + 34 * std::sqrt(g.f()), h = g.range(1.5f, 6.5f), w = g.range(0.8f, 2.0f), glow = g.f();
+            const float a = g.range(0, 6.28f), r = 4 + 34 * std::sqrt(g.f()), h = g.range(0.8f, 3.2f), w = g.range(0.4f, 1.0f), glow = g.f();
             const vec3 n = glm::normalize(fn * kPlanetR + (u * std::cos(a) + v * std::sin(a)) * r), q = fc + n * (kPlanetR + 0.4f);
             const Seen e0 = cosmos::seenWith(eye, q, ps), e1 = cosmos::seenWith(eye, q + n * h, ps);
-            b.cyl(e0.pos, e1.pos, w * ps, w * ps * 0.7f, 5, Mat(M_PANEL, vec3(0.42f, 0.44f, 0.5f), 0.2f, 1, 0.15f), false);
-            if (glow > 0.35f) b.billboard(cosmos::seenWith(eye, q + n * h * 0.8f, ps).pos, eye, 3.2f * ps, D_SOFT, lit, 0.7f, 3);
+            if (near > 0.45f) b.cyl(e0.pos, e1.pos, w * ps, w * ps * 0.7f, 5, Mat(M_PANEL, vec3(0.30f, 0.29f, 0.30f), 0.2f, 1, 0.05f), false);   // too small to see from far away
+            if (glow > 0.35f && near > 0.2f) b.billboard(cosmos::seenWith(eye, q + n * h * 0.8f, ps).pos, eye, 1.7f * ps, D_SOFT, lit, 0.55f * smooth01((near - 0.2f) * 4), 3);
         }
         for (int i = 0; i < 3; ++i) {   // their silos
             const float a = i * 2.094f + 0.5f;
             const vec3 n = glm::normalize(fn * kPlanetR + (u * std::cos(a) + v * std::sin(a)) * 15.0f);
             const Seen e = cosmos::seenWith(eye, fc + n * (kPlanetR + 1), ps);
-            b.torus(e.pos, n, 4.2f * ps, 0.5f * ps, 20, 5, Glow(kTheirs, 2.6f));
+            b.billboard(e.pos, eye, 6.5f * ps, D_SOFT, kTheirs, 0.55f + 0.45f * std::sin(c.time * 3 + i * 2), 3);   // the warning lights round them
         }
-        const Seen e = cosmos::seenWith(eye, fb, ps);
-        b.torus(e.pos, fn, 40 * ps, 0.35f * ps, 48, 4, Glow(kTheirs, 1.8f));
-        if (side[1].shield > 0) { b.billboard(e.pos, eye, 110 * ps, D_HALO, kTheirs, 0.55f, 3); for (int i = 0; i < 4; ++i) b.torus(cosmos::seenWith(eye, fb + fn * (6.0f + i * 9), ps).pos, fn, (44 - i * i * 3.4f) * ps, 0.22f * ps, 40, 4, Glow(kTheirs, 1.6f)); }
+        if (side[1].shield > 0) { cosmos::limb(b, eye, cosmos::seen(eye, fc).pos, kPlanetR * ps * 1.03f, 0.10f, kTheirs, fn, 1.0f); b.billboard(cosmos::seenWith(eye, fb + fn * 4.0f, ps).pos, eye, 150 * ps, D_HALO, kTheirs, 0.30f + 0.05f * std::sin(c.time * 5), 3); }
         // the air between them catches fire
         if (near > 0.45f) {
             const float k = (near - 0.45f) / 0.55f;
-            b.billboard(cosmos::seenWith(eye, fb + fn * 3.0f, ps).pos, eye, (90 + 60 * k) * ps, D_SOFT, {1.0f, 0.38f, 0.08f}, 0.55f * k, 3);
+            b.billboard(cosmos::seenWith(eye, fb + fn * 3.0f, ps).pos, eye, (90 + 90 * k) * ps, D_SOFT, {1.0f, 0.38f, 0.08f}, 0.42f * k, 3);
             for (int i = 0; i < 14; ++i) {   // and lightning walks from one to the other
                 const float w = std::fmod(c.time * 1.3f + i * 0.71f, 2.0f);
                 if (w > 0.16f * (1 + k)) continue;
@@ -603,7 +662,7 @@ void War::draw(const Ctx& c, const Map& m, SceneFrame& s, Builder& b) const {
                 vec3 p0 = fc + glm::normalize(fn * kPlanetR + (u * std::cos(a) + v * std::sin(a)) * r) * kPlanetR;
                 const vec3 end = kMidBase + vec3(std::cos(a) * (r + 30), -3, std::sin(a) * (r + 30));
                 const vec3 d0 = (end - p0) / 7.0f;
-                for (int j = 0; j < 7; ++j) { const vec3 jit = q.unit() * (j < 6 ? glm::length(d0) * 0.35f : 0.0f), p1 = p0 + d0 + jit; cosmos::streak(b, eye, cosmos::seen(eye, p0).pos, cosmos::seen(eye, p1).pos, 0.8f, {1.0f, 0.75f, 0.5f}, 0.95f); p0 = p1 - jit * 0.3f; }
+                for (int j = 0; j < 7; ++j) { const vec3 jit = q.unit() * (j < 6 ? glm::length(d0) * 0.35f : 0.0f), p1 = p0 + d0 + jit; cosmos::streak(b, eye, cosmos::seen(eye, p0).pos, cosmos::seen(eye, p1).pos, 0.55f, {0.72f, 0.80f, 1.0f}, 0.95f); p0 = p1 - jit * 0.3f; }
             }
             Rng rk(5);
             for (int i = 0; i < 24; ++i) {   // the ground lets go
@@ -613,16 +672,42 @@ void War::draw(const Ctx& c, const Map& m, SceneFrame& s, Builder& b) const {
             }
         }
     }
+    // weather. Where the other world leans on it, it is blown open
+    if (!homeGone) {
+        const vec3 to = glm::normalize(fc - eye);
+        const float amount = home == cosmos::LOOK_EARTH ? 0.80f : home == cosmos::LOOK_ICE ? 0.55f : home == cosmos::LOOK_LAVA ? 0.50f : 0.28f;
+        cosmos::overcast(b, eye, homePos(), kPlanetR + 40, c.time * (1 + 2 * near), sky, amount, to, open > 0 ? 0.42f * open : 0.12f + 0.75f * near);
+    }
+    // stones that fall burning, more and more of them
+    if (state == FIGHT && near > 0.12f) for (int i = 0; i < 9; ++i) {
+        const float every = 7.0f - 3.5f * near, clock = c.time / every + i * 0.37f, k = (clock - std::floor(clock)) * every / 1.6f;
+        if (k > 1 || i > 2 + near * 7) continue;
+        Rng q((uint32_t)(i * 97 + (int)std::floor(clock) * 13 + 5));
+        const float a = q.range(0, 6.28f), r = q.range(45, 130), h = q.range(70, 120);
+        const vec3 end = kMidBase + vec3(std::sin(a) * r, -6, std::cos(a) * r), from = end + glm::normalize(vec3(0, 1, -0.7f)) * h, p = glm::mix(from, end, k), d = glm::normalize(end - from);
+        const Seen v = cosmos::seen(eye, p), tail = cosmos::seen(eye, p - d * 26.0f);
+        cosmos::streak(b, eye, tail.pos, v.pos, 1.5f * v.k, {1.0f, 0.42f, 0.12f}, 0.8f);
+        cosmos::streak(b, eye, cosmos::seen(eye, p - d * 9.0f).pos, v.pos, 0.7f * v.k, {1.0f, 0.88f, 0.65f}, 1);
+        b.billboard(v.pos, eye, 3.4f * v.k, D_SOFT, {1.0f, 0.7f, 0.35f}, 0.9f, 3);
+    }
+    if (near > 0.35f && state != END) for (int i = 0; i < 70; ++i) {   // embers and ash, drawn upwards
+        const float k = (near - 0.35f) / 0.65f;
+        if (i > 20 + 50 * k) break;
+        Rng q(400 + i);
+        const float a = q.range(0, 6.28f), r = q.range(1.5f, 15.0f), sp = q.range(0.5f, 1.6f), off = q.range(0, 12);
+        const float y = std::fmod(off + c.time * sp, 12.0f), w = std::sin(c.time * 0.8f + i) * 0.6f;
+        const vec3 p(eye.x + std::sin(a) * r + w, eye.y - 2.5f + y, eye.z + std::cos(a) * r - y * 0.4f), d = vec3(w * 0.1f, sp, -0.4f) * 0.06f;
+        cosmos::streak(b, eye, p - d, p + d, 0.022f, i % 3 ? vec3(1.0f, 0.45f, 0.12f) : vec3(1.0f, 0.75f, 0.4f), std::min(1.0f, y * 0.5f) * (1 - y / 12) * (0.5f + 0.5f * k));
+    }
     // your own world, from above
     if (eye.y > 3.5f && !homeGone) {
-        MeshData& mesh = b.mesh();
-        (void)mesh;
         cosmos::PlanetDraw d;
         d.pos = homePos() - Y * 1.6f;
         d.r = kPlanetR;
         d.look = home;
         d.hurt = std::clamp((1 - side[0].hp / 100) * 0.9f, 0.0f, 1.0f);
-        d.spin = 0.9f;
+        d.spin = -1.19f;
+        d.lying = true;
         d.relief = 0.05f;
         cosmos::planetTrue(b, d, sun);
     }
@@ -665,7 +750,7 @@ void War::draw(const Ctx& c, const Map& m, SceneFrame& s, Builder& b) const {
         b.billboard(v.pos, eye, S * 5, D_SOFT, col, 0.45f, 3);
         const vec3 fwd = glm::normalize(aim), hand = v.pos + fwd * (0.9f * S);
         if (h.fire > 0) cosmos::beam(b, eye, hand, cosmos::seen(eye, h.aimAt).pos, 0.10f * S, h.team ? vec3(1.0f, 0.25f, 0.35f) : vec3(0.35f, 0.75f, 1.0f), c.time);
-        if (h.pushing) for (int i = 0; i < 5; ++i) { const float k = std::fmod(c.time * 0.8f + i * 0.2f, 1.0f); const Seen q = cosmos::seen(eye, h.pos + fwd * (3 + k * 50)); b.torus(q.pos, fwd, (1.5f + k * 7) * q.k, 0.12f * q.k, 28, 4, Glow(kGold, 2.4f * (1 - k))); }
+        if (h.pushing) for (int i = 0; i < 5; ++i) { const float k = std::fmod(c.time * 0.8f + i * 0.2f, 1.0f); const Seen q = cosmos::seen(eye, h.pos + fwd * (3 + k * 50)); wave(b, q.pos, fwd, (4.5f + k * 20) * q.k, glm::mix(vec3(1), kGold, k), 0.75f * (1 - k)); }
         if (glm::length(h.vel) > 5) for (int i = 0; i < 6; ++i) { const vec3 q = v.pos - glm::normalize(h.vel) * (S * (0.5f + i * 0.6f)); b.billboard(q, eye, S * (0.7f - i * 0.09f), D_SOFT, col, 0.6f - i * 0.09f, 3); }
         sign(b, eye, v.pos + Y * (1.1f * S), h.name, std::clamp(0.02f * glm::length(v.pos - eye), 0.05f, 1.2f), col, 1.6f);
     }
@@ -738,7 +823,7 @@ void War::draw(const Ctx& c, const Map& m, SceneFrame& s, Builder& b) const {
     }
     if (hero && pushing > 0) {
         const vec3 mid = (c.hands[0].pos + c.hands[1].pos) * 0.5f, dir = glm::normalize(fc - mid);
-        for (int i = 0; i < 9; ++i) { const float k = std::fmod(c.time * 0.7f + i / 9.0f, 1.0f); const Seen q = cosmos::seen(eye, mid + dir * (0.6f + k * k * gap * 0.9f)); b.torus(q.pos, dir, (0.25f + k * 16) * q.k, (0.010f + 0.09f * k) * q.k, 40, 4, Glow(glm::mix(vec3(1), kGold, k), 3.0f * (1 - k * 0.7f))); }
+        for (int i = 0; i < 9; ++i) { const float k = std::fmod(c.time * 0.7f + i / 9.0f, 1.0f); const Seen q = cosmos::seen(eye, mid + dir * (0.6f + k * k * gap * 0.9f)); wave(b, q.pos, dir, (0.7f + k * 46) * q.k, glm::mix(vec3(1), kGold, std::min(1.0f, k * 2)), 0.65f * (1 - k * 0.75f)); }
         for (int h = 0; h < 2; ++h) b.billboard(c.hands[h].pos + dir * 0.1f, eye, 0.5f, D_SOFT, kGold, 0.9f, 3);
         b.billboard(cosmos::seenWith(eye, fb, ps).pos, eye, 80 * ps, D_SOFT, kGold, 0.5f + 0.15f * std::sin(c.time * 9), 3);
     }
@@ -749,7 +834,7 @@ void War::draw(const Ctx& c, const Map& m, SceneFrame& s, Builder& b) const {
         if (c.save->comfort) { const vec3 f = c.gaze(), u = c.look * Y; for (int i = -1; i <= 1; i += 2) { b.decal(eye + f * 0.19f, -f, u * (float)i, 0.80f, 0.80f, D_EDGE, vec3(0), 0.9f, 2); b.decal(eye + f * 0.19f, -f, glm::cross(u, f) * (float)i, 0.80f, 0.80f, D_EDGE, vec3(0), 0.9f, 2); } }
     }
     // ---- the state of the war: over the silos, or before the hero's eyes
-    const std::string clock = state == END ? "" : closing <= 0.02f ? "MOVING APART" : clockOf(left());
+    const std::string clock = state == END ? "" : state == INTRO ? "STAND BY" : closing <= 0.02f ? "MOVING APART" : clockOf(left());
     auto board = [&](const vec3& p, const vec3& x, const vec3& y, float k) {
         const vec3 n = glm::cross(x, y);
         auto bar = [&](float cx, float cy, float w, float v, const vec3& col) {
@@ -758,8 +843,10 @@ void War::draw(const Ctx& c, const Map& m, SceneFrame& s, Builder& b) const {
             const vec3 r[4] = {q[0] + n * (0.01f * k), glm::mix(q[0], q[1], v) + n * (0.01f * k), glm::mix(q[3], q[2], v) + n * (0.01f * k), q[3] + n * (0.01f * k)};
             if (v > 0.003f) b.decalQuad(r, D_PANE, col, 0.95f, 2, 1.3f);
         };
-        b.text(closing > 0.02f ? "COLLISION IN" : "", p + y * (1.25f * k), x, y, 0.26f * k, kGrey, 1.0f);
-        b.text(clock, p + y * (0.72f * k), x, y, (closing > 0.02f ? 0.72f : 0.42f) * k, left() < 60 ? kTheirs : closing <= 0.02f ? kGreen : kAmber, 2.4f);
+        const vec3 z = n * (-0.02f * k), back[4] = {p - x * (5.5f * k) - y * (1.05f * k) + z, p + x * (5.5f * k) - y * (1.05f * k) + z, p + x * (5.5f * k) + y * (1.55f * k) + z, p - x * (5.5f * k) + y * (1.55f * k) + z};
+        b.decalQuad(back, D_SOFT, vec3(0.004f, 0.007f, 0.014f), 0.62f, 2, 0, {0.5f, 0.5f, 0.5f, 0.5f});   // readable before a burning sky
+        b.text(state == INTRO ? "" : closing > 0.02f ? "COLLISION IN" : "", p + y * (1.25f * k), x, y, 0.26f * k, kGrey, 1.0f);
+        b.text(clock, p + y * (0.72f * k), x, y, (closing > 0.02f && state != INTRO ? 0.72f : 0.36f) * k, left() < 60 ? kTheirs : closing <= 0.02f ? kGreen : kAmber, 2.4f);
         b.text(kWorldNames[home], p + x * (-3.3f * k) + y * (0.42f * k), x, y, 0.30f * k, kOurs, 1.6f);
         b.text(home == foe ? std::string(kWorldNames[foe]) + " II" : std::string(kWorldNames[foe]), p + x * (3.3f * k) + y * (0.42f * k), x, y, 0.30f * k, kTheirs, 1.6f);
         bar(-3.3f, 0.0f, 1.9f, side[0].hp / 100, kOurs);
@@ -771,7 +858,7 @@ void War::draw(const Ctx& c, const Map& m, SceneFrame& s, Builder& b) const {
         if (!hero) b.text("YOUR ENERGY " + std::to_string((int)energy), p - y * (0.78f * k), x, y, 0.28f * k, kOurs, 1.6f);
     };
     if (state != END) {
-        if (!hero || eye.y < 6) board(kMidBase + vec3(0, 7.6f, -27), X, glm::normalize(vec3(0, 1, 0.2f)), 1.9f);
+        if (!hero || eye.y < 6) board(kMidBase + vec3(0, 9.0f, -27), X, glm::normalize(vec3(0, 1, 0.2f)), 1.9f);
         else { const vec3 f = c.gaze(), u = c.look * Y, r = glm::cross(f, u); board(eye + f * 2.2f - u * 0.80f, r, u, 0.17f); }
     }
     if (hero && state == FIGHT) {

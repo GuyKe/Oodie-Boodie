@@ -66,62 +66,52 @@ const Skin& skinOf(int look, int which) {
     return s;
 }
 uint8_t layerOf(int look) { static const uint8_t l[LOOK_COUNT] = {M_P_EARTH, M_P_LAVA, M_P_ICE, M_P_DARK, M_P_MOON}; return l[look]; }
-// a sphere straight into the mesh: its shape and its sunlight here, its face from the texture, the rest in the shader
-void globe(MeshData& m, const vec3& c, float R, const Skin& s, int look, int which, float damage, float spin, float relief, const vec3& tint, const vec3& sun, int stride) {
+// a direction in two bytes, for world.frag
+void packDir(const vec3& v, uint8_t* o) {
+    const vec3 n = v / (std::fabs(v.x) + std::fabs(v.y) + std::fabs(v.z));
+    float x = n.x, y = n.y;
+    if (n.z < 0) { x = (1 - std::fabs(n.y)) * (n.x >= 0 ? 1.0f : -1.0f); y = (1 - std::fabs(n.x)) * (n.y >= 0 ? 1.0f : -1.0f); }
+    o[0] = (uint8_t)std::lround(std::clamp(x * 0.5f + 0.5f, 0.0f, 1.0f) * 255);
+    o[1] = (uint8_t)std::lround(std::clamp(y * 0.5f + 0.5f, 0.0f, 1.0f) * 255);
+}
+void packLight(const vec3& c, uint8_t* o) { for (int k = 0; k < 3; ++k) o[k] = (uint8_t)std::clamp(std::sqrt(std::max(0.0f, c[k])) * 0.5f * 255.0f, 0.0f, 255.0f); }   // up to 4; the shader squares it and gives back the 4
+bool pictured(int look) { return look != LOOK_MOON; }   // these have big pictures, and world.frag lights them
+// a sphere straight into the mesh: its shape here, its face from the pictures, the light in the shader (the moon's here)
+void globe(MeshData& m, const vec3& c, float R, const Skin& s, const PlanetDraw& p, const vec3& eye, const vec3& sun) {
     const uint32_t base = (uint32_t)m.v.size();
-    const float cs = std::cos(spin), sn = std::sin(spin);
-    const int rows = kLat / stride, cols = kLon / stride;
+    const float cs = std::cos(p.spin), sn = std::sin(p.spin), relief = pictured(p.look) ? p.relief * 0.35f : p.relief;
+    const int rows = kLat / p.detail, cols = kLon / p.detail;
+    uint8_t at[2];
+    packDir(glm::normalize(sun), at);
     for (int la = 0; la <= rows; ++la)
       for (int lo = 0; lo <= cols; ++lo) {
-        const size_t i = (size_t)(la * stride) * (kLon + 1) + lo * stride;
+        const size_t i = (size_t)(la * p.detail) * (kLon + 1) + lo * p.detail;
         const vec3& u = s.n[i];
-        const vec3 n(u.x * cs - u.z * sn, u.y, u.x * sn + u.z * cs), p = c + n * (R * (1 + s.high[i] * relief));
-        const float day = std::clamp(glm::dot(n, sun) * 0.9f + 0.3f, 0.0f, 1.0f), lit = 0.16f + day * 0.9f;
+        const vec3 w(u.x * cs - u.z * sn, u.y, u.x * sn + u.z * cs), n = p.lying ? vec3(w.x, w.z, -w.y) : w, q = c + n * (R * (1 + s.high[i] * relief));
         Vertex v{};
-        v.pos = p;
+        v.pos = q;
         for (int k = 0; k < 3; ++k) v.n[k] = (int8_t)std::lround(std::clamp(n[k], -1.0f, 1.0f) * 127.0f);
-        v.uv = {(float)lo / cols + which * 0.37f, (float)la / rows};
-        for (int k = 0; k < 3; ++k) v.color[k] = (uint8_t)std::clamp(lit * tint[k] * 0.75f * 255.0f, 0.0f, 255.0f);
-        const float crack = damage > 0.02f ? std::clamp((s.crack[i] - (1 - damage * 0.27f)) * 9 + 0.5f, 0.0f, 1.0f) : 0.0f;
+        const float round = (float)lo / cols;
+        v.uv = {(p.look == LOOK_EARTH ? 1 - round : round) + p.which * 0.37f, (float)la / rows};   // Earth is a real map: it must not be a mirror image
+        const float crack = p.hurt > 0.02f ? std::clamp((s.crack[i] - (1 - p.hurt * 0.27f)) * 9 + 0.5f, 0.0f, 1.0f) : 0.0f;
         v.color[3] = (uint8_t)(crack * 0.72f * 255.0f);
-        v.mat[0] = layerOf(look);
+        v.mat[0] = layerOf(p.look);
         v.mat[1] = 64;
+        if (pictured(p.look)) {
+            packLight(p.through ? skyAt(*p.through, glm::normalize(q - eye)) : vec3(0), v.color);
+            v.mat[1] = (uint8_t)(64 + std::lround(std::clamp(p.heat, 0.0f, 1.0f) * 191));
+            v.mat[2] = at[0];
+            v.mat[3] = at[1];
+        } else {
+            const float day = std::clamp(glm::dot(n, sun) * 0.9f + 0.3f, 0.0f, 1.0f), lit = 0.16f + day * 0.9f;
+            for (int k = 0; k < 3; ++k) v.color[k] = (uint8_t)std::clamp(lit * 0.75f * 255.0f, 0.0f, 255.0f);
+        }
         m.v.push_back(v);
       }
     for (int la = 0; la < rows; ++la)
         for (int lo = 0; lo < cols; ++lo) {
             const uint32_t i = base + la * (cols + 1) + lo;
             for (const uint32_t k : {i, i + 1, i + cols + 2, i, i + cols + 2, i + cols + 1}) m.solid.push_back(k);
-        }
-}
-// the weather: a second, thinner shell that turns on its own
-void clouds(MeshData& m, const vec3& c, float R, const vec3& eye, float spin, const vec3& sun, float amount) {
-    constexpr int rows = 24, cols = 48;
-    const uint32_t base = (uint32_t)m.v.size();
-    float facing[(rows + 1) * (cols + 1)];
-    for (int la = 0; la <= rows; ++la)
-        for (int lo = 0; lo <= cols; ++lo) {
-            const float a = 3.14159265f * la / rows, o = 6.2831853f * lo / cols + spin;
-            const vec3 n(std::sin(a) * std::cos(o), std::cos(a), std::sin(a) * std::sin(o)), p = c + n * (R * 1.035f);
-            const float day = std::clamp(glm::dot(n, sun) * 0.9f + 0.35f, 0.0f, 1.0f), face = glm::dot(n, glm::normalize(eye - p));
-            facing[la * (cols + 1) + lo] = face;
-            Vertex v{};
-            v.pos = p;
-            for (int k = 0; k < 3; ++k) v.n[k] = (int8_t)std::lround(std::clamp(n[k], -1.0f, 1.0f) * 127.0f);
-            v.uv = {(float)lo / cols, (float)la / rows};
-            const uint8_t shade = (uint8_t)((0.10f + 0.90f * day) * 255.0f);
-            v.color[0] = v.color[1] = v.color[2] = shade;
-            v.color[3] = (uint8_t)(amount * std::clamp(face * 2.2f, 0.0f, 1.0f) * 255.0f);
-            v.mat[0] = D_CLOUDS;
-            v.mat[1] = 2;    // unlit
-            m.v.push_back(v);
-        }
-    for (int la = 0; la < rows; ++la)
-        for (int lo = 0; lo < cols; ++lo) {
-            const int q = la * (cols + 1) + lo;
-            if (facing[q] < -0.05f && facing[q + cols + 2] < -0.05f) continue;
-            const uint32_t i = base + q;
-            for (const uint32_t k : {i, i + 1, i + cols + 2, i, i + cols + 2, i + cols + 1}) m.blend.push_back(k);
         }
 }
 float frac(float v) { return v - std::floor(v); }
@@ -135,9 +125,14 @@ vec3 airOf(int look) {
 }
 
 // ---------------------------------------------------------------------------------------------- the sky
+vec3 skyAt(const SkyStyle& s, const vec3& dir) {
+    if (s.air <= 0) return glm::mix(s.down, s.up, smooth01(dir.y * 0.9f + 0.5f));
+    const float y = (dir.y + s.dip) / (1 + s.dip), up = std::max(0.0f, y), k = std::pow(1 - up, 3.2f), mu = std::max(0.0f, glm::dot(dir, s.sun)), below = std::clamp(-y * 1.6f, 0.0f, 1.0f);
+    return (glm::mix(s.up, s.down, k) + s.sunCol * (0.16f * std::pow(mu, 5.0f) + 0.30f * std::pow(mu, 22.0f)) * s.air) * (1 - 0.72f * below);
+}
 void sky(Builder& b, const vec3& eye, float t, const SkyStyle& s) {
     MeshData& mesh = b.mesh();
-    constexpr int la = 16, lo = 28;
+    constexpr int la = 28, lo = 40;
     // the clouds between the stars never move: worked out once
     static std::vector<glm::vec2> gas;
     static std::vector<vec3> dir;
@@ -149,14 +144,14 @@ void sky(Builder& b, const vec3& eye, float t, const SkyStyle& s) {
     }
     const uint32_t base = (uint32_t)mesh.v.size();
     for (size_t i = 0; i < dir.size(); ++i) {
-        const vec3 col = glm::mix(s.down, s.up, smooth01(dir[i].y * 0.9f + 0.5f)) + s.gasA * gas[i].x + s.gasB * gas[i].y;
+        const vec3 col = skyAt(s, dir[i]) + (s.gasA * gas[i].x + s.gasB * gas[i].y) * (s.air > 0 ? 0.0f : 0.5f);
         Vertex v{};
         v.pos = eye + dir[i] * 156.0f;
         v.n[1] = 127;
-        v.uv = {0.5f, 0.5f};
-        for (int k = 0; k < 3; ++k) v.color[k] = (uint8_t)std::clamp(std::sqrt(std::max(0.0f, col[k])) * 0.5f * 255.0f, 0.0f, 255.0f);
-        v.color[3] = 255;
-        v.mat[0] = M_PLAIN;
+        v.uv = {(float)(i % (lo + 1)) / lo, (float)(i / (lo + 1)) / la};
+        packLight(col, v.color);
+        v.color[3] = (uint8_t)(255 * std::clamp(s.galaxy * (1 - 3.0f * std::max(col.x, std::max(col.y, col.z))), 0.0f, 1.0f));   // daylight drowns the stars
+        v.mat[0] = M_SKY;
         v.mat[1] = 64;
         mesh.v.push_back(v);
     }
@@ -168,9 +163,10 @@ void sky(Builder& b, const vec3& eye, float t, const SkyStyle& s) {
         Rng st(77);
         for (int i = 0; i < 420; ++i) {
             const vec3 n = st.unit();
-            const float size = st.range(0.10f, 0.42f) * (i % 37 == 0 ? 2.0f : 1.0f), bright = st.range(1.2f, 4.0f), hue = st.f(), tw = st.range(0, 6.28f);
-            const vec3 tint = hue < 0.15f ? vec3(1.0f, 0.8f, 0.6f) : hue < 0.4f ? vec3(0.7f, 0.82f, 1.0f) : vec3(1);
-            b.billboard(eye + n * 153.0f, eye, size * 3.2f, D_SOFT, tint, std::min(1.0f, bright * 0.4f * s.stars * (0.8f + 0.2f * std::sin(t * 1.7f + tw))), 3);
+            const float size = st.range(0.10f, 0.30f) * (i % 37 == 0 ? 1.8f : 1.0f), bright = st.range(1.2f, 4.0f), hue = st.f(), tw = st.range(0, 6.28f);
+            const vec3 tint = hue < 0.15f ? vec3(1.0f, 0.8f, 0.6f) : hue < 0.4f ? vec3(0.7f, 0.82f, 1.0f) : vec3(1), air = s.air > 0 ? skyAt(s, n) : vec3(0);
+            const float seen = s.stars * std::clamp(1 - 3.0f * std::max(air.x, std::max(air.y, air.z)), 0.0f, 1.0f) * std::min(1.0f, bright * 0.4f * (0.9f + 0.1f * std::sin(t * 1.7f + tw)));
+            if (seen > 0.02f) b.billboard(eye + n * 153.0f, eye, size * 3.0f, D_SOFT, tint, seen, 3);
         }
     }
     struct Gas { vec3 dir; float size; vec3 col; };
@@ -182,7 +178,33 @@ void sky(Builder& b, const vec3& eye, float t, const SkyStyle& s) {
         b.billboard(eye + glm::normalize(g.dir) * far, eye, 2 * k * far, D_NEBULA, g.col, s.gas, 3);
     }
     b.sphere(eye + s.sun * 150.0f, vec3(5.0f), Glow(s.sunCol, 4.0f), 8, 14);
-    b.decal(eye + s.sun * 143.0f, -s.sun, Y, 44, 44, D_SOFT, s.sunCol * vec3(1, 0.8f, 0.55f), 0.7f, 3, 2);
+    b.decal(eye + s.sun * 143.0f, -s.sun, Y, 30, 30, D_SOFT, s.sunCol, 0.75f, 3, 2);
+    b.decal(eye + s.sun * 136.0f, -s.sun, Y, 88, 88, D_SOFT, s.sunCol * vec3(1, 0.8f, 0.55f), 0.22f, 3, 2);
+}
+void overcast(Builder& b, const vec3& eye, const vec3& c, float r, float t, const SkyStyle& s, float amount, const vec3& hole, float open) {
+    if (amount < 0.02f) return;
+    MeshData& m = b.mesh();
+    constexpr int rows = 14, cols = 40;
+    const uint32_t base = (uint32_t)m.v.size();
+    const float edge = 0.80f;   // how far round the world the deck is drawn (radians)
+    for (int i = 0; i <= rows; ++i) for (int j = 0; j <= cols; ++j) {
+        const float a = edge * i / rows, o = 6.2831853f * j / cols;
+        const vec3 n(std::sin(a) * std::cos(o), std::cos(a), std::sin(a) * std::sin(o)), q = c + n * r, to = q - eye;
+        const float far = glm::length(to);
+        const vec3 d = to / std::max(far, 1e-3f), air = skyAt(s, d);
+        const float mu = std::max(0.0f, glm::dot(d, s.sun)), gone = 1 - smooth01((std::acos(std::clamp(glm::dot(d, hole), -1.0f, 1.0f)) / std::max(open, 0.01f) - 0.75f) / 0.5f);
+        Vertex v{};
+        v.pos = q;
+        v.n[1] = -127;
+        v.uv = glm::vec2(n.x, n.z) * (r / 190.0f) + glm::vec2(t * 0.0009f, t * 0.0004f);
+        const vec3 col = glm::min(air * 1.15f + s.sunCol * (0.16f + 0.30f * mu * mu) * std::min(1.0f, s.air), vec3(1));
+        for (int k = 0; k < 3; ++k) v.color[k] = (uint8_t)(std::sqrt(std::max(0.0f, col[k])) * 255);
+        v.color[3] = (uint8_t)(255 * 0.85f * amount * (open > 0 ? 1 - gone : 1.0f) * smooth01((1 - (float)i / rows) * 3.0f) * std::clamp((far - 3) / 16, 0.0f, 1.0f));
+        v.mat[0] = D_WEATHER;
+        v.mat[1] = 2;
+        m.v.push_back(v);
+    }
+    for (int i = 0; i < rows; ++i) for (int j = 0; j < cols; ++j) { const uint32_t q = base + i * (cols + 1) + j; for (const uint32_t k : {q, q + 1, q + cols + 2, q, q + cols + 2, q + cols + 1}) m.blend.push_back(k); }
 }
 static float squeeze(float d) { return d < 80 ? d : 80 + 65 * (1 - std::exp(-(d - 80) / 500)); }
 Seen seen(const vec3& eye, const vec3& p) {
@@ -191,26 +213,55 @@ Seen seen(const vec3& eye, const vec3& p) {
 }
 Seen seenWith(const vec3& eye, const vec3& p, float k) { return {eye + (p - eye) * k, k}; }
 
+void limb(Builder& b, const vec3& eye, const vec3& c, float r, float thick, const vec3& col, const vec3& sun, float strength) {
+    const vec3 to = eye - c;
+    const float D = glm::length(to);
+    if (D < r * 1.01f || strength < 0.01f) return;
+    // the edge of a ball as you see it is a circle a little nearer than its middle
+    const vec3 n = to / D, mid = c + n * (r * r / D);
+    const float R = r * std::sqrt(1 - r * r / (D * D));
+    vec3 u, v;
+    sideOf(n, u, v);
+    constexpr int K = 72, B = 6;
+    static const float out[B] = {-0.12f, 0.02f, 0.12f, 0.30f, 0.60f, 1.0f}, much[B] = {0.0f, 1.0f, 0.62f, 0.28f, 0.08f, 0.0f};
+    MeshData& m = b.mesh();
+    const uint32_t base = (uint32_t)m.v.size();
+    for (int i = 0; i <= K; ++i) {
+        const float a = 6.2831853f * i / K;
+        const vec3 d = u * std::cos(a) + v * std::sin(a);
+        const float day = smooth01((glm::dot(d, sun) + 0.30f) / 0.75f);
+        const vec3 tone = glm::mix(glm::mix(col, vec3(1.0f, 0.40f, 0.15f), 0.45f), col, day);
+        for (int k = 0; k < B; ++k) {
+            Vertex q{};
+            q.pos = mid + d * (R * (1 + thick * out[k]));
+            q.n[1] = 127;
+            q.uv = {0.5f, 0.5f};
+            for (int j = 0; j < 3; ++j) q.color[j] = (uint8_t)(std::sqrt(std::clamp(tone[j], 0.0f, 1.0f)) * 255);
+            q.color[3] = (uint8_t)(255 * std::clamp(strength * (0.05f + 0.95f * day) * much[k], 0.0f, 1.0f));
+            q.mat[0] = D_SOFT;
+            q.mat[1] = 3;
+            m.v.push_back(q);
+        }
+    }
+    for (int i = 0; i < K; ++i) for (int k = 0; k + 1 < B; ++k) { const uint32_t q = base + i * B + k; for (const uint32_t j : {q, q + 1, q + B + 1, q, q + B + 1, q + B}) m.blend.push_back(j); }
+}
+
 Seen planet(Builder& b, const vec3& eye, float t, const PlanetDraw& p, const vec3& sun) {
     const Seen at = seen(eye, p.pos);
     const float R = p.r * at.k;
     const bool inside = glm::length(eye - p.pos) < p.r * 1.02f;
-    if (p.halo > 0 && !inside) b.billboard(at.pos, eye, R * 2.5f, D_HALO, airOf(p.look), p.halo, 3);
-    globe(b.mesh(), at.pos, R, skinOf(p.look, p.which), p.look, p.which, p.hurt, p.spin, p.relief, p.tint, sun, p.detail);
-    if (p.clouds > 0 && !inside && (p.look == LOOK_EARTH || p.look == LOOK_ICE)) clouds(b.mesh(), at.pos, R, eye, t * 0.012f + p.which * 2, sun, p.clouds * (p.look == LOOK_ICE ? 0.6f : 1.0f));
-    if (p.look == LOOK_LAVA && !inside) for (int c = 0; c < 7; ++c) {   // eruptions
-        const vec3 n = glm::normalize(vec3(std::sin(c * 2.1f + p.which), std::cos(c * 1.3f), std::sin(c * 3.7f)));
-        const float k = frac(t * 0.35f + c * 0.31f);
-        b.billboard(at.pos + n * (R * (1.02f + k * 0.12f)), eye, R * 0.16f * (0.4f + k), D_SOFT, {1.0f, 0.45f, 0.05f}, (1 - k) * 0.9f, 3);
-    }
-    if ((p.look == LOOK_DARK || p.look == LOOK_MOON) && !inside) for (int c = 0; c < 40; ++c) {   // rubble in orbit
+    static const float thick[LOOK_COUNT] = {0.050f, 0.055f, 0.035f, 0.045f, 0.0f}, bright[LOOK_COUNT] = {0.85f, 0.65f, 0.55f, 0.55f, 0.0f};
+    if (!inside) limb(b, eye, at.pos, R, thick[p.look], airOf(p.look), glm::normalize(sun), bright[p.look] * p.halo);
+    if (p.heat > 0 && !inside) limb(b, eye, at.pos, R, 0.10f + 0.22f * p.heat, {1.0f, 0.34f, 0.07f}, glm::normalize(eye - p.pos), 1.1f * p.heat);
+    globe(b.mesh(), at.pos, R, skinOf(p.look, p.which), p, eye, sun);
+    if (p.look == LOOK_MOON && !inside) for (int c = 0; c < 40; ++c) {   // rubble in orbit
         const float o = c * 2.39996f + t * (0.06f + 0.02f * (c % 3)), far = R * (1.35f + 0.3f * ((c * 7) % 11) / 11.0f);
-        b.sphere(at.pos + vec3(std::cos(o), 0.22f * std::sin(o) + 0.05f * ((c % 5) - 2), std::sin(o)) * far, vec3(R * (0.008f + 0.018f * ((c * 5) % 7) / 7.0f)), Glow(p.look == LOOK_DARK ? vec3(0.35f, 0.2f, 0.45f) : vec3(0.55f), 1.2f), 3, 5);
+        b.sphere(at.pos + vec3(std::cos(o), 0.22f * std::sin(o) + 0.05f * ((c % 5) - 2), std::sin(o)) * far, vec3(R * (0.008f + 0.018f * ((c * 5) % 7) / 7.0f)), Glow(vec3(0.55f), 1.2f), 3, 5);
     }
     return at;
 }
 
-void planetTrue(Builder& b, const PlanetDraw& p, const vec3& sun) { globe(b.mesh(), p.pos, p.r, skinOf(p.look, p.which), p.look, p.which, p.hurt, p.spin, p.relief, p.tint, sun, p.detail); }
+void planetTrue(Builder& b, const PlanetDraw& p, const vec3& sun) { globe(b.mesh(), p.pos, p.r, skinOf(p.look, p.which), p, p.pos, sun); }
 
 // ---------------------------------------------------------------------------------------------- light
 void streak(Builder& b, const vec3& eye, const vec3& a, const vec3& c, float w, const vec3& col, float alpha) {
@@ -274,9 +325,9 @@ void shield(Builder& b, const vec3& eye, const vec3& c, float r, const vec3& col
 // ---------------------------------------------------------------------------------------------- the portal
 void portal(Builder& b, const vec3& eye, float t, const PortalDraw& p) {
     if (p.power <= 0.01f) return;
-    const vec3 n = glm::normalize(p.n), side = glm::normalize(glm::cross(Y, n)), mid = p.pos + Y * p.lift;
+    const vec3 n = glm::normalize(p.n), side = glm::normalize(glm::cross(Y, n)), up = glm::cross(n, side), mid = p.pos + Y * p.lift;
     const float R = p.r * smooth01(p.power), low = p.pos.y + 0.02f, front = glm::dot(eye - mid, n) >= 0 ? 1.0f : -1.0f;
-    auto at = [&](float a, float r) { return mid + (side * std::cos(a) + Y * std::sin(a)) * r; };
+    auto at = [&](float a, float r) { return mid + (side * std::cos(a) + up * std::sin(a)) * r; };
     // the way through: darkness with amber light at its edge, cut off flat where the floor is
     constexpr int N = 48;
     {
@@ -332,14 +383,14 @@ void portal(Builder& b, const vec3& eye, float t, const PortalDraw& p) {
     band(1.01f, 0.17f, 0.018f, -0.8f, p.hot, 0.85f, 1);
     band(0.99f, 0.10f, 0.012f, 1.3f, p.hot, 1.00f, 1);
     band(1.00f, 0.060f, 0.008f, -1.7f, vec3(1.0f, 0.96f, 0.86f), 1.0f, 2);
-    b.decal(mid - lift, n * front, Y, R * 1.0f, R * 1.0f, D_SOFT, p.cool, 0.10f, 3);
+    b.decal(mid - lift, n * front, up, R * 1.0f, R * 1.0f, D_SOFT, p.cool, 0.10f, 3);
     // sparks flung off along the ring's turning, a third of a turn outwards
     for (int i = 0; i < p.sparks; ++i) {
         const float life = 0.35f + 0.55f * rnd(i, 1), clock = t / life + rnd(i, 2), age = frac(clock);
         const int gen = (int)std::floor(clock) & 1023;
         const float a = 6.2831853f * hashf(i, gen, 3) + spin, out = 0.18f + 0.55f * hashf(i, gen, 4), speed = R * (1.0f + 1.5f * hashf(i, gen, 5));
         const bool stray = i % 13 == 0, inner = i % 6 == 1;
-        const vec3 radial = side * std::cos(a) + Y * std::sin(a), tangent = -side * std::sin(a) + Y * std::cos(a);
+        const vec3 radial = side * std::cos(a) + up * std::sin(a), tangent = -side * std::sin(a) + up * std::cos(a);
         vec3 v = (tangent * std::cos(out) + radial * std::sin(out)) * speed + n * (hashf(i, gen, 6) - 0.5f) * R * 0.35f;
         if (inner) v = (tangent * 0.6f - radial * 0.8f) * speed * 0.35f;
         float T = age * life;

@@ -463,7 +463,7 @@ static void testRift() {
     }
     lobby.report("station and stage");
     using W = rift::War;
-    auto start = [](Sim& s, int pair, int home, int foe) { s.g.rift().war.begin(pair, home, foe); s.g.travel(Z_WORLD0 + home); s.step(90 * 2); for (int i = 0; i < 90 * 12 && s.g.rift().war.state == W::INTRO; ++i) s.step(1); };
+    auto start = [](Sim& s, int pair, int home, int foe) { s.g.rift().war.begin(pair, home, foe); s.g.travel(Z_WORLD0 + home); s.step(90 * 2); for (int i = 0; i < 90 * 14 && s.g.rift().war.state == W::INTRO; ++i) s.step(1); };
     Budget war;
     {   // eight matches in which you do nothing at all
         int ends[5] = {}, home = 0;
@@ -534,16 +534,38 @@ static void testRift() {
         s.in.hands[1].trigger = 0;
         check(w.stopped == 1 && w.side[0].hp == mine, "a gun shoots a missile down");
     }
+    {   // the opening
+        Sim s(87);
+        W& w = s.g.rift().war;
+        w.begin(1, 1, 2);
+        s.g.travel(Z_WORLD0 + 1);
+        s.step(90 * 3);
+        const float far = w.gap;
+        const bool shut = w.state == W::INTRO && w.portal() > 0.3f && far > rift::kGap + 200;
+        float last = far;
+        bool nearer = true;
+        int i = 0;
+        for (; i < 90 * 14 && w.state == W::INTRO; ++i) { s.step(1); nearer &= w.gap <= last + 1e-3f; last = w.gap; if (i % 20 == 0) war.look(s); }
+        check(shut && nearer && w.state == W::FIGHT && w.portal() == 0 && std::fabs(w.gap - rift::kGap) < 1, "the other world comes out of a portal, and only then does the match begin");
+    }
     {   // the hero
         Sim s(85);
         start(s, 0, 0, 0);
         W& w = s.g.rift().war;
-        w.energy = 399;
+        s.g.save().coins = 1499;
+        w.energy = 999;
         s.click("shop", -0.2f, 0.36f);
-        check(!w.hero, "not quite enough for the hero");
-        w.energy = 400;
+        check(!w.hero && s.g.save().hero == 0 && s.g.save().coins == 1499, "1499 spacecoins are not enough for the hero, and energy does not help");
+        s.g.save().coins = 1510;
         s.click("shop", -0.2f, 0.36f);
-        check(w.hero && w.energy < 5, "400 energy make you the hero");
+        check(w.hero && s.g.save().hero == 1 && s.g.save().coins == 10, "1500 spacecoins make you the hero");
+        w.hero = false;
+        w.armour = 5;
+        s.click("shop", -0.2f, 0.36f);
+        check(!w.hero, "armour that is being mended cannot be worn");
+        w.armour = 0;
+        s.click("shop", -0.2f, 0.36f);
+        check(w.hero && s.g.save().coins == 10, "and then it costs nothing: it is yours");
         w.side[1].nextHero = 1e9f;
         w.heroes.clear();
         for (auto& a : w.bots) a.purse = -9999;

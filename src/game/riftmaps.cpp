@@ -368,6 +368,7 @@ void buildWorld(Map& m, int look) {
         b.gem({0, 2.85f, 0.045f}, 0.11f, 0.26f, 4, Glow({1.0f, 0.85f, 0.5f}, 2));
     }
     constexpr int rings = 7, segs = 56;
+    const float sunny = look == cosmos::LOOK_DARK ? 0.30f : look == cosmos::LOOK_LAVA ? 0.40f : 0.62f;   // out there the baked light has ended: it brings its own daylight
     vec3 hill[rings + 1][segs];
     for (int r = 0; r <= rings; ++r) for (int i = 0; i < segs; ++i) {
         const float d = r == 0 ? kBase + 0.5f : kBase + 1.5f + std::pow((float)r / rings, 1.5f) * 52.0f, rough = r == 0 ? 0.0f : g.range(-0.5f, 1.0f) * std::min(1.0f, r * 0.4f) * (1.4f + r * 0.35f);
@@ -376,7 +377,7 @@ void buildWorld(Map& m, int look) {
     for (int r = 0; r < rings; ++r) for (int i = 0; i < segs; ++i) {
         const int j = (i + 1) % segs;
         const vec3 p[3] = {hill[r][i], hill[r + 1][i], hill[r + 1][j]}, q[3] = {hill[r][i], hill[r + 1][j], hill[r][j]};
-        for (const vec3* t : {p, q}) { const vec3 n = glm::normalize(glm::cross(t[1] - t[0], t[2] - t[0])); const vec3 ns[3] = {n, n, n}; const vec2 uv[3] = {{t[0].x / 3, t[0].z / 3}, {t[1].x / 3, t[1].z / 3}, {t[2].x / 3, t[2].z / 3}}; b.tri(t, ns, uv, k.ground.dim(0.85f)); }
+        for (const vec3* t : {p, q}) { const vec3 n = glm::normalize(glm::cross(t[1] - t[0], t[2] - t[0])); const vec3 ns[3] = {n, n, n}; const vec2 uv[3] = {{t[0].x / 3, t[0].z / 3}, {t[1].x / 3, t[1].z / 3}, {t[2].x / 3, t[2].z / 3}}; Mat far = k.ground.dim(0.85f); far.glow = sunny * std::max(0.42f, glm::dot(n, glm::normalize(vec3(0.442f, 0.589f, 0.638f)))); b.tri(t, ns, uv, far); }
     }
     // a parapet you can climb on but not fall over
     for (int i = 0; i < 56; ++i) {
@@ -489,7 +490,9 @@ void buildWorld(Map& m, int look) {
         const float hx = g.range(1.0f, 2.4f), hy = g.range(1.4f, 3.4f), hs = g.range(1.0f, 7.0f), hz = g.range(1.0f, 2.4f);   // one at a time: compilers differ in the order of arguments
         const vec3 h(hx, hy + south * south * hs, hz);
         const float drop = kPlanetR - std::sqrt(kPlanetR * kPlanetR - d * d);
-        house(m, polar(c, a, d, -drop - 1.2f), a + g.range(-0.3f, 0.3f), h, k, g, false);
+        Skin lit = k;
+        lit.wall.glow = sunny * 0.35f;
+        house(m, polar(c, a, d, -drop - 1.2f), a + g.range(-0.3f, 0.3f), h, lit, g, false);
     }
     // where the energy cells lie
     for (int i = 0; i < kCells; ++i) { const float a = kTau * (i + 0.5f) / kCells; vec3 p = polar(c, a, i % 2 ? 18.1f : 13.6f, 0.45f); for (int s = 0; s < 40 && !free({p.x, 0, p.z}, 0.3f) && i % 2 == 0; ++s) p = polar(c, a + s * 0.05f, 13.6f, 0.45f); m.mark("cell", p); }

@@ -301,7 +301,7 @@ void Game::sell(int type, const vec3& p) {
         save_.progress = 0;
         save_.contract = (save_.contract + 1) % kContracts;
         sfx(ev_, SND_LEVELUP, p, 0.9f);
-        say("CONTRACT DONE   +" + std::to_string(c.reward) + " COINS", 4);
+        say("CONTRACT DONE   +" + std::to_string(c.reward) + " SPACECOINS", 4);
     }
 }
 int Game::sellPack() {
@@ -658,7 +658,7 @@ void Game::update(const Input& in) {
 // ---------------------------------------------------------------------------------------------- panels
 void Game::buy(uint32_t& owned, int& worn, int k, const ShopItem& it, const vec3& p) {
     if (owned >> k & 1u) { worn = k; sfx(ev_, SND_CONFIRM, p, 0.7f); saveWanted_ = true; return; }
-    if (save_.coins < it.cost) { sfx(ev_, SND_BUZZ, p, 0.8f); say("You need " + std::to_string(it.cost - save_.coins) + " more coins", 2); return; }
+    if (save_.coins < it.cost) { sfx(ev_, SND_BUZZ, p, 0.8f); say("You need " + std::to_string(it.cost - save_.coins) + " more spacecoins", 2); return; }
     save_.coins -= it.cost;
     owned |= 1u << k;
     worn = k;
@@ -671,8 +671,8 @@ void Game::panels() {
     const Map& m = maps_[zone_];
     auto near = [&](const char* n, float d) -> const Marker* { const Marker* k = m.marker(n); return k && glm::length(k->pos - in_.head) < d ? k : nullptr; };
     const vec3 amber(1.0f, 0.7f, 0.25f), red(1.0f, 0.25f, 0.18f), green(0.35f, 1.0f, 0.5f), blue(0.35f, 0.75f, 1.0f), grey(0.7f, 0.75f, 0.8f);
-    auto price = [&](uint32_t owned, int worn, int k, const ShopItem& it) { return worn == k ? std::string("WORN") : owned >> k & 1u ? std::string("WEAR") : std::to_string(it.cost) + " COINS"; };
-    auto coins = [&](float x, float y) { ui_.text(x, y, 0.05f, std::to_string(save_.coins) + " COINS", amber, 0, 1.2f); };
+    auto price = [&](uint32_t owned, int worn, int k, const ShopItem& it) { return worn == k ? std::string("WORN") : owned >> k & 1u ? std::string("WEAR") : std::to_string(it.cost) + " SPACECOINS"; };
+    auto coins = [&](float x, float y) { ui_.text(x, y, 0.05f, std::to_string(save_.coins) + " SPACECOINS", amber, 0, 1.2f); };
     shiftPanels(b);
     hobsPanels(b);
     if (const Marker* k = near("wardrobe", 9)) {
@@ -693,10 +693,10 @@ void Game::panels() {
             if (ui_.button(x, -0.43f, 0.7f, 0.17f, kFurShop[i].name, save_.fur == i ? green : save_.furs >> i & 1u ? blue : amber, true, save_.fur == i)) buy(save_.furs, save_.fur, i, kFurShop[i], k->pos);
             ui_.text(x, -0.57f, 0.035f, price(save_.furs, save_.fur, i, kFurShop[i]), grey);
         }
-        const std::string label = !save_.buddy ? "MONSTER PLUSHIE   " + std::to_string(kPlushieCost) + " COINS" : save_.buddyOn ? std::string("PLUSHIE: FOLLOWING YOU") : std::string("PLUSHIE: CALL IT");
+        const std::string label = !save_.buddy ? "MONSTER PLUSHIE   " + std::to_string(kPlushieCost) + " SPACECOINS" : save_.buddyOn ? std::string("PLUSHIE: FOLLOWING YOU") : std::string("PLUSHIE: CALL IT");
         if (ui_.button(save_.buddy ? -0.45f : 0.0f, -0.73f, 1.5f, 0.17f, label, save_.buddyOn ? green : save_.buddy ? blue : amber, true, save_.buddyOn != 0)) {
             if (!save_.buddy) {
-                if (save_.coins < kPlushieCost) { sfx(ev_, SND_BUZZ, k->pos, 0.8f); say("You need " + std::to_string(kPlushieCost - save_.coins) + " more coins", 2); }
+                if (save_.coins < kPlushieCost) { sfx(ev_, SND_BUZZ, k->pos, 0.8f); say("You need " + std::to_string(kPlushieCost - save_.coins) + " more spacecoins", 2); }
                 else { save_.coins -= kPlushieCost; save_.buddy = save_.buddyOn = 1; saveWanted_ = true; pet_.place(in_.head); sfx(ev_, SND_LEVELUP, k->pos, 0.8f); say("The monster plushie is yours", 2.5f); }
             } else {
                 save_.buddyOn = !save_.buddyOn;
@@ -753,9 +753,9 @@ void Game::panels() {
         ui_.text(0, 0.21f, 0.036f, c.text, grey);
         ui_.bar(0, 0.09f, 1.3f, 0.08f, save_.progress / (float)c.count, green);
         ui_.text(0, -0.02f, 0.045f, std::to_string(save_.progress) + " / " + std::to_string(c.count) + "  DELIVERED", vec3(0.95f));
-        ui_.text(0, -0.14f, 0.06f, "BONUS  " + std::to_string(c.reward) + " COINS", amber, 0, 1.3f);
+        ui_.text(0, -0.14f, 0.06f, "BONUS  " + std::to_string(c.reward) + " SPACECOINS", amber, 0, 1.3f);
         ui_.text(0, -0.26f, 0.034f, std::string("next: ") + std::to_string(n.count) + " x " + kLoot[n.loot].name + "      finished: " + std::to_string(save_.contracts), grey);
-        if (ui_.button(0, -0.43f, 0.9f, 0.15f, "SKIP  (10 COINS)", red, save_.coins >= 10)) { save_.coins -= 10; save_.progress = 0; save_.contract = (save_.contract + 1) % kContracts; saveWanted_ = true; }
+        if (ui_.button(0, -0.43f, 0.9f, 0.15f, "SKIP  (10 SPACECOINS)", red, save_.coins >= 10)) { save_.coins -= 10; save_.progress = 0; save_.contract = (save_.contract + 1) % kContracts; saveWanted_ = true; }
         ui_.end();
     }
     if (const Marker* k = near("computer", 9)) {
@@ -828,7 +828,7 @@ void Game::panels() {
                     int own = -1;
                     for (int j = 2; j >= 0; --j) if (save_.monsters >> (base + j) & 1u) own = base + j;
                     if (own >= 0) buy(save_.monsters, save_.monster, own, kMonsterShop[own], k->pos);
-                    else { sfx(ev_, SND_BUZZ, k->pos, 0.8f); say(std::string(kMonsterShop[base].name) + " costs " + std::to_string(kMonsterShop[base].cost) + " coins: buy it at the panel", 3); }
+                    else { sfx(ev_, SND_BUZZ, k->pos, 0.8f); say(std::string(kMonsterShop[base].name) + " costs " + std::to_string(kMonsterShop[base].cost) + " spacecoins: buy it at the panel", 3); }
                 }
                 denGrip_[h] = g;
             }
@@ -971,7 +971,7 @@ void Game::hud(Builder& b, float t) {
                 char z[16];
                 std::snprintf(z, sizeof z, "%d:%02d", s2 / 60, s2 % 60);
                 a = z;
-                c = match_.state == Match::ROUND || match_.state == Match::HIDE ? std::to_string(match_.alive()) + " ALIVE" : std::to_string(save_.coins) + " COINS";
+                c = match_.state == Match::ROUND || match_.state == Match::HIDE ? std::to_string(match_.alive()) + " ALIVE" : std::to_string(save_.coins) + " SPACECOINS";
                 if (match_.playerMonster()) col = red;
             } else { a = std::to_string(save_.coins); c = "PACK " + std::to_string(pack_.size()) + "/" + std::to_string(kPack) + "  " + std::to_string(packValue()); }
             b.text(a, {0, 0.012f, 0.0025f}, X, Y, 0.024f, col, 1.6f);
@@ -996,7 +996,7 @@ void Game::hud(Builder& b, float t) {
     if (match_.active && match_.state == Match::RESULT) {
         const vec3 p = in_.head + f * 2.0f + Y * 0.25f;
         b.text(match_.result, p, r, Y, 0.12f, match_.monster == 0 ? red : amber, 2);
-        b.text("+" + std::to_string(match_.earned) + " COINS", p - Y * 0.18f, r, Y, 0.08f, amber, 1.5f);
+        b.text("+" + std::to_string(match_.earned) + " SPACECOINS", p - Y * 0.18f, r, Y, 0.08f, amber, 1.5f);
     }
     if (match_.active && match_.state == Match::HIDE && match_.monster == 0) { const vec3 p = in_.head + f * 1.6f; b.text("THEY ARE HIDING", p, r, Y, 0.09f, red, 3); b.text(std::to_string(std::max(0, (int)std::ceil(match_.timer))), p - Y * 0.22f, r, Y, 0.16f, red, 3); }
     // names over the other players

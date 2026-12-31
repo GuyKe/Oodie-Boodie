@@ -13,11 +13,16 @@ glm::vec3 airOf(int look);
 struct SkyStyle {
     glm::vec3 up{0.004f, 0.005f, 0.012f}, down{0.004f, 0.005f, 0.012f};   // overhead, below
     glm::vec3 gasA{0.10f, 0.03f, 0.16f}, gasB{0.02f, 0.08f, 0.13f};       // two clouds of colour between the stars
-    float stars = 1, gas = 0.34f;
+    float stars = 1, gas = 0.20f, galaxy = 0.7f;
+    float air = 0;                                                        // 1: you stand under an atmosphere: `down` is the haze at the horizon and lies over whatever is beyond
+    float dip = 0;                                                        // sine of how far below level the horizon lies, from high up
     glm::vec3 sun{0.442f, 0.589f, 0.638f};
     glm::vec3 sunCol{1.0f, 0.93f, 0.72f};
 };
 void sky(Builder& b, const glm::vec3& eye, float t, const SkyStyle& s);
+glm::vec3 skyAt(const SkyStyle& s, const glm::vec3& dir);                 // the light of the air in that direction
+// a deck of clouds over a world (c, r: the shell they lie in), blown open round `hole`
+void overcast(Builder& b, const glm::vec3& eye, const glm::vec3& c, float r, float t, const SkyStyle& s, float amount, const glm::vec3& hole, float open);
 
 // Things farther away than the far plane are drawn nearer and smaller, so that they look the same from `eye`.
 struct Seen { glm::vec3 pos; float k; };
@@ -29,10 +34,13 @@ struct PlanetDraw {
     float r = 10;
     int look = LOOK_EARTH, which = 0;
     float hurt = 0, spin = 0, relief = 1;   // hurt 0..1: glowing cracks
-    glm::vec3 tint{1};
+    bool lying = false;                     // its equator is on top instead of a pole
     int detail = 1;                         // 1 finest .. 4
-    float halo = 0.6f, clouds = 0.9f;
+    float halo = 1;                         // how much of its air shines past its edge
+    float heat = 0;                         // 0..1: the side towards you burns
+    const SkyStyle* through = nullptr;      // seen through this air
 };
+void limb(Builder& b, const glm::vec3& eye, const glm::vec3& c, float r, float thick, const glm::vec3& col, const glm::vec3& sun, float strength);   // air shining past the edge of a ball
 Seen planet(Builder& b, const glm::vec3& eye, float t, const PlanetDraw& p, const glm::vec3& sun);
 
 void planetTrue(Builder& b, const PlanetDraw& p, const glm::vec3& sun);   // at its real size and place: a world you are close to

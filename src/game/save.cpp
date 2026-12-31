@@ -43,6 +43,7 @@ void Save::clean() {
     fix(paint, kPaints, paints);
     fix(cape, kCapes, capes);
     fix(suit, kSuits, suits);
+    hero = hero > 0;
     auto vol = [](float& v, float d) { v = v >= 0 && v <= 1 ? v : d; };
     vol(music, 0.7f);
     vol(sfx, 1.0f);
@@ -70,7 +71,7 @@ bool loadSave(const std::string& file, Save& s) {
         else if (k == "sfx") i >> s.sfx; else if (k == "comfort") i >> s.comfort; else if (k == "name") i >> s.name; else if (k == "deaths") i >> s.deaths;
         else if (k == "sold") i >> s.soldValue; else if (k == "kills") i >> s.kills; else if (k == "wins") i >> s.wins; else if (k == "rounds") i >> s.rounds; else if (k == "haul") i >> s.bestHaul; else if (k == "notes") i >> s.notes; else if (k == "early") i >> s.early; else if (k == "badge") i >> s.badge; else if (k == "buddy") i >> s.buddy; else if (k == "buddyon") i >> s.buddyOn; else if (k == "buddyskin") i >> s.buddySkin;
         else if (k == "night") i >> s.night; else if (k == "best") i >> s.best; else if (k == "gear") i >> s.gear; else if (k == "charms") i >> s.charms;
-        else if (k == "paints") i >> s.paints; else if (k == "capes") i >> s.capes; else if (k == "suits") i >> s.suits; else if (k == "paint") i >> s.paint; else if (k == "cape") i >> s.cape; else if (k == "suit") i >> s.suit;
+        else if (k == "paints") i >> s.paints; else if (k == "capes") i >> s.capes; else if (k == "suits") i >> s.suits; else if (k == "hero") i >> s.hero; else if (k == "paint") i >> s.paint; else if (k == "cape") i >> s.cape; else if (k == "suit") i >> s.suit;
         else if (k == "incursions") i >> s.incursions; else if (k == "incsaved") i >> s.incSaved; else if (k == "incwon") i >> s.incWon; else if (k == "laststands") i >> s.lastStands; else if (k == "bestwave") i >> s.bestWave;
         else if (k == "monkno") i >> s.monkNo; else if (k == "contract") i >> s.contract; else if (k == "progress") i >> s.progress; else if (k == "contracts") i >> s.contracts;
     }
@@ -83,7 +84,7 @@ bool storeSave(const std::string& file, const Save& s) {
         std::ofstream f(tmp, std::ios::trunc);
         f << "FACILITY1\ncoins " << s.coins << "\nhats " << s.hats << "\nfurs " << s.furs << "\nmonsters " << s.monsters << "\nhat " << s.hat << "\nfur " << s.fur << "\nmonster " << s.monster
           << "\nmusic " << s.music << "\nsfx " << s.sfx << "\ncomfort " << s.comfort << "\nname " << s.name << "\ndeaths " << s.deaths << "\nsold " << s.soldValue << "\nkills " << s.kills
-          << "\nwins " << s.wins << "\nrounds " << s.rounds << "\nhaul " << s.bestHaul << "\npaints " << s.paints << "\ncapes " << s.capes << "\nsuits " << s.suits << "\npaint " << s.paint << "\ncape " << s.cape << "\nsuit " << s.suit
+          << "\nwins " << s.wins << "\nrounds " << s.rounds << "\nhaul " << s.bestHaul << "\npaints " << s.paints << "\ncapes " << s.capes << "\nsuits " << s.suits << "\nhero " << s.hero << "\npaint " << s.paint << "\ncape " << s.cape << "\nsuit " << s.suit
           << "\nincursions " << s.incursions << "\nincsaved " << s.incSaved << "\nincwon " << s.incWon << "\nlaststands " << s.lastStands << "\nbestwave " << s.bestWave << "\nmonkno " << s.monkNo << "\ncontract " << s.contract << "\nprogress " << s.progress << "\ncontracts " << s.contracts << "\nnotes " << s.notes << "\nearly " << s.early << "\nbadge " << s.badge << "\nbuddy " << s.buddy << "\nbuddyon " << s.buddyOn << "\nbuddyskin " << s.buddySkin << "\nnight " << s.night << "\nbest " << s.best << "\ngear " << s.gear << "\ncharms " << s.charms << "\n";
         f.flush();
         if (!f) return false;

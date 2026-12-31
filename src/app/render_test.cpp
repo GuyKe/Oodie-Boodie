@@ -449,13 +449,12 @@ int runRenderScene(int argc, char** argv) {
             const Map& m = s.g.map();
             const vec3 c(rift::kBaseMid, 0, rift::kBaseMid);
             view(c + vec3(0, 0.9f, 12.5f), c + vec3(0, 7.6f, -10));
-            s.step(90 * 5);
-            w.side[1].nextShot = 1;
-            w.side[0].purse = 200;
-            s.step(90 * 6);
+            const float at = n == "warhole" ? 3.0f : n == "warcoming" ? 6.0f : n == "warcoming2" ? 7.6f : n == "warshut" ? 11.0f : 0;   // the opening
+            if (at > 0) s.step((int)(90 * (at - w.t)));
+            else { s.step(90 * 11); w.side[1].nextShot = 1; w.side[0].purse = 200; s.step(90 * 6); }
             auto airborne = [&](const vec3& p) { w.becomeHero0(); w.fly.on = true; w.fly.t = 0; s.in.head = p; s.restHands(); s.look = glm::normalize(w.foePos() - p); s.step(3); };
             if (n == "warclose") { w.gap = 34; w.side[1].hp = 60; s.step(60); }
-            else if (n == "warshop") view(m.marker("shop")->pos + vec3(3.6f, -0.35f, 1.3f), m.marker("shop")->pos + vec3(0, 0, -0.8f));
+            else if (n == "warshop") view(m.marker("shop")->pos + vec3(2.1f, -0.25f, 0.3f), m.marker("shop")->pos + vec3(0, 0, -0.3f));
             else if (n == "warsilo") view(m.marker("silopanel", 1)->pos + vec3(1.2f, -0.3f, 3.4f), m.marker("silopanel", 1)->pos + vec3(0, 1.1f, -3));
             else if (n == "wargun") { view(m.marker("turret", 0)->pos + vec3(0.3f, -0.1f, 1.3f), m.marker("turret", 0)->pos + vec3(0, 1.6f, -4)); }
             else if (n == "warground") view(c + vec3(5, 0.9f, 9), c + vec3(-9, 0.8f, 0));

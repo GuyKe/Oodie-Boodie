@@ -269,17 +269,17 @@ bool Renderer::init(VkContext* ctx, VkFormat colorFormat, VkExtent2D extent, con
 
     const auto FS = VK_SHADER_STAGE_FRAGMENT_BIT;
     const auto CI = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    const VkDescriptorSetLayoutBinding b0[8] = {{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT | FS, nullptr}, {1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr},
-        {2, CI, 1, FS, nullptr}, {3, CI, 1, FS, nullptr}, {4, CI, 1, FS, nullptr}, {5, CI, 1, FS, nullptr}, {6, CI, 1, FS, nullptr}, {7, CI, 1, FS, nullptr}};
+    const VkDescriptorSetLayoutBinding b0[10] = {{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT | FS, nullptr}, {1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr},
+        {2, CI, 1, FS, nullptr}, {3, CI, 1, FS, nullptr}, {4, CI, 1, FS, nullptr}, {5, CI, 1, FS, nullptr}, {6, CI, 1, FS, nullptr}, {7, CI, 1, FS, nullptr}, {8, CI, 1, FS, nullptr}, {9, CI, 1, FS, nullptr}};
     const VkDescriptorSetLayoutBinding b1{0, CI, 3, FS, nullptr};
     VkDescriptorSetLayoutCreateInfo sl{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    sl.bindingCount = 8;
+    sl.bindingCount = 10;
     sl.pBindings = b0;
     VKT(vkCreateDescriptorSetLayout(dev, &sl, nullptr, &set0_));
     sl.bindingCount = 1;
     sl.pBindings = &b1;
     VKT(vkCreateDescriptorSetLayout(dev, &sl, nullptr, &set1_));
-    const VkDescriptorPoolSize ps[3] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 24}, {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 24}, {CI, 24 * 6 + 3 * MODEL_COUNT * kSkinsPerModel}};
+    const VkDescriptorPoolSize ps[3] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 24}, {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 24}, {CI, 24 * 8 + 3 * MODEL_COUNT * kSkinsPerModel}};
     VkDescriptorPoolCreateInfo pi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     pi.maxSets = 24 + MODEL_COUNT * kSkinsPerModel;
     pi.poolSizeCount = 3;
@@ -387,6 +387,8 @@ bool Renderer::loadAssets() {
     for (int i = 0; i < M_COUNT; ++i) { std::snprintf(nm, sizeof nm, "tex/mat_%02d.jpg", i); names.push_back(nm); }
     for (int i = 0; i < M_COUNT; ++i) { std::snprintf(nm, sizeof nm, "tex/nrm_%02d.jpg", i); names.push_back(nm); }
     for (int i = 0; i < D_COUNT; ++i) { std::snprintf(nm, sizeof nm, "tex/dec_%02d.png", i); names.push_back(nm); }
+    constexpr int kGlobes = 5;   // four worlds and the sky; their slopes, and the clouds
+    for (const char* f : {"tex/pl_%d.jpg", "tex/pd_%d.jpg"}) for (int i = 0; i < kGlobes; ++i) { std::snprintf(nm, sizeof nm, f, i); names.push_back(nm); }
     names.push_back("tex/font.png");
     const size_t charBase = names.size();
     for (int m = 0; m < MODEL_COUNT; ++m) {
@@ -409,6 +411,7 @@ bool Renderer::loadAssets() {
     auto part = [&](size_t a, size_t n) { return std::vector<Image>(std::make_move_iterator(im.begin() + a), std::make_move_iterator(im.begin() + a + n)); };
     const auto S = VK_FORMAT_R8G8B8A8_SRGB, U = VK_FORMAT_R8G8B8A8_UNORM;
     if (!texture(part(0, M_COUNT), S, true, true, matCol_) || !texture(part(M_COUNT, M_COUNT), U, true, true, matNrm_) || !texture(part(2 * M_COUNT, D_COUNT), S, true, true, decals_) ||
+        !texture(part(2 * M_COUNT + D_COUNT, kGlobes), S, true, true, globe_) || !texture(part(2 * M_COUNT + D_COUNT + kGlobes, kGlobes), U, true, true, globeD_) ||
         !texture(part(charBase - 1, 1), U, true, false, font_)) return false;
     Image flat, black;
     flat.w = flat.h = black.w = black.h = 1;
@@ -494,9 +497,9 @@ bool Renderer::setZones(const std::vector<ZoneMesh>& zones) {
         VKT(vkAllocateDescriptorSets(ctx_->device, &ai, &g.set));
         const auto L = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         const VkDescriptorBufferInfo bi[2] = {{ubo_.buffer, 0, sizeof(Ubo)}, {joints_.buffer, 0, sizeof(glm::mat4) * kMaxJoints}};
-        const VkDescriptorImageInfo ii[6] = {{repeat_, matCol_.view, L}, {repeat_, matNrm_.view, L}, {clamp_, decals_.view, L}, {clamp_, font_.view, L}, {clamp_, g.col.view, L}, {clamp_, g.dir.view, L}};
-        VkWriteDescriptorSet w[8]{};
-        for (uint32_t i = 0; i < 8; ++i) {
+        const VkDescriptorImageInfo ii[8] = {{repeat_, matCol_.view, L}, {repeat_, matNrm_.view, L}, {clamp_, decals_.view, L}, {clamp_, font_.view, L}, {clamp_, g.col.view, L}, {clamp_, g.dir.view, L}, {repeat_, globe_.view, L}, {repeat_, globeD_.view, L}};
+        VkWriteDescriptorSet w[10]{};
+        for (uint32_t i = 0; i < 10; ++i) {
             w[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             w[i].dstSet = g.set;
             w[i].dstBinding = i;
@@ -504,7 +507,7 @@ bool Renderer::setZones(const std::vector<ZoneMesh>& zones) {
             w[i].descriptorType = i == 0 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER : i == 1 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
             if (i < 2) w[i].pBufferInfo = &bi[i]; else w[i].pImageInfo = &ii[i - 2];
         }
-        vkUpdateDescriptorSets(ctx_->device, 8, w, 0, nullptr);
+        vkUpdateDescriptorSets(ctx_->device, 10, w, 0, nullptr);
         zones_.push_back(std::move(g));
     }
     return true;
@@ -652,7 +655,7 @@ void Renderer::shutdown() {
     for (Model& m : models_) { ctx_->destroyBuffer(m.vb); ctx_->destroyBuffer(m.ib); }
     for (Tex& t : charTex_) free(t);
     charTex_.clear();
-    for (Tex* t : {&matCol_, &matNrm_, &decals_, &font_, &msColor_, &depth_}) free(*t);
+    for (Tex* t : {&matCol_, &matNrm_, &globe_, &globeD_, &decals_, &font_, &msColor_, &depth_}) free(*t);
     for (VkContext::Buffer* b : {&ubo_, &joints_, &dynVb_, &dynIb_}) ctx_->destroyBuffer(*b);
     for (VkFramebuffer f : fbs_) vkDestroyFramebuffer(dev, f, nullptr);
     for (VkImageView v : views_) vkDestroyImageView(dev, v, nullptr);

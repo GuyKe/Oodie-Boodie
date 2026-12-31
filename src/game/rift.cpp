@@ -93,7 +93,7 @@ static vec3 openSpot(const Map& m, Rng& r) {
 static void pay(Ctx& c, uint32_t& owned, int& worn, int k, const ShopItem& it, const vec3& p) {
     Save& s = *c.save;
     if (!(owned >> k & 1u)) {
-        if (s.coins < it.cost) { c.soundAt(SND_BUZZ, p, 0.8f); c.tell("You need " + std::to_string(it.cost - s.coins) + " more coins", 2); return; }
+        if (s.coins < it.cost) { c.soundAt(SND_BUZZ, p, 0.8f); c.tell("You need " + std::to_string(it.cost - s.coins) + " more spacecoins", 2); return; }
         s.coins -= it.cost;
         owned |= 1u << k;
         c.soundAt(SND_LEVELUP, p, 0.8f);
@@ -152,7 +152,7 @@ void Nexus::update(Ctx& c, const Map& m) {
     if (const Marker* k = m.marker("news"); xzDist(k->pos, c.head) < 11) {
         ui.begin(b, k->pos, k->yaw, 2.3f, 1.25f, "YOUR RECORD", kAmber);
         ui.text(0, 0.36f, 0.075f, "HELLO, " + s.name, vec3(1), 0, 0.9f);
-        const std::pair<const char*, int> rows[5] = {{"INCURSIONS FOUGHT", s.incursions}, {"BOTH WORLDS SAVED", s.incSaved}, {"LAST STANDS WON", s.lastStands}, {"FURTHEST WAVE", s.bestWave}, {"COINS", s.coins}};
+        const std::pair<const char*, int> rows[5] = {{"INCURSIONS FOUGHT", s.incursions}, {"BOTH WORLDS SAVED", s.incSaved}, {"LAST STANDS WON", s.lastStands}, {"FURTHEST WAVE", s.bestWave}, {"SPACECOINS", s.coins}};
         for (int i = 0; i < 5; ++i) { ui.text(-0.95f, 0.18f - i * 0.135f, 0.06f, rows[i].first, kGrey, 1); ui.text(0.80f, 0.18f - i * 0.135f, 0.065f, std::to_string(rows[i].second), kAmber, 0, 1.0f); }
         ui.end();
     }
@@ -160,7 +160,7 @@ void Nexus::update(Ctx& c, const Map& m) {
     {
         const Marker& k = *m.marker("shopA");
         ui.begin(b, k.pos, k.yaw, 2.5f, 1.75f, "ROBOT WARDROBE", kBlue);
-        ui.text(0.86f, 0.79f, 0.05f, std::to_string(s.coins) + " COINS", kAmber, 0, 1.1f);
+        ui.text(0.86f, 0.79f, 0.05f, std::to_string(s.coins) + " SPACECOINS", kAmber, 0, 1.1f);
         ui.text(0, 0.60f, 0.055f, "PAINT", kAmber);
         for (int i = 0; i < kPaints; ++i) {
             const float x = -0.78f + (i % 3) * 0.78f, y = 0.44f - (i / 3) * 0.30f;

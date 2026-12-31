@@ -61,12 +61,12 @@ void Siege::next(Ctx& c, State s) {
         c.sound(SND_LEVELUP, 1, 0.7f);
         for (int i = 0; i < 12; ++i) spawn(c, i % 4 ? DRONE : HUNTER);   // they feel it
     } else if (s == WON || s == LOST) {
-        earned = s == WON ? 180 + kills : 8 * std::max(0, wave - 1) + kills / 2;
+        earned = s == WON ? 300 + kills : 20 * std::max(0, wave - 1) + kills;
         c.save->coins += earned;
         if (s == WON) ++c.save->lastStands;
         c.saveWanted = true;
-        if (s == WON) c.banner("THE CITY STANDS", "+" + std::to_string(earned) + " coins", 8, kGreen);
-        else { c.banner("THE BEACON IS OUT", "wave " + std::to_string(std::max(1, wave)) + "  -  +" + std::to_string(earned) + " coins", 8, kRed); c.sound(SND_BOOM, 1, 0.5f); c.shake = 1.5f; }
+        if (s == WON) c.banner("THE CITY STANDS", "+" + std::to_string(earned) + " spacecoins", 8, kGreen);
+        else { c.banner("THE BEACON IS OUT", "wave " + std::to_string(std::max(1, wave)) + "  -  +" + std::to_string(earned) + " spacecoins", 8, kRed); c.sound(SND_BOOM, 1, 0.5f); c.shake = 1.5f; }
     }
 }
 void Siege::spawn(Ctx& c, int kind) {

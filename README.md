@@ -14,14 +14,17 @@ There is no online play yet: robots take every other place.
 Two worlds are about to collide. First the stage: a clock counts down to the end of the match before, and everybody votes for the next pair of worlds by
 standing on a pad (Twin Earths, Fire and Ice, The Dark Mirror). At zero a portal opens. Then five against five, each team on its own planet, with about four and a half minutes until they touch.
 - **Energy** comes by itself and from the blue cells lying about. **Silos** (A-E) send missiles (60) or a nova (200) to break the other world. **Guns** shoot theirs down: stand at one and hold the trigger.
-- **The shop**: become the hero (400), planet shield (150), generator (120), repair (180).
+- **The hero** costs 1500 spacecoins at the shop, once. After that you may put the armour on in every match, 45 seconds after it starts; broken armour is mended in 40.
+- **The shop**, for energy: planet shield (150), generator (120), repair (180).
 - **The hero**: A flies and stops, the right hand steers. Right trigger: beam. Both grips, high up and facing the other world: push the planets apart. B or Y: nova burst.
+- **The opening**: a portal of orange sparks tears open in the sky and the other planet comes out of it. Then the clock starts.
 - It ends with both worlds saved (pushed far enough apart; pays most), one of them broken, or both lost. The other team buys heroes too.
 
 ## Last Stand
 The sky over a city has torn open. Keep the beacon alight through five waves, then beat the Hollow King. Trigger: shoot from the palm. Grip: palm shield, which sends shots back.
 Every wave gives up one of six star shards, and each makes you stronger. With all six, close both fists.
 
+The worlds' pictures come from `tools/make_planets.py`: Earth is NASA's Blue Marble, night lights and topography, with the cloud map, as packed in the MIT-licensed npm module three-globe; the others are computed.
 The maps are `src/game/riftmaps.cpp`, planets, portals and other effects `cosmos.cpp`, lobby and vote `rift.cpp`, the matches `riftwar.cpp` and `riftsiege.cpp`.
 
 ## H.O.B.S.
@@ -33,8 +36,8 @@ It works in the H.O.B.S. room (an inventor's workshop over a city at night), in 
 So far this is the lobby: a dormitory of 720 bunks stacked like the stands of a stadium, teal over white tile, with a gate at the far end.
 The gate stays shut until the first game is built.
 - **Your number**: put a hand on the plate at the teal desk. It is yours for good, and the watch and the big screen show it.
-- **Climb** the bunks and the stairs. Twelve golden bananas are hidden in the beds: 3 coins each, 60 for all, and they fly into the great ball.
-- **Pillow fight**: grip a pillow, throw it. Whoever you hit looks for one to throw back. Every tenth hit pays 10 coins.
+- **Climb** the bunks and the stairs. Twelve golden bananas are hidden in the beds: 3 spacecoins each, 60 for all, and they fly into the great ball.
+- **Pillow fight**: grip a pillow, throw it. Whoever you hit looks for one to throw back. Every tenth hit pays 10 spacecoins.
 - **Lights out**: pull the lever left of the gate. **Way out**: grip the handle of the little teal door.
 - Numbered monkeys wander, sit on the beds and talk; the hooded keepers keep watch. The signs of the house are a banana, a leaf and a paw.
 
@@ -65,10 +68,10 @@ Behind the airlock lies the **danger zone**: 18 more rooms, from the cafeteria a
 - **Glow sticks** by the airlock: trigger to crack one, then carry or throw it.
 - **Early access pack**: free in the wardrobe. A chest badge, the early access cap and the monster plushie.
 - **Needle Monster**: a third monster in Be the Monster. Its right arm is a needle: stab to impale, flick to throw the body off. Bots are picked at random as Plush, Husk or Needle.
-- **Sandbox**: the SANDBOX button on the Be the Monster panel. Every monster is free, seven yellow dummies are stood up again after you kill them, and nothing costs or earns coins.
+- **Sandbox**: the SANDBOX button on the Be the Monster panel. Every monster is free, seven yellow dummies are stood up again after you kill them, and nothing costs or earns spacecoins.
 - **Monster rooms**: off the voting lobby, one room each for the Plush, the Husk and the Needle. Grab the statue or use the panel to equip it; inside its room you can try it on.
 - **Monster chance**: the lobby shows your chance of being the monster; it rises each round you are not picked.
-- **Monster plushie**: 500 coins in the wardrobe, four colours. It hops after you in the facility and you can grab and throw it. It stays home in Be the Monster.
+- **Monster plushie**: 500 spacecoins in the wardrobe, four colours. It hops after you in the facility and you can grab and throw it. It stays home in Be the Monster.
 - **Contracts** in the trade depot pay a bonus for selling a certain number of one thing.
 - Bodies, blood trails, rats, roaches, flies, dripping pipes, steam and sparking lamps fill the danger zone and the arenas.
 
@@ -80,7 +83,7 @@ thrown to knock others down. An ape that loses an arm plays on, but bleeds and l
 There is no online play yet: the other seven places are always filled by bots.
 
 ## Controls
-Hands move you. Grip: hold. Trigger: press a panel you point at. B/Y: head lamp. A: fly, as the hero. The left wrist shows the next step, your heart rate, coins, pack, noise and lamp battery.
+Hands move you. Grip: hold. Trigger: press a panel you point at. B/Y: head lamp. A: fly, as the hero. The left wrist shows the next step, your heart rate, spacecoins, pack, noise and lamp battery.
 
 ## Build / test
 Desktop: `mkdir build && cd build && cmake .. -G Ninja && ninja`
