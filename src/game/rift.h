@@ -119,7 +119,7 @@ struct War {
     static constexpr float kArmourWait = 45, kArmourMend = 40;   // seconds until armour you already own is ready, and until it is whole again
     static constexpr float kIntro = 12.5f, kFar = 258;           // the other world comes out of a portal in the sky, this much further away than it stops
     static constexpr float kEscape = 200;       // pushed this far apart they are free of each other
-    struct Rocket { int team = 0; bool nova = false; glm::vec3 from{0}, to{0}, pos{0}, dir{0, 1, 0}; float t = 0, life = 8, size = 1.4f; bool mine = false; std::vector<glm::vec3> trail; float puff = 0; };
+    struct Rocket { int team = 0; bool nova = false; glm::vec3 from{0}, to{0}, pos{0}, dir{0, 1, 0}; float t = 0, life = 8, size = 1.4f; bool mine = false; std::vector<glm::vec3> trail; float puff = 0; int doom = 0; float fire = 0; };   // doom: 0 their guns have not seen it, 1 they will hit it, 2 they will miss
     struct Fx { glm::vec3 pos{0}; float t = 0, life = 1, size = 3; glm::vec3 col{1}; bool foe = false; };   // foe: it sits on the other world and moves with it
     struct Fire { glm::vec3 pos{0}; float t = 0; bool foe = false; };   // where a missile came down it burns for a while
     struct Shot { glm::vec3 a{0}, b{0}, col{1}; float t = 0, w = 0.1f; };
@@ -152,6 +152,8 @@ struct War {
     int beaming = 0, turret = -1, gens = 0;     // beaming: 1 the other world, 2 a hero, 3 nothing
     float dealt = 0, pushed = 0;
     int shots = 0, stopped = 0, earned = 0;
+    float flak = 0.30f;                            // how often their guns get one of our missiles (a nova: half as often)
+    int theyStopped = 0;
     bool told[8] = {};
     float armour = kArmourWait;                 // seconds until the hero can be put on
     int cue = 0;                                // of the opening
@@ -164,6 +166,7 @@ struct War {
     glm::vec3 homePos() const { return {kBaseMid, -kPlanetR - 0.4f, kBaseMid}; }
     glm::vec3 foePos() const { return homePos() + kSkyDir * (2 * kPlanetR + gap); }
     glm::vec3 foeBase() const { const glm::vec3 c = foePos(); return c + glm::normalize(glm::vec3(kBaseMid, 0, kBaseMid) - c) * kPlanetR; }
+    glm::vec3 foeGunAt(int i) const;             // the guns they shoot at ours with
     glm::vec3 foeSiloAt(int i) const;           // on the ground of the other world
     float portal() const;                       // how far open the hole in the sky is, 0..1
     float left() const;                         // seconds until they touch at this speed (999: they will not)

@@ -38,6 +38,11 @@ vec3 War::foeSiloAt(int i) const {
     const float a = i * 2.094f + 0.5f;
     return fc + glm::normalize(fn * kPlanetR + (u * std::cos(a) + v * std::sin(a)) * 17.0f) * (kPlanetR + 1);
 }
+vec3 War::foeGunAt(int i) const {
+    const vec3 fc = foePos(), fn = glm::normalize(kMidBase - fc), u = glm::normalize(glm::cross(fn, X)), v = glm::cross(fn, u);
+    const float a = i * 2.094f + 1.547f;   // between their silos, further out
+    return fc + glm::normalize(fn * kPlanetR + (u * std::cos(a) + v * std::sin(a)) * 30.0f) * (kPlanetR + 1);
+}
 void War::down(Ctx& c, Rocket& r, float loud) {
     r.t = 1e9f;
     ++stopped;
@@ -384,12 +389,28 @@ void War::updateFoes(Ctx& c, const Map& m) {
         if (!told[5]) { told[5] = true; c.tell("Incoming! There are guns on the roofs: follow a ramp or a green pad up", 6); c.sound(SND_ALARM, 0.6f); }
         else if (nova) c.tell("NOVA MISSILE INCOMING", 3);
     }
-    for (Rocket& r : rockets) if (r.team == 0 && r.t > r.life * 0.7f && r.t < r.life && c.rng->chance(c.dt * 0.07f)) {   // they shoot back at ours, too
-        const vec3 from = foeSiloAt(c.rng->i(kSilos));
-        tracers.push_back({from, r.pos, kTheirs, 0, 1.2f});
-        r.t = 1e9f;
-        boom(c, r.pos, r.size * 5, kTheirs, true, 0.3f);
-        break;
+    for (Rocket& r : rockets) {   // their guns go after ours on the way in: a stream of shots that you can follow, some of which find it
+        if (r.team != 0 || r.t >= r.life) continue;
+        const float k = r.t / r.life;
+        if (k < 0.48f) continue;
+        if (!r.doom) r.doom = c.rng->chance(flak * (r.nova ? 0.5f : 1.0f)) ? 1 : 2;
+        const float until = r.doom == 1 ? 0.78f : 0.86f;
+        int gun = 0;
+        for (int i = 1; i < 3; ++i) if (glm::length(foeGunAt(i) - r.pos) < glm::length(foeGunAt(gun) - r.pos)) gun = i;
+        if (k < until) {
+            if ((r.fire -= c.dt) > 0) continue;
+            r.fire = 0.07f;
+            const vec3 from = foeGunAt(gun);
+            const float wide = r.doom == 1 ? r.size * 2.5f * (until - k) / 0.30f : r.size * 3.0f;   // the ones that hit walk onto it
+            tracers.push_back({from, r.pos + c.rng->unit() * wide, {1.0f, 0.90f, 0.25f}, 0, 2.2f});
+            boom(c, from, 3.0f, {1.0f, 0.75f, 0.2f}, true, 0.04f);
+        } else if (r.doom == 1) {
+            tracers.push_back({foeGunAt(gun), r.pos, {1.0f, 0.95f, 0.5f}, 0, 3.5f});
+            r.t = 1e9f;
+            ++theyStopped;
+            boom(c, r.pos, r.size * 5, kTheirs, true, 0.6f);
+            if (r.mine) c.tell("Their guns shot your missile down", 2.5f);
+        }
     }
     if (s.shield <= 0 && c.rng->chance(c.dt / 85)) { s.shield = 3; c.tell("They have raised a shield: it takes three hits", 4); }
     if (t > s.nextHero) {

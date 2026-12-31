@@ -15,7 +15,7 @@ There is no online play yet: robots take every other place.
 Two worlds are about to collide. First the stage: a clock counts down to the end of the match before, and everybody votes for the next pair of worlds by
 standing on a pad (Twin Earths, Fire and Ice, The Dark Mirror). At zero a portal opens. Then five against five, each team on its own planet, with about four and a half minutes until they touch.
 - **You arrive in a city** round the old square. Guns lie on the roofs, under a beam of light: pulse rifles, rail cannons and rocket launchers. Ramps wind up the buildings and green plates throw you up. Grip takes a gun, grip again puts it down.
-- **Energy** comes by itself and from the blue cells lying about. **Silos** on the square send missiles (60) or a nova (200) to break the other world. The two big guns on roofs shoot theirs down too: stand at one and hold the trigger. The other world earns and fires as much as yours does.
+- **Energy** comes by itself and from the blue cells lying about. **Silos** on the square send missiles (60) or a nova (200) to break the other world. The two big guns on roofs shoot theirs down too: stand at one and hold the trigger. The other world earns and fires as much as yours does, and its guns shoot at your missiles on the way in: they get about three in ten, fewer novas.
 - **The hero** costs 1500 spacecoins at the shop, once. After that you may put the armour on in every match, 45 seconds after it starts; broken armour is mended in 40.
 - **The shop**, for energy: planet shield (150), generator (120), repair (180).
 - **The hero**: A flies and stops, the right hand steers. Right trigger: beam. Both grips, high up and facing the other world: push the planets apart. B or Y: nova burst.

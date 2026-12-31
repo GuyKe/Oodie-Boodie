@@ -596,8 +596,20 @@ static void testRift() {
         check(w.shots == 1 && w.energy < 20 && !w.rockets.empty() && w.rockets.back().team == 0, "a missile is bought and launched");
         const float hp = w.side[1].hp;
         for (auto& a : w.bots) a.purse = -999;
+        w.flak = 0;
         for (int i = 0; i < 90 * 16 && w.side[1].hp >= hp; ++i) { s.step(1); if (i % 60 == 0) war.look(s); }
         check(w.side[1].hp < hp, "and hurts the other world");
+        w.flak = 1;
+        w.rockets.clear();
+        w.energy = 60;
+        w.silo[0] = 0;
+        w.side[1].shield = 0;
+        w.side[1].nextShot = 1e9f;
+        const float whole = w.side[1].hp;
+        s.click("silopanel", -0.31f, -0.02f);
+        bool fired = false;
+        for (int i = 0; i < 90 * 16 && !w.rockets.empty(); ++i) { s.step(1); fired |= !w.tracers.empty(); if (i % 30 == 0) war.look(s); }
+        check(fired && w.theyStopped == 1 && w.side[1].hp >= whole, "their guns can shoot yours down");
         w.energy = 0;
         const int n = w.shots;
         s.click("silopanel", -0.31f, -0.02f);
