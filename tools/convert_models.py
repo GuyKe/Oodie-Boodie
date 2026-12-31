@@ -14,7 +14,7 @@ MODELS = [("husk", "husk/HuskApe/HuskApe", ["rust", "moss", "ash"], []),
           ("needle", "needle/NeedleMonster/NeedleMonster", ["rag", "ash", "rust"], ["normal", "glow"]),
           ("robot", "robot/RobotCitizen/RobotCitizen", [], []),   # flat colours: paint() makes its skins from the palette
           ("hero", "hero/HeroPlayer/HeroPlayer", ["azure", "void", "solar", "azure_glow", "void_glow", "solar_glow"], ["normal"]),
-          ("polarity", "polarity/Polarity/Polarity", ["verdigris", "graphite", "ivory", "verdigris_glow", "graphite_glow", "ivory_glow"], ["normal"])]
+          ("polarity", "polarity/Polarity/PolarityBot", ["verdigris", "graphite", "ivory", "verdigris_glow", "graphite_glow", "ivory_glow"], ["normal"])]
 # the robot uses seven cells of its 8 x 8 palette: main, trim, metal, dark, joints, face, and the lights of its eyes
 PAINTS = {"amber": None,
           "crimson": ((176, 26, 24), (232, 196, 120), (120, 112, 116), (40, 34, 38), (214, 160, 50), (255, 190, 80)),
