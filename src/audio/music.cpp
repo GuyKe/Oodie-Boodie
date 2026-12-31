@@ -240,6 +240,7 @@ SoundData makeMusic(int id) {
     case MUS_MONK: return monkTrack();
     case MUS_NEXUS: return nexusTrack();
     case MUS_RIFT: return riftTrack();
+    case MUS_INCURSION: { SoundData song = loadSong("music/incursion.mp3"); return song.pcm.empty() ? riftTrack() : song; }   // the song is not in the repository: without it, our own piece plays
     case MUS_BASE: return baseTrack();
     case MUS_HUNT: return huntTrack();
     case MUS_CHASE: return chaseTrack();

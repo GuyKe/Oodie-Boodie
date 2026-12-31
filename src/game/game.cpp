@@ -24,6 +24,7 @@ void Game::init(const Save& s, uint32_t seed, int startZone) {
         rift::buildStage(shared[Z_STAGE]);
         for (int k = 0; k < rift::kLooks; ++k) rift::buildWorld(shared[Z_WORLD0 + k], k);
         rift::buildCity(shared[Z_CITY]);
+        rift::buildOrbit(shared[Z_ORBIT]);
         for (int k = 0; k < btm::kMaps; ++k) btm::buildArena(shared[Z_ARENA0 + k], k);
     }
     maps_ = shared;
@@ -633,8 +634,7 @@ void Game::update(const Input& in) {
     } else if (zone_ == Z_HUB) {
         if (music_ != MUS_HUB) { music_ = MUS_HUB; ev_.push_back({GameEvent::Music, MUS_HUB}); ev_.push_back({GameEvent::Sfx, SND_SWELL, {}, 0.8f, 1.5f}); }
     } else if (riftZone(zone_)) {
-        const rift::War& w2 = rift_.war;
-        const int want = zone_ == Z_NEXUS || zone_ == Z_STAGE ? MUS_NEXUS : worldZone(zone_) && w2.state == rift::War::END ? MUS_NONE : MUS_RIFT;
+        const int want = zone_ == Z_NEXUS || zone_ == Z_STAGE ? MUS_NEXUS : zone_ == Z_CITY ? MUS_RIFT : MUS_INCURSION;   // the song goes on through the end, and round again
         if (music_ != want) { music_ = want; ev_.push_back({GameEvent::Music, want}); }
     } else if (zone_ == Z_MONK) {
         monkUpdate(dt);
@@ -1101,6 +1101,7 @@ void Game::picture(SceneFrame& s, MeshData& dyn) {
         if (zone_ == Z_NEXUS) rift_.nexus.draw(c, m, s, b);
         else if (zone_ == Z_STAGE) rift_.stage.draw(c, m, s, b);
         else if (zone_ == Z_CITY) rift_.siege.draw(c, m, s, b);
+        else if (zone_ == Z_ORBIT) rift_.orbit.draw(c, m, s, b);
         else rift_.war.draw(c, m, s, b);
     }
     hud(b, t);
@@ -1175,7 +1176,7 @@ void Game::monkUpdate(float dt) {
 int Game::myModel(int& skin) const {
     skin = save_.fur;
     if (!riftZone(zone_)) return MODEL_PLAYER;
-    if (worldZone(zone_) && rift_.war.hero) { skin = save_.suit; return MODEL_HERO; }
+    if ((worldZone(zone_) && rift_.war.hero) || (zone_ == Z_ORBIT && rift_.orbit.hero)) { skin = save_.suit; return MODEL_HERO; }
     skin = save_.paint;
     return MODEL_ROBOT;
 }
@@ -1194,7 +1195,8 @@ rift::Ctx Game::riftCtx(float dt) {
     return c;
 }
 void Game::riftApply(rift::Ctx& c) {
-    if (!c.say.empty()) say(c.say, c.sayFor);
+    if (c.sayFor < 0) sayT_ = 0;
+    else if (!c.say.empty()) say(c.say, c.sayFor);
     if (!c.card.empty()) card(c.card, c.cardSub, c.cardFor, c.cardCol);
     saveWanted_ |= c.saveWanted;
     shake_ = std::max(shake_, c.shake);
@@ -1205,6 +1207,7 @@ void Game::riftEnter() {
     if (zone_ == Z_NEXUS) rift_.nexus.enter(c, m);
     else if (zone_ == Z_STAGE) rift_.stage.enter(c, m);
     else if (zone_ == Z_CITY) rift_.siege.enter(c, m);
+    else if (zone_ == Z_ORBIT) rift_.orbit.enter(c, m);
     else {
         rift_.war.home = zone_ - Z_WORLD0;
         rift_.war.enter(c, m);
@@ -1226,7 +1229,7 @@ void Game::riftUpdate(float dt) {
     c.b = in_.lamp && !riftB_;
     riftA_ = in_.a;
     riftB_ = in_.lamp;
-    rift_.war.fly.delta = vec3(0);
+    rift_.war.fly.delta = rift_.orbit.fly.delta = vec3(0);
     if (travel_ >= 0) return;
     Builder panel(&uiMesh_);
     c.panel = &panel;
@@ -1234,7 +1237,7 @@ void Game::riftUpdate(float dt) {
     else if (zone_ == Z_STAGE) rift_.stage.update(c, m);
     else if (zone_ == Z_CITY) rift_.siege.update(c, m);
     else {
-        rift_.war.update(c, m);
+        if (zone_ == Z_ORBIT) rift_.orbit.update(c, m); else rift_.war.update(c, m);
         const vec3 d = c.head - in_.head;   // flying: head and hands have moved
         in_.head += d;
         for (int h = 0; h < 2; ++h) { in_.hands[h].pos += d; prevHand_[h] += d; }
@@ -1253,5 +1256,8 @@ void Game::riftUpdate(float dt) {
         const int home = rift_.fieldFor(rng_, pair, foe);
         rift_.war.begin(pair, home, foe);
         travel(Z_WORLD0 + home);
-    } else travel(c.go);
+    } else {
+        if (c.go == Z_ORBIT) { const rift::War& w = rift_.war; if (worldZone(zone_)) rift_.orbit.lost(w.how, w.home, w.foe, w.earned); else rift_.orbit = rift::Orbit(); }   // a lost match ends out there
+        travel(c.go);
+    }
 }

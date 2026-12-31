@@ -72,6 +72,7 @@ struct Map {
     Builder b{&mesh};
     std::vector<Chunk> chunks;
     LightVolume light;
+    float lightStep = 0.5f;       // metres between the nodes of the baked light: a whole city has them further apart
     MirrorRect mirror;
     glm::vec4 fog{0.010f, 0.012f, 0.014f, 0.018f};
     float exposure = 1.3f;

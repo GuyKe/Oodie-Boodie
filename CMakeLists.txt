@@ -66,7 +66,7 @@ endforeach()
 add_custom_target(shaders DEPENDS ${SHADER_HEADERS})
 
 # ---- embedded assets (textures, characters, baked light) ----
-file(GLOB ASSET_FILES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/assets/tex/* ${CMAKE_CURRENT_SOURCE_DIR}/assets/models/* ${CMAKE_CURRENT_SOURCE_DIR}/assets/light/*)
+file(GLOB ASSET_FILES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/assets/tex/* ${CMAKE_CURRENT_SOURCE_DIR}/assets/models/* ${CMAKE_CURRENT_SOURCE_DIR}/assets/light/* ${CMAKE_CURRENT_SOURCE_DIR}/assets/music/*)
 set(ASSET_ASM ${SHADER_GEN_DIR}/embedded_assets.S)
 add_custom_command(OUTPUT ${ASSET_ASM}
   COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_CURRENT_SOURCE_DIR}/assets -DOUTPUT=${ASSET_ASM} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedAssets.cmake
@@ -89,6 +89,7 @@ add_library(oodie_core STATIC
   src/audio/audio.cpp
   src/audio/sfx.cpp
   src/audio/music.cpp
+  src/audio/song.cpp
   src/game/map.cpp
   src/game/bake.cpp
   src/game/props.cpp
@@ -110,9 +111,11 @@ add_library(oodie_core STATIC
   src/game/hub.cpp
   src/game/hublive.cpp
   src/game/cosmos.cpp
+  src/game/crash.cpp
   src/game/riftmaps.cpp
   src/game/rift.cpp
   src/game/riftwar.cpp
+  src/game/riftorbit.cpp
   src/game/riftsiege.cpp
   src/game/monkhall.cpp
   src/game/monk.cpp

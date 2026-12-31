@@ -14,6 +14,7 @@ static const vec3 kOurs(0.30f, 0.72f, 1.0f), kTheirs(1.0f, 0.26f, 0.18f), kAmber
 namespace rift {
 using cosmos::Seen;
 static const vec3 kMidBase(kBaseMid, 0, kBaseMid);
+static constexpr float kSeen = 5.4f;   // seconds you watch your own world end from its ground
 static vec3 teamCol(int t) { return t ? kTheirs : kOurs; }
 static vec3 siloMouth(const Map& m, int i) { return m.marker("silo", i)->pos + Y * 1.2f; }
 
@@ -32,6 +33,17 @@ void War::boom(Ctx& c, const vec3& p, float size, const vec3& col, bool foeSide,
     c.sound(SND_BOOM, loud * std::clamp(26.0f / (d + 12), 0.08f, 1.0f), foeSide ? 0.75f : 1.0f);
     if (!foeSide) c.shake = std::max(c.shake, std::clamp(14.0f / (d + 6), 0.0f, 1.2f));
 }
+vec3 War::foeSiloAt(int i) const {
+    const vec3 fc = foePos(), fn = glm::normalize(kMidBase - fc), u = glm::normalize(glm::cross(fn, X)), v = glm::cross(fn, u);
+    const float a = i * 2.094f + 0.5f;
+    return fc + glm::normalize(fn * kPlanetR + (u * std::cos(a) + v * std::sin(a)) * 17.0f) * (kPlanetR + 1);
+}
+void War::down(Ctx& c, Rocket& r, float loud) {
+    r.t = 1e9f;
+    ++stopped;
+    energy += 25;
+    boom(c, r.pos, r.size * 2.4f, kAmber, false, loud);
+}
 bool War::buy(Ctx& c, float cost, const vec3& at) {
     if (energy < cost) { c.soundAt(SND_BUZZ, at, 0.8f); c.tell("You need " + std::to_string((int)std::ceil(cost - energy)) + " more energy", 2); return false; }
     energy -= cost;
@@ -39,7 +51,7 @@ bool War::buy(Ctx& c, float cost, const vec3& at) {
     return true;
 }
 bool War::launch(Ctx& c, const Map& m, int team, int from, bool nova, bool mine) {
-    if (state != FIGHT || rockets.size() > 14) return false;
+    if (state != FIGHT || rockets.size() > 26) return false;
     Rocket r;
     r.team = team;
     r.nova = nova;
@@ -54,13 +66,19 @@ bool War::launch(Ctx& c, const Map& m, int team, int from, bool nova, bool mine)
         c.soundAt(SND_LAUNCH, r.from, 1.0f, nova ? 0.8f : 1.0f);
         boom(c, r.from - Y * 0.8f, 2.6f, {1.0f, 0.6f, 0.25f}, false, 0.25f);
     } else {
-        r.from = c.rng->unit() * 18.0f;
-        const float a = c.rng->range(0, 6.28f), d = c.rng->range(6, 25);
+        if (foeSilo[from] > 0) return false;
+        foeSilo[from] = nova ? 9.0f : 5.0f;
+        r.from = foeSiloAt(from) - foeBase();
+        const float a = c.rng->range(0, 6.28f), d = c.rng->range(6, kCity - 6);
         r.to = kMidBase + vec3(std::sin(a) * d, 0, std::cos(a) * d);
+        CastHit h;
+        if (m.bakeWorld.raycast(r.to + Y * 17.5f, -Y, 17.4f, h)) r.to.y = 17.5f - h.distance;   // whatever stands there is what it hits
         r.life = 11.0f;
+        boom(c, foeSiloAt(from), nova ? 16.0f : 11.0f, {1.0f, 0.6f, 0.25f}, true, 0.10f);
     }
     r.pos = team == 0 ? r.from : foeBase() + r.from;
     rockets.push_back(r);
+    ++fired[team];
     return true;
 }
 void War::hurt(Ctx& c, int team, float k) {
@@ -74,6 +92,7 @@ void War::finish(Ctx& c, How h) {
     state = END;
     how = h;
     endT = 0;
+    c.sayFor = -1;   // nobody needs a hint now
     hero = hero && h != WE_LOST && h != BOTH_LOST;
     beaming = 0;
     pushing = 0;
@@ -88,20 +107,11 @@ void War::finish(Ctx& c, How h) {
     s.coins += earned;
     c.saveWanted = true;
 }
-void War::shatter(Ctx& c, int team) {
+void War::shatter(Ctx& c, int team) {   // the picture does the rest (cosmos::breaking)
     flash = 1;
     c.shake = team ? 1.0f : 2.2f;
     c.sound(SND_BOOM, 1, team ? 0.6f : 0.45f);
     c.sound(SND_RUMBLE, 1, 0.8f);
-    const vec3 o = team ? foePos() : kMidBase;
-    for (int i = 0; i < 46; ++i) {
-        Debris d;
-        const vec3 n = c.rng->unit();
-        if (team) { d.pos = o + n * (kPlanetR * c.rng->range(0.25f, 0.95f)); d.vel = n * c.rng->range(5, 26); d.size = c.rng->range(5, 26); }
-        else { d.pos = o + vec3(n.x, 0, n.z) * 34.0f; d.vel = vec3(n.x * 3, c.rng->range(4, 16), n.z * 3); d.size = c.rng->range(0.3f, 2.0f); }
-        d.spin = c.rng->range(-1, 1);
-        debris.push_back(d);
-    }
 }
 void War::becomeHero(Ctx& c) {
     hero = true;
@@ -109,6 +119,7 @@ void War::becomeHero(Ctx& c) {
     novaCool = 0;
     beaming = 0;
     turret = -1;
+    for (Gun& g : guns) if (g.hand >= 0) { g.hand = -1; g.pos = g.home; }   // the armour has better ones
     c.banner("YOU ARE THE HERO", "A to fly  -  right trigger: beam  -  both grips: push", 7, kGold);
     c.sound(SND_LEVELUP, 1, 0.7f);
     c.sound(SND_SPARKLE, 1, 0.9f);
@@ -122,8 +133,14 @@ void War::enter(Ctx& c, const Map& m) {
     for (int i = 0; i < m.markerCount("cell"); ++i) { Cell q; q.pos = m.marker("cell", i)->pos; cells.push_back(q); }
     side[0].nextHero = c.rng->range(132, 172);
     side[1].nextHero = c.rng->range(92, 132);
-    side[1].nextShot = c.rng->range(8, 14);
-    side[0].purse = 40;
+    side[1].nextShot = c.rng->range(2, 5);
+    side[0].purse = side[1].purse = 40;
+    {   // the guns lie on other roofs every time
+        std::vector<int> at;
+        for (int i = 0; i < m.markerCount("gun"); ++i) at.push_back(i);
+        for (size_t i = at.size(); i > 1; --i) std::swap(at[i - 1], at[c.rng->i((int)i)]);
+        for (size_t i = 0; i < at.size() && i < 9; ++i) { const Marker& k = *m.marker("gun", at[i]); Gun g; g.kind = (int)i % GUNS; g.home = g.pos = k.pos; g.yaw = k.yaw; guns.push_back(g); }
+    }
     gap = kGap + kFar;
     c.banner("LOOK UP", "something is coming through", 5, kAmber);
     c.sound(SND_ALARM, 0.45f, 0.8f);
@@ -163,7 +180,7 @@ void War::updateFlight(Ctx& c, const Map& m) {
     if (glm::length(o) > 72) h = kMidBase + Y * 20.0f + glm::normalize(o) * 72.0f;
     { const vec3 d = h - homePos(); const float low = kPlanetR + 1.6f; if (glm::length(d) < low) h = homePos() + glm::normalize(d) * low; }
     if (state != END || how == STOPPED) { const vec3 d = h - foePos(); const float low = kPlanetR + 9; if (glm::length(d) < low) h = foePos() + glm::normalize(d) * low; }
-    if (xzDist(h, kMidBase) < kBase + 3) {   // over the base: not through a roof
+    if (xzDist(h, kMidBase) < kCity + 2) {   // over the city: not through a roof
         CastHit hit;
         const vec3 d = h - c.head;
         const float l = glm::length(d);
@@ -171,7 +188,7 @@ void War::updateFlight(Ctx& c, const Map& m) {
         if (h.y < 1.0f) { h.y = 1.0f; fly.vel.y = std::max(0.0f, fly.vel.y); }
         if (fly.t > 1.0f && h.y < 1.35f && (!fly.cruise || aim.y < -0.25f)) { fly.on = fly.cruise = false; fly.vel = vec3(0); c.sound(SND_THUD, 0.8f, 0.8f); }
         else if (!fly.cruise && !busy && h.y < 5) h.y -= c.dt * 1.8f;   // close to the ground, stopping means landing
-    } else if (!fly.cruise && fly.t > 1 && h.y < 1.5f) h.y = 1.5f;
+    } else if (xzDist(h, kMidBase) < kCity + 42) h.y = std::max(h.y, 1.5f);
     fly.delta = h - c.head;
     c.head = h;
     for (HandIn& q : c.hands) q.pos += fly.delta;
@@ -210,7 +227,7 @@ void War::updatePowers(Ctx& c, const Map&) {
             if (r.team == 0 || r.t >= r.life) continue;
             const vec3 d = r.pos - from;
             const float along = glm::dot(d, dir), off = glm::length(d - dir * along);
-            if (along > 0 && along < 170 && along < best && off < 1.4f + along * 0.05f) { best = along; beaming = 3; beamEnd = r.pos; r.t = 1e9f; ++stopped; energy += 25; boom(c, r.pos, r.size * 2, kAmber, false, 0.6f); }
+            if (along > 0 && along < 170 && along < best && off < 1.4f + along * 0.05f) { best = along; beaming = 3; beamEnd = r.pos; down(c, r, 0.6f); }
         }
         if (beaming == 2) { for (Champion& h : heroes) if (h.team == 1 && h.pos == beamEnd) { h.hp -= 26 * c.dt; h.stun = 0.2f; } }
         else if (best > 1e8f) {   // does the line meet the other world?
@@ -234,7 +251,7 @@ void War::updatePowers(Ctx& c, const Map&) {
         c.sound(SND_BOOM, 1, 1.2f);
         c.sound(SND_SPARKLE, 1, 0.6f);
         c.shake = 0.8f;
-        for (Rocket& r : rockets) if (r.team == 1 && glm::length(r.pos - c.head) < 90 && r.t < r.life) { r.t = 1e9f; ++stopped; energy += 25; boom(c, r.pos, r.size * 2, kAmber, false, 0.3f); }
+        for (Rocket& r : rockets) if (r.team == 1 && glm::length(r.pos - c.head) < 90 && r.t < r.life) down(c, r, 0.3f);
         for (Champion& h : heroes) if (h.team == 1 && h.hp > 0 && glm::length(h.pos - c.head) < 40) { h.hp -= 40; h.vel += glm::normalize(h.pos - c.head) * 25.0f; }
         Fx f;
         f.pos = c.head + c.gaze() * 2.0f;
@@ -255,6 +272,7 @@ void War::updatePowers(Ctx& c, const Map&) {
 }
 void War::updateRockets(Ctx& c, const Map& m) {
     for (float& s : silo) s = std::max(0.0f, s - c.dt);
+    for (float& s : foeSilo) s = std::max(0.0f, s - c.dt);
     for (size_t i = 0; i < rockets.size();) {
         Rocket& r = rockets[i];
         r.t += c.dt;
@@ -267,8 +285,9 @@ void War::updateRockets(Ctx& c, const Map& m) {
         const vec3 v = (p1 - a) * (3 * u * u) + (p2 - p1) * (6 * u * k) + (d - p2) * (3 * k * k);
         r.pos = p;
         r.dir = glm::normalize(v + Y * 1e-4f);
+        if ((r.puff -= c.dt) < 0) { r.puff = 0.13f; r.trail.push_back(p); if (r.trail.size() > 30) r.trail.erase(r.trail.begin()); }
         if (r.t < r.life) { ++i; continue; }
-        const float power = r.nova ? 20.0f : 6.0f;
+        const float power = r.nova ? 18.0f : r.team ? 4.0f : 5.0f;
         const int hit = 1 - r.team;
         const bool nova = r.nova, mine = r.mine;
         rockets[i] = rockets.back();
@@ -279,6 +298,8 @@ void War::updateRockets(Ctx& c, const Map& m) {
             c.sound(SND_ZAP, 0.6f, 0.7f);
             continue;
         }
+        if (fires.size() > 11) fires.erase(fires.begin());
+        fires.push_back({hit ? p - foePos() : p, 0, hit == 1});
         boom(c, p, hit == 1 ? (nova ? 40.0f : 18.0f) : nova ? 12.0f : 6.0f, {1.0f, 0.55f, 0.18f}, hit == 1);
         if (mine) { dealt += power; c.tell(nova ? "NOVA HIT!" : "DIRECT HIT", 1.5f); }
         if (hit == 0 && !hero && xzDist(p, c.head) < 3.5f) { red = 1; c.tell("That was close!", 2); }
@@ -292,6 +313,8 @@ void War::updateCrew(Ctx& c, const Map& m) {
     // yours: they fetch cells, fill the silos, man a gun
     static const char* const goes[5] = {"Missile away!", "Eat this, sky!", "Silo is hot!", "Cover your ears!", "Knock knock."};
     Side& s = side[0];
+    const float had = s.purse + (state == FIGHT ? 0.0f : 1e6f);
+    float spent = 0;
     if (state == FIGHT) s.purse += 1.4f * c.dt;
     for (size_t i = 0; i < bots.size(); ++i) {
         Bot& a = bots[i];
@@ -303,12 +326,12 @@ void War::updateCrew(Ctx& c, const Map& m) {
                 if (q.off <= 0) { q.off = 14; s.purse += 16; c.soundAt(SND_PICKUP, q.pos, 0.3f, 1.2f); }
                 a.job = 0;
             } else if (a.job >= 10) {
-                if (s.purse >= kMissileCost && launch(c, m, 0, a.job - 10, false, false)) { s.purse -= kMissileCost; a.speak(goes[c.rng->i(5)], 2.5f); }
+                if (s.purse >= kMissileCost && launch(c, m, 0, a.job - 10, false, false)) { s.purse -= kMissileCost; spent += kMissileCost; a.speak(goes[c.rng->i(5)], 2.5f); }
                 a.job = 0;
             }
             if (gun) {   // the gunner stays by the left gun
-                const vec3 post = m.marker("turret", 0)->pos;
-                if (xzDist(a.walk.pos, post) > 2.4f) a.walk.route(m, m.nav.nearest(flat(post) + vec3(-1.9f, 0, 0.6f)));
+                const vec3 stand = kMidBase + vec3(-3.4f, 0, -5.0f), post = a.eye;
+                if (xzDist(a.walk.pos, stand) > 2.4f) a.walk.route(m, m.nav.nearest(stand));
                 for (Rocket& r : rockets) if (r.team == 1 && r.t > r.life * 0.62f && r.t < r.life && (a.wait -= c.dt) < 0) {
                     a.wait = 0.9f;
                     const bool hit = c.rng->chance(0.10f);
@@ -319,6 +342,7 @@ void War::updateCrew(Ctx& c, const Map& m) {
                     f.col = kAmber;
                     fx.push_back(f);
                     c.soundAt(SND_ZAP, post, 0.4f, 1.3f);
+                    tracers.push_back({post, r.pos, kAmber, 0, 0.12f});
                     if (hit) { r.t = 1e9f; boom(c, r.pos, r.size * 2, kAmber, false, 0.5f); a.speak("Got one!", 2); }
                     break;
                 }
@@ -328,7 +352,7 @@ void War::updateCrew(Ctx& c, const Map& m) {
                 else {
                     int best = -1;
                     float near = 1e9f;
-                    for (size_t k = 0; k < cells.size(); ++k) { const float d = xzDist(cells[k].pos, a.walk.pos) + (k % 3 == i % 3 ? 0 : 8); if (cells[k].off <= 0 && d < near) { near = d; best = (int)k; } }
+                    for (size_t k = 0; k < cells.size() && k < (size_t)kCells; ++k) { const float d = xzDist(cells[k].pos, a.walk.pos) + (k % 3 == i % 3 ? 0 : 8); if (cells[k].off <= 0 && d < near) { near = d; best = (int)k; } }
                     if (best >= 0 && a.walk.route(m, m.nav.nearest(flat(cells[best].pos)))) a.job = 100 + best;
                 }
             }
@@ -340,6 +364,7 @@ void War::updateCrew(Ctx& c, const Map& m) {
         else a.step(c, m, look);
         c.dt = dt;
     }
+    if (state == FIGHT) side[1].purse += std::max(0.0f, s.purse + spent - had) + 0.6f * c.dt;   // over there they work just as hard as here
     if (state == FIGHT && t > s.nextHero && !hero) {   // nobody took the armour: one of the robots does
         s.nextHero = t + c.rng->range(80, 110);
         bool any = false;
@@ -349,12 +374,22 @@ void War::updateCrew(Ctx& c, const Map& m) {
 }
 void War::updateFoes(Ctx& c, const Map& m) {
     Side& s = side[1];
-    if ((s.nextShot -= c.dt) < 0) {
-        const bool nova = t > 60 && c.rng->chance(0.10f);
-        launch(c, m, 1, 0, nova, false);
-        s.nextShot = c.rng->range(9.5f, 15.0f) * (nova ? 1.6f : 1.0f);
-        if (!told[5]) { told[5] = true; c.tell("Incoming! Stand at a gun and hold the trigger to shoot it down", 6); c.sound(SND_ALARM, 0.6f); }
+    if ((s.nextShot -= c.dt) < 0 && s.purse >= s.price) {
+        const bool nova = s.price > kMissileCost;
+        s.nextShot = c.rng->range(0.5f, 2.2f);
+        const int from = c.rng->i(kSilos);
+        if (!launch(c, m, 1, from, nova, false)) return;
+        s.purse -= s.price;
+        s.price = t > 60 && c.rng->chance(0.10f) ? 150.0f : kMissileCost;
+        if (!told[5]) { told[5] = true; c.tell("Incoming! There are guns on the roofs: follow a ramp or a green pad up", 6); c.sound(SND_ALARM, 0.6f); }
         else if (nova) c.tell("NOVA MISSILE INCOMING", 3);
+    }
+    for (Rocket& r : rockets) if (r.team == 0 && r.t > r.life * 0.7f && r.t < r.life && c.rng->chance(c.dt * 0.07f)) {   // they shoot back at ours, too
+        const vec3 from = foeSiloAt(c.rng->i(kSilos));
+        tracers.push_back({from, r.pos, kTheirs, 0, 1.2f});
+        r.t = 1e9f;
+        boom(c, r.pos, r.size * 5, kTheirs, true, 0.3f);
+        break;
     }
     if (s.shield <= 0 && c.rng->chance(c.dt / 85)) { s.shield = 3; c.tell("They have raised a shield: it takes three hits", 4); }
     if (t > s.nextHero) {
@@ -425,6 +460,95 @@ void War::updateHeroes(Ctx& c, const Map& m) {
     }
     (void)m;
 }
+vec3 War::padThrow(const vec3& head, const vec3& roof) {
+    const float g = 9.8f, up = std::max(0.5f, roof.y + 0.6f - head.y) + 2.1f, vy = std::sqrt(2 * g * up), time = vy / g + std::sqrt(2 * 2.1f / g);
+    return {(roof.x - head.x) / time, vy, (roof.z - head.z) / time};
+}
+void War::track(Ctx& c) {
+    for (size_t i = 0; i < fires.size();) { if ((fires[i].t += c.dt) > 16) fires.erase(fires.begin() + i); else ++i; }
+    for (size_t i = 0; i < tracers.size();) { if ((tracers[i].t += c.dt) > 0.16f) { tracers[i] = tracers.back(); tracers.pop_back(); } else ++i; }
+}
+// what lies on the roofs. The grip takes one and the grip puts it down again; in between the hand is free to climb with
+void War::updateGuns(Ctx& c, const Map& m) {
+    static const char* const what[GUNS] = {"PULSE RIFLE: hold the trigger", "RAIL CANNON: one shot, one missile. It even reaches their world", "ROCKET LAUNCHER: fires at their world, 15 energy each"};
+    if (hero) return;
+    for (Gun& g : guns) {
+        g.cool = std::max(0.0f, g.cool - c.dt);
+        if (g.hand < 0) {
+            for (int h = 0; h < 2; ++h) {
+                bool full = false;
+                for (const Gun& q : guns) full |= q.hand == h;
+                if (full || !c.grab[h] || glm::length(c.hands[h].pos - g.pos) > 0.55f) continue;
+                g.hand = h;
+                c.grab[h] = false;
+                c.soundAt(SND_PICKUP, g.pos, 1, 0.8f);
+                c.buzz(h, 0.7f);
+                c.tell(std::string(what[g.kind]) + ". Grip again to put it down", 5);
+                break;
+            }
+            continue;
+        }
+        const int h = g.hand;
+        if (!c.hands[h].active) continue;
+        const vec3 dir = c.aim(h), from = c.hands[h].pos + dir * 0.42f;
+        g.pos = c.hands[h].pos;
+        if (c.grab[h]) {   // down it goes, to whatever is under it
+            CastHit q;
+            g.hand = -1;
+            c.grab[h] = false;
+            g.pos.y = m.bakeWorld.raycast(g.pos, -Y, 20, q) ? g.pos.y - q.distance + 0.16f : 0.3f;
+            g.yaw = std::atan2(-dir.x, -dir.z);
+            c.soundAt(SND_DROP, g.pos, 0.8f);
+            continue;
+        }
+        if (c.uiBusy || state != FIGHT || g.cool > 0 || !(g.kind == RIFLE ? c.hands[h].shooting() : c.pull[h])) continue;
+        if (g.kind == ROCKETS) {
+            g.cool = 1.4f;
+            if (energy < kRocketCost) { c.soundAt(SND_EMPTY, from, 0.8f); c.tell("The launcher needs 15 energy", 2); continue; }
+            if (glm::dot(dir, glm::normalize(foePos() - c.head)) < 0.75f) { c.soundAt(SND_EMPTY, from, 0.8f); c.tell("Aim the launcher at the other world", 2); continue; }
+            energy -= kRocketCost;
+            Rocket r;
+            r.from = r.pos = from;
+            r.to = c.rng->unit() * 20.0f;
+            r.life = 6;
+            r.size = 0.7f;
+            r.mine = true;
+            rockets.push_back(r);
+            c.soundAt(SND_LAUNCH, from, 0.9f, 1.5f);
+            c.buzz(h, 1);
+            continue;
+        }
+        const bool rail = g.kind == RAIL;
+        g.cool = rail ? 1.1f : 0.13f;
+        c.soundAt(rail ? SND_LASER : SND_ZAP, from, rail ? 1.0f : 0.5f, rail ? 0.6f : 1.2f + 0.1f * c.rng->f());
+        c.buzz(h, rail ? 1.0f : 0.35f);
+        vec3 end = from + dir * 200.0f;
+        CastHit wall;
+        const bool blocked = m.bakeWorld.raycast(from, dir, 120, wall);
+        const float reach = blocked ? wall.distance : 230.0f;
+        if (blocked) end = from + dir * wall.distance;
+        bool struck = false;
+        for (Rocket& r : rockets) {
+            const vec3 d = r.pos - from;
+            const float along = glm::dot(d, dir), off = glm::length(d - dir * along);
+            if (r.team != 1 || r.t >= r.life || along < 1 || along > reach || off > 1.4f + along * (rail ? 0.055f : 0.065f)) continue;
+            end = r.pos;
+            struck = true;
+            if (!c.rng->chance(rail ? (r.nova ? 0.6f : 1.0f) : r.nova ? 0.14f : 0.34f)) break;
+            down(c, r, 0.8f);
+            c.tell("Shot down!  +25 energy", 1.8f);
+            break;
+        }
+        if (!struck) for (Champion& q : heroes) { const vec3 d = q.pos - from; const float along = glm::dot(d, dir); if (q.team == 1 && along > 0 && along < reach && glm::length(d - dir * along) < 1.4f + along * 0.05f) { q.hp -= rail ? 20.0f : 2.4f; q.stun = 0.15f; end = q.pos; struck = true; break; } }
+        if (rail && !struck && !blocked) {
+            const vec3 o = from - foePos();
+            const float b = glm::dot(o, dir), q = b * b - (glm::dot(o, o) - kPlanetR * kPlanetR);
+            if (q > 0 && b < 0) { end = from + dir * (-b - std::sqrt(q)); boom(c, end, 7, kOurs, true, 0.2f); dealt += 0.3f; hurt(c, 1, 0.3f); }
+        }
+        tracers.push_back({from, end, rail ? kOurs : kGreen, 0, rail ? 0.16f : 0.05f});
+        if (state != FIGHT) return;
+    }
+}
 void War::panels(Ctx& c, const Map& m) {
     Ui& ui = *c.ui;
     Builder& b = *c.panel;
@@ -480,7 +604,17 @@ void War::update(Ctx& c, const Map& m) {
     red = std::max(0.0f, red - c.dt * 0.9f);
     updateFlight(c, m);
     for (size_t i = 0; i < fx.size();) { fx[i].t += c.dt; if (fx[i].t >= fx[i].life) { fx[i] = fx.back(); fx.pop_back(); } else ++i; }
-    for (Debris& d : debris) { d.pos += d.vel * c.dt; d.spin += c.dt * 0.3f; d.hot = std::max(0.0f, d.hot - c.dt * 0.12f); }
+    track(c);
+    updateGuns(c, m);
+    for (int i = 0; i < m.markerCount("pad") && !fly.on; ++i) {   // green plates throw you onto the roof beside them
+        const vec3 p = m.marker("pad", i)->pos, to = m.marker("padto", i)->pos;
+        if (xzDist(p, c.head) > 0.75f || c.head.y - p.y > 1.4f || padT > 0) continue;
+        padT = 1.2f;
+        c.ev->push_back({GameEvent::Launch, 0, padThrow(c.head, to)});
+        c.sound(SND_LAUNCH, 0.6f, 1.8f);
+        c.buzz(-1, 0.9f);
+    }
+    padT = std::max(0.0f, padT - c.dt);
     if (state == INTRO) {
         updateCrew(c, m);
         base = kGap / kTime;
@@ -494,7 +628,7 @@ void War::update(Ctx& c, const Map& m) {
         if (cue == 3 && t > 8.6f) { ++cue; c.sound(SND_SIREN, 0.7f, 0.8f); c.banner(std::string(kWorldNames[home]) + "  VS  " + (home == foe ? std::string(kWorldNames[foe]) + " II" : std::string(kWorldNames[foe])), "stop the incursion. any way you can.", 5, kAmber); }
         if (cue == 4 && t > 11.7f) { ++cue; c.sound(SND_BOOM, 0.7f, 0.7f); flash = std::max(flash, 0.35f); c.shake = std::max(c.shake, 0.8f); }
         if (out > 0 && out < 1) c.shake = std::max(c.shake, 0.30f * std::sin(out * 3.14159f));
-        if (t > kIntro) { gap = kGap; state = FIGHT; c.sound(SND_GO, 0.9f); c.tell("Launch missiles from a silo, or push it away as the hero. Blue cells are energy.", 7); }
+        if (t > kIntro) { gap = kGap; state = FIGHT; c.sound(SND_GO, 0.9f); c.tell("Find a gun on the roofs, launch missiles from the silos on the square, or become the hero.", 8); }
         panels(c, m);
         return;
     }
@@ -503,9 +637,13 @@ void War::update(Ctx& c, const Map& m) {
         updateCrew(c, m);
         updateHeroes(c, m);
         if (how == STOPPED) { gap += (4 + endT * 9) * c.dt; }
-        else if (how == BOTH_LOST) c.shake = std::max(c.shake, 1.5f * std::max(0.0f, 1 - endT / 6));
-        else if (how == WE_LOST) c.shake = std::max(c.shake, 1.8f * std::max(0.0f, 1 - endT / 7));
-        if (endT > 10) c.go = Z_STAGE;
+        else if (how == BOTH_LOST || how == WE_LOST) {
+            if (how == BOTH_LOST) gap -= 7.0f * c.dt;   // they go on, into each other
+            c.shake = std::max(c.shake, 1.0f + 0.8f * std::min(1.0f, endT / 3));
+            if ((sound -= c.dt) < 0) { sound = 0.8f; c.sound(SND_RUMBLE, 1, 0.55f + 0.2f * c.rng->f()); c.sound(c.rng->chance(0.5f) ? SND_CRACK : SND_BOOM, 0.8f, 0.4f + 0.2f * c.rng->f()); c.buzz(-1, 0.8f); }
+            if (endT > kSeen) { c.go = Z_ORBIT; return; }   // the rest is seen from outside
+        } else if (how == WE_WON && endT - c.dt < cosmos::kBurst && endT >= cosmos::kBurst) { flash = 1; c.shake = 1.2f; c.sound(SND_BOOM, 1, 0.45f); }
+        if (endT > 12) c.go = Z_STAGE;
         return;
     }
     if (broke >= 0) { const int k = broke; broke = -1; side[k].hp = 0.01f; hurt(c, k, 1); return; }
@@ -522,7 +660,7 @@ void War::update(Ctx& c, const Map& m) {
     // ---- the guns: stand at one, aim, hold the trigger
     turret = -1;
     if (!hero && !c.uiBusy) for (int i = 0; i < 2; ++i) {
-        if (xzDist(m.marker("turret", i)->pos, c.head) > 1.7f) continue;
+        if (xzDist(m.marker("turret", i)->pos, c.head) > 1.7f || std::fabs(m.marker("turret", i)->pos.y - c.head.y) > 1.6f) continue;
         turret = i;
         const int h = c.hands[1].shooting() ? 1 : c.hands[0].shooting() ? 0 : -1;
         if ((turretT -= c.dt) < 0 && h >= 0) {
@@ -537,10 +675,7 @@ void War::update(Ctx& c, const Map& m) {
                 if (r.team != 1 || r.t >= r.life || along < 2 || along > 230 || off > 1.6f + along * 0.075f) continue;
                 beamEnd = r.pos;
                 if (!c.rng->chance(r.nova ? 0.22f : 0.45f)) break;
-                r.t = 1e9f;
-                ++stopped;
-                energy += 25;
-                boom(c, r.pos, r.size * 2.4f, kAmber, false, 0.8f);
+                down(c, r, 0.8f);
                 c.tell("Shot down!  +25 energy", 1.8f);
                 break;
             }
@@ -594,6 +729,12 @@ void War::draw(const Ctx& c, const Map& m, SceneFrame& s, Builder& b) const {
     // ---- the other world
     const vec3 fc = foePos(), sun = sky.sun, fn = glm::normalize(kMidBase - fc), fb = fc + fn * kPlanetR;
     const float ps = cosmos::seen(eye, fc).k;
+    // the sky is drawn nearer and smaller than it is. What flies between here and the other world has to stay in front of it
+    const float sky1 = std::max(1.0f, glm::length(fc - eye) - kPlanetR), sky2 = ps * sky1, sky0 = std::min(40.0f, sky2 * 0.5f);
+    auto air = [&](const vec3& p) {
+        const float d = glm::length(p - eye);
+        return cosmos::seenWith(eye, p, d < sky0 ? 1.0f : d > sky1 ? ps : (sky0 + (d - sky0) * (sky2 - sky0) / (sky1 - sky0)) / d);
+    };
     const bool gone = state == END && (how == WE_WON || how == BOTH_LOST), homeGone = state == END && (how == WE_LOST || how == BOTH_LOST);
     if (!gone) {
         cosmos::PlanetDraw d;
@@ -622,13 +763,13 @@ void War::draw(const Ctx& c, const Map& m, SceneFrame& s, Builder& b) const {
             b.decal(cosmos::seenWith(eye, at - pn * 5.0f, ps).pos, pn, Y, R * 5.0f * open, R * 5.0f * open, D_SOFT, {1.0f, 0.42f, 0.10f}, 0.40f * open, 3, 2);   // behind it: only what shines past the ring
             s.lights[3] = DynLight();
             s.lights[3].pos = kMidBase + vec3(0, 26, -26);
-            s.lights[3].radius = 90;
+            s.lights[3].radius = 110;
             s.lights[3].color = {1.0f, 0.50f, 0.18f};
             s.lights[3].intensity = 420 * open * (0.92f + 0.08f * std::sin(c.time * 23));
         } else if (near > 0.3f) {
             s.lights[3] = DynLight();
             s.lights[3].pos = kMidBase + vec3(0, 26, -26);
-            s.lights[3].radius = 90;
+            s.lights[3].radius = 110;
             s.lights[3].color = {1.0f, 0.30f, 0.09f};
             s.lights[3].intensity = 620 * smooth01((near - 0.3f) / 0.7f) * (0.90f + 0.10f * std::sin(c.time * 9));
         }
@@ -643,11 +784,19 @@ void War::draw(const Ctx& c, const Map& m, SceneFrame& s, Builder& b) const {
             if (near > 0.45f) b.cyl(e0.pos, e1.pos, w * ps, w * ps * 0.7f, 5, Mat(M_PANEL, vec3(0.30f, 0.29f, 0.30f), 0.2f, 1, 0.05f), false);   // too small to see from far away
             if (glow > 0.35f && near > 0.2f) b.billboard(cosmos::seenWith(eye, q + n * h * 0.8f, ps).pos, eye, 1.7f * ps, D_SOFT, lit, 0.55f * smooth01((near - 0.2f) * 4), 3);
         }
-        for (int i = 0; i < 3; ++i) {   // their silos
-            const float a = i * 2.094f + 0.5f;
-            const vec3 n = glm::normalize(fn * kPlanetR + (u * std::cos(a) + v * std::sin(a)) * 15.0f);
-            const Seen e = cosmos::seenWith(eye, fc + n * (kPlanetR + 1), ps);
+        for (int i = 0; i < kSilos; ++i) {   // their silos: as busy as yours
+            const vec3 at = foeSiloAt(i), n = glm::normalize(at - fc);
+            const Seen e = cosmos::seenWith(eye, at, ps);
+            const float up = foeSilo[i] > 0 ? std::max(0.0f, 1 - foeSilo[i] / 2.5f) : 1.0f, hot = foeSilo[i] > 0 ? std::min(1.0f, foeSilo[i] / 5) : 0.0f;
             b.billboard(e.pos, eye, 6.5f * ps, D_SOFT, kTheirs, 0.55f + 0.45f * std::sin(c.time * 3 + i * 2), 3);   // the warning lights round them
+            b.cyl(cosmos::seenWith(eye, at - n * 1.5f, ps).pos, cosmos::seenWith(eye, at + n * 1.0f, ps).pos, 3.4f * ps, 2.6f * ps, 14, Mat(M_CONCRETE, vec3(0.5f, 0.46f, 0.46f), 0, 1, 0.12f));
+            b.torus(cosmos::seenWith(eye, at + n * 1.1f, ps).pos, n, 2.0f * ps, 0.22f * ps, 20, 4, Glow(kTheirs, 2.8f));
+            if (up > 0.02f) {   // the next one, on its rails
+                const vec3 q = at + n * (-3.0f + 5.5f * smooth01(up));
+                b.cyl(cosmos::seenWith(eye, q, ps).pos, cosmos::seenWith(eye, q + n * 3.4f, ps).pos, 0.8f * ps, 0.8f * ps, 10, Mat(M_PANEL, vec3(0.88f), 0.3f, 1.2f, 0.15f));
+                b.cyl(cosmos::seenWith(eye, q + n * 3.4f, ps).pos, cosmos::seenWith(eye, q + n * 5.4f, ps).pos, 0.8f * ps, 0.05f * ps, 10, Glow(kTheirs, 1.8f), false);
+            }
+            if (hot > 0) for (int f = 0; f < 7; ++f) { const float w = std::fmod(c.time * 0.5f + f * 0.143f, 1.0f); b.billboard(cosmos::seenWith(eye, at + n * (2 + w * 16) + (u * std::sin(f * 2.4f) + v * std::cos(f * 2.4f)) * (1 + 4 * w), ps).pos, eye, (5 + w * 10) * ps, D_SOFT, glm::mix(vec3(1.0f, 0.6f, 0.25f), vec3(0.5f, 0.45f, 0.45f), std::min(1.0f, w * 2)), 0.55f * hot * (1 - w), 3); }
         }
         if (side[1].shield > 0) { cosmos::limb(b, eye, cosmos::seen(eye, fc).pos, kPlanetR * ps * 1.03f, 0.10f, kTheirs, fn, 1.0f); b.billboard(cosmos::seenWith(eye, fb + fn * 4.0f, ps).pos, eye, 150 * ps, D_HALO, kTheirs, 0.30f + 0.05f * std::sin(c.time * 5), 3); }
         // the air between them catches fire
@@ -666,7 +815,7 @@ void War::draw(const Ctx& c, const Map& m, SceneFrame& s, Builder& b) const {
             }
             Rng rk(5);
             for (int i = 0; i < 24; ++i) {   // the ground lets go
-                const float a = rk.range(0, 6.28f), r = rk.range(31, 60), sp = rk.range(0.4f, 1.4f), size = rk.range(0.2f, 1.1f);
+                const float a = rk.range(0, 6.28f), r = rk.range(12, kCity + 20), sp = rk.range(0.4f, 1.4f), size = rk.range(0.2f, 1.1f);
                 const float y = std::fmod(c.time * sp * 2 + i * 3.7f, 30.0f);
                 b.rock(kMidBase + vec3(std::sin(a) * r, y - 4, std::cos(a) * r), vec3(size * k), rk.next(), Mat(M_ROCK, vec3(0.4f, 0.32f, 0.3f), 0, 1, 0.1f), 1);
             }
@@ -683,7 +832,7 @@ void War::draw(const Ctx& c, const Map& m, SceneFrame& s, Builder& b) const {
         const float every = 7.0f - 3.5f * near, clock = c.time / every + i * 0.37f, k = (clock - std::floor(clock)) * every / 1.6f;
         if (k > 1 || i > 2 + near * 7) continue;
         Rng q((uint32_t)(i * 97 + (int)std::floor(clock) * 13 + 5));
-        const float a = q.range(0, 6.28f), r = q.range(45, 130), h = q.range(70, 120);
+        const float a = q.range(0, 6.28f), r = q.range(kCity + 10, 140), h = q.range(70, 120);
         const vec3 end = kMidBase + vec3(std::sin(a) * r, -6, std::cos(a) * r), from = end + glm::normalize(vec3(0, 1, -0.7f)) * h, p = glm::mix(from, end, k), d = glm::normalize(end - from);
         const Seen v = cosmos::seen(eye, p), tail = cosmos::seen(eye, p - d * 26.0f);
         cosmos::streak(b, eye, tail.pos, v.pos, 1.5f * v.k, {1.0f, 0.42f, 0.12f}, 0.8f);
@@ -711,35 +860,99 @@ void War::draw(const Ctx& c, const Map& m, SceneFrame& s, Builder& b) const {
         d.relief = 0.05f;
         cosmos::planetTrue(b, d, sun);
     }
-    if (side[0].shield > 0) cosmos::shield(b, eye, kMidBase - Y * 4.0f, kBase + 5, kOurs, 0.35f + 0.1f * side[0].shield, c.time);
+    if (side[0].shield > 0) cosmos::shield(b, eye, kMidBase - Y * 6.0f, kCity + 4, kOurs, 0.35f + 0.1f * side[0].shield, c.time);
 
     // ---- everything in the air
     for (const Rocket& r : rockets) {
         if (r.t > 1e8f) continue;
-        const Seen v = cosmos::seen(eye, r.pos);
+        const Seen v = air(r.pos);
         const float far = glm::length(r.pos - eye);
-        cosmos::missile(b, eye, v.pos, r.dir, r.size * v.k * (1 + far * 0.006f), teamCol(r.team), r.nova, c.time);
+        for (size_t i = 0; i + 1 < r.trail.size(); ++i) {   // smoke hangs where it flew
+            const float old = (float)(r.trail.size() - i) / 30;
+            const Seen s0 = air(r.trail[i]), s1 = air(r.trail[i + 1]);
+            const float wide = r.size * (1.6f + 4.6f * old) * s0.k * (1 + far * 0.008f);
+            cosmos::smoke(b, eye, s0.pos, s1.pos, wide, glm::mix(vec3(1.0f, 0.93f, 0.86f), vec3(0.46f, 0.43f, 0.46f), std::min(1.0f, old * 1.6f)), 0.95f * (1 - old * old));
+            if (old < 0.3f) cosmos::streak(b, eye, s0.pos, s1.pos, wide * 0.6f, {1.0f, 0.55f, 0.2f}, 1 - old / 0.3f);
+        }
+        cosmos::missile(b, eye, v.pos, r.dir, r.size * 1.5f * v.k * (1 + far * 0.010f), teamCol(r.team), r.nova, c.time);
         if (r.team == 1 && far < 220) {   // a mark to aim at
             const vec3 to = glm::normalize(eye - v.pos), sd = glm::normalize(glm::cross(Y, to)), up = glm::cross(to, sd);
-            const float w = 0.035f * glm::length(v.pos - eye);
-            for (int k = 0; k < 4; ++k) { const vec3 o = (k & 1 ? sd : -sd) * w + (k & 2 ? up : -up) * w; cosmos::streak(b, eye, v.pos + o, v.pos + o * 0.55f, w * 0.12f, kTheirs, 1); }
+            const float w = 0.045f * glm::length(v.pos - eye);
+            for (int k = 0; k < 4; ++k) { const vec3 o = (k & 1 ? sd : -sd) * w + (k & 2 ? up : -up) * w; cosmos::streak(b, eye, v.pos + o, v.pos + o * 0.55f, w * 0.22f, kTheirs, 1); }
         }
     }
     for (const Fx& f : fx) {
         const vec3 p = f.foe ? fc + f.pos : f.pos;
-        const Seen v = f.foe ? cosmos::seenWith(eye, p, ps) : cosmos::seen(eye, p);
+        const Seen v = f.foe ? cosmos::seenWith(eye, p, ps) : air(p);
         cosmos::blast(b, eye, v.pos, f.t / f.life, f.size * v.k, f.col);
     }
-    for (const Debris& d : debris) {
-        const Seen v = cosmos::seen(eye, d.pos);
-        if (glm::length(v.pos - eye) > 150) continue;
-        b.rock(v.pos, vec3(d.size * v.k, d.size * v.k * 0.8f, d.size * v.k * 0.9f), (uint32_t)(d.size * 1000), Mat(M_ROCK, vec3(0.45f, 0.32f, 0.28f), 0, 1, 0.9f * d.hot), 1);
-        if (d.hot > 0.05f) b.billboard(v.pos, eye, d.size * v.k * 4.5f, D_SOFT, {1.0f, 0.42f, 0.10f}, 0.6f * d.hot, 3);
+    for (const Fire& f : fires) {   // burning where one came down
+        const vec3 p = f.foe ? fc + f.pos : f.pos, up = f.foe ? glm::normalize(f.pos) : Y;
+        const float q = f.foe ? ps : air(p).k, S = f.foe ? 7.0f : 1.0f, fade = std::min(1.0f, (16 - f.t) / 5);
+        if (f.foe && gone) continue;
+        for (int i = 0; i < 5; ++i) { const float w = std::fmod(c.time * 1.1f + i * 0.2f, 1.0f); b.billboard(cosmos::seenWith(eye, p + up * (S * (0.15f + 1.3f * w)) + vec3(std::sin(i * 2.4f + c.time), 0, std::cos(i * 2.4f)) * (S * 0.35f), q).pos, eye, S * q * (1.1f - 0.7f * w), D_SOFT, glm::mix(vec3(1.0f, 0.75f, 0.35f), vec3(1.0f, 0.22f, 0.04f), w), 0.9f * (1 - w) * fade, 3); }
+        for (int i = 0; i < 4; ++i) { const float w = std::fmod(c.time * 0.22f + i * 0.25f, 1.0f); b.billboard(cosmos::seenWith(eye, p + up * (S * (1.2f + 6.0f * w)) + vec3(1.4f * w * S, 0, 0), q).pos, eye, S * q * (1.2f + 3.2f * w), D_SOFT, vec3(0.10f, 0.09f, 0.09f), 0.45f * (1 - w) * std::min(1.0f, w * 5) * fade, 2); }
     }
-    if (gone) { const Seen v = cosmos::seen(eye, fc); cosmos::blast(b, eye, v.pos, std::min(0.999f, endT / 5), 110 * v.k, {1.0f, 0.5f, 0.15f}); b.billboard(v.pos, eye, 330 * v.k * smooth01(endT / 4), D_HALO, {1.0f, 0.55f, 0.3f}, 0.7f * std::max(0.0f, 1 - endT / 9), 3); }
+    for (const Shot& q : tracers) {
+        const float k = 1 - q.t / 0.16f;
+        const Seen v = air(q.b);
+        cosmos::streak(b, eye, air(q.a).pos, v.pos, q.w, q.col, k);
+        cosmos::streak(b, eye, air(q.a).pos, v.pos, q.w * 0.35f, vec3(1), k);
+        b.billboard(v.pos, eye, q.w * 9, D_SOFT, q.col, k, 3);
+    }
+    // ---- the end of a world, or of two
+    if (gone || homeGone) {
+        const vec3 at = homePos() + kSkyDir * (kPlanetR + gap * 0.5f);
+        if (gone) {
+            cosmos::Breaking w;
+            w.pos = fc;
+            w.r = kPlanetR;
+            w.look = foe;
+            w.which = 1;
+            w.spin = 2.6f + c.time * 0.002f;
+            w.age = endT;
+            w.hit = how == BOTH_LOST ? -kSkyDir : fn;
+            w.through = &sky;
+            w.k = ps;
+            cosmos::breaking(b, eye, c.time, w, sun);
+        }
+        if (homeGone) {
+            cosmos::Breaking w;
+            w.pos = homePos();
+            w.r = kPlanetR;
+            w.look = home;
+            w.spin = -1.19f;
+            w.lying = w.hollow = true;
+            w.age = endT * 1.25f;
+            w.hit = kSkyDir;
+            w.spare = 0.80f;   // the plate under your feet
+            w.through = &sky;
+            cosmos::breaking(b, eye, c.time, w, sun);
+            Rng g(31);
+            for (int i = 0; i < 16; ++i) {   // and in the streets the ground opens
+                const float a = g.range(0, 6.28f), d = g.range(7, kCity - 8), at0 = g.range(0.2f, 3.2f), high = g.range(9, 24), age = endT - at0;
+                if (age < 0) continue;
+                const vec3 p = kMidBase + vec3(std::sin(a) * d, 0, std::cos(a) * d);
+                b.billboard(p + Y * 0.6f, eye, 7, D_SOFT, {1.0f, 0.40f, 0.10f}, 0.8f, 3);
+                for (int j = 0; j < 9; ++j) {
+                    const float q = std::fmod(age * 0.9f + j * 0.111f, 1.0f), y = high * 4 * q * (1 - q), side = q * (1.5f + j * 0.35f);
+                    if (age * 0.9f + j * 0.111f < 1.0f && q < j * 0.111f) continue;
+                    const vec3 o(std::sin(j * 2.4f + i) * side, y, std::cos(j * 2.4f + i) * side);
+                    cosmos::streak(b, eye, p + o * 0.93f, p + o, 0.7f, glm::mix(vec3(1.0f, 0.85f, 0.45f), vec3(1.0f, 0.25f, 0.04f), q), 1);
+                    if (j % 3 == 0) b.rock(p + o, vec3(0.35f + 0.1f * (j % 4)), (uint32_t)(i * 9 + j), Glow({1.0f, 0.36f, 0.08f}, 2.2f), 1);
+                }
+            }
+            s.lights[3] = DynLight();
+            s.lights[3].pos = kMidBase + vec3(0, 22, -20);
+            s.lights[3].radius = 100;
+            s.lights[3].color = {1.0f, 0.38f, 0.10f};
+            s.lights[3].intensity = 700 * smooth01(endT / 2) * (0.85f + 0.15f * std::sin(c.time * 17));
+        }
+        if (how == BOTH_LOST) cosmos::impact(b, eye, at, kSkyDir, kPlanetR, ps, endT);
+    }
     // ---- heroes
     for (const Champion& h : heroes) {
-        const Seen v = cosmos::seen(eye, h.pos);
+        const Seen v = air(h.pos);
         RigPose p;
         const vec3 dir = glm::length(h.vel) > 2 ? h.vel : h.aimAt - h.pos + vec3(0, 0, 0.01f), aim = h.aimAt - h.pos + vec3(0, 0.01f, 0);
         const float S = 2.2f * v.k;   // larger than life, so that you can see them up there
@@ -749,8 +962,8 @@ void War::draw(const Ctx& c, const Map& m, SceneFrame& s, Builder& b) const {
         const vec3 col = teamCol(h.team);
         b.billboard(v.pos, eye, S * 5, D_SOFT, col, 0.45f, 3);
         const vec3 fwd = glm::normalize(aim), hand = v.pos + fwd * (0.9f * S);
-        if (h.fire > 0) cosmos::beam(b, eye, hand, cosmos::seen(eye, h.aimAt).pos, 0.10f * S, h.team ? vec3(1.0f, 0.25f, 0.35f) : vec3(0.35f, 0.75f, 1.0f), c.time);
-        if (h.pushing) for (int i = 0; i < 5; ++i) { const float k = std::fmod(c.time * 0.8f + i * 0.2f, 1.0f); const Seen q = cosmos::seen(eye, h.pos + fwd * (3 + k * 50)); wave(b, q.pos, fwd, (4.5f + k * 20) * q.k, glm::mix(vec3(1), kGold, k), 0.75f * (1 - k)); }
+        if (h.fire > 0) cosmos::beam(b, eye, hand, air(h.aimAt).pos, 0.10f * S, h.team ? vec3(1.0f, 0.25f, 0.35f) : vec3(0.35f, 0.75f, 1.0f), c.time);
+        if (h.pushing) for (int i = 0; i < 5; ++i) { const float k = std::fmod(c.time * 0.8f + i * 0.2f, 1.0f); const Seen q = air(h.pos + fwd * (3 + k * 50)); wave(b, q.pos, fwd, (4.5f + k * 20) * q.k, glm::mix(vec3(1), kGold, k), 0.75f * (1 - k)); }
         if (glm::length(h.vel) > 5) for (int i = 0; i < 6; ++i) { const vec3 q = v.pos - glm::normalize(h.vel) * (S * (0.5f + i * 0.6f)); b.billboard(q, eye, S * (0.7f - i * 0.09f), D_SOFT, col, 0.6f - i * 0.09f, 3); }
         sign(b, eye, v.pos + Y * (1.1f * S), h.name, std::clamp(0.02f * glm::length(v.pos - eye), 0.05f, 1.2f), col, 1.6f);
     }
@@ -807,14 +1020,56 @@ void War::draw(const Ctx& c, const Map& m, SceneFrame& s, Builder& b) const {
         b.sphere(p, vec3(0.26f), Mat(M_METAL, vec3(0.4f, 0.44f, 0.52f), 0.6f, 1), 8, 12);
         const vec3 sd = glm::normalize(glm::cross(dir, Y));
         for (int e = -1; e <= 1; e += 2) { b.cyl(p + sd * (0.15f * e) + dir * 0.1f, p + sd * (0.15f * e) + dir * 1.15f, 0.065f, 0.045f, 10, Mat(M_METAL, vec3(0.22f, 0.24f, 0.3f), 0.7f, 1)); b.cyl(p + sd * (0.15f * e) + dir * 1.08f, p + sd * (0.15f * e) + dir * 1.17f, 0.055f, 0.055f, 10, Glow(kAmber, 2.4f)); }
-        if (turret == i && turretT > 0.06f) for (int e = -1; e <= 1; e += 2) cosmos::streak(b, eye, p + sd * (0.15f * e) + dir * 1.2f, cosmos::seen(eye, beamEnd).pos, 0.09f, kAmber, 1);
+        if (turret == i && turretT > 0.06f) for (int e = -1; e <= 1; e += 2) cosmos::streak(b, eye, p + sd * (0.15f * e) + dir * 1.2f, air(beamEnd).pos, 0.09f, kAmber, 1);
         if (turret != i && glm::length(p - eye) < 12) sign(b, eye, p + Y * 0.75f, "STAND HERE, HOLD TRIGGER", 0.09f, kAmber, 1.2f);
+    }
+    for (const Gun& g : guns) {   // the ones you can carry
+        const bool held = g.hand >= 0;
+        const float far = glm::length(g.pos - eye);
+        const vec3 col = g.kind == RIFLE ? kGreen : g.kind == RAIL ? kOurs : kAmber;
+        if (hero) continue;
+        if (!held) {   // a thin light over the roof says: here
+            b.billboard(g.pos, eye, 1.1f, D_SOFT, col, 0.6f, 3);
+            cosmos::streak(b, eye, g.pos, g.pos + Y * 16.0f, 0.22f + far * 0.004f, col, 0.55f + 0.2f * std::sin(c.time * 2 + g.home.x));
+            if (far < 7) sign(b, eye, g.pos + Y * 0.45f, g.kind == RIFLE ? "PULSE RIFLE  -  GRIP" : g.kind == RAIL ? "RAIL CANNON  -  GRIP" : "ROCKET LAUNCHER  -  GRIP", 0.08f, col, 1.4f);
+            if (far > 45) continue;
+        }
+        const glm::mat4 at = held ? glm::translate(glm::mat4(1), c.hands[g.hand].pos) * glm::mat4_cast(c.hands[g.hand].rot) * glm::rotate(glm::mat4(1), -0.336f, X) * glm::translate(glm::mat4(1), vec3(0, 0.02f, -0.10f)) * glm::scale(glm::mat4(1), vec3(1.7f)) : glm::translate(glm::mat4(1), g.pos + Y * (g.pos == g.home ? 0.05f * std::sin(c.time * 1.5f + g.home.z) : 0.0f)) * glm::rotate(glm::mat4(1), g.yaw + (g.pos == g.home ? c.time * 0.6f : 0.0f), Y) * glm::scale(glm::mat4(1), vec3(1.7f));
+        auto q = b.with(at);
+        const Mat steel(M_METAL, vec3(0.30f, 0.33f, 0.40f), 0.7f, 0.6f), pale(M_PANEL, vec3(0.80f, 0.82f, 0.86f), 0.4f, 0.5f);
+        const float kick = g.cool > 0 && held ? std::min(0.06f, g.cool * 0.08f) : 0.0f;
+        auto k = b.at({0, 0, kick});
+        b.box({0, -0.07f, 0.03f}, {0.018f, 0.055f, 0.026f}, steel, 0.008f);   // the grip
+        if (g.kind == RIFLE) {
+            b.box({0, 0.012f, -0.08f}, {0.030f, 0.036f, 0.15f}, pale, 0.012f);
+            b.cyl({0, 0.018f, -0.22f}, {0, 0.018f, -0.42f}, 0.016f, 0.013f, 10, steel);
+            for (int i = 0; i < 3; ++i) b.torus({0, 0.018f, -0.26f - i * 0.05f}, Z, 0.024f, 0.006f, 14, 4, Glow(col, 3));
+            b.box({0, 0.055f, -0.06f}, {0.008f, 0.010f, 0.07f}, steel, 0.003f);
+        } else if (g.kind == RAIL) {
+            b.box({0, 0.010f, -0.02f}, {0.034f, 0.042f, 0.12f}, steel, 0.012f);
+            for (int e = -1; e <= 1; e += 2) b.box({0, 0.012f + e * 0.022f, -0.34f}, {0.014f, 0.008f, 0.24f}, pale, 0.004f);
+            b.box({0, 0.012f, -0.34f}, {0.005f, 0.006f, 0.23f}, Glow(g.cool > 0 && held ? kTheirs : col, 3.2f), 0);
+            b.cyl({0, 0.075f, -0.06f}, {0, 0.075f, 0.08f}, 0.018f, 0.018f, 10, steel);
+            b.box({0, 0.045f, 0.12f}, {0.022f, 0.050f, 0.05f}, pale, 0.01f);
+        } else {
+            b.cyl({0, 0.045f, 0.20f}, {0, 0.045f, -0.36f}, 0.062f, 0.062f, 14, Mat(M_METAL, vec3(0.34f, 0.40f, 0.30f), 0.4f, 0.8f));
+            b.torus({0, 0.045f, -0.36f}, Z, 0.066f, 0.012f, 18, 5, Glow(col, 2.8f));
+            b.torus({0, 0.045f, 0.20f}, Z, 0.066f, 0.010f, 18, 5, steel);
+            b.cyl({0, 0.045f, -0.36f}, {0, 0.045f, -0.44f}, 0.045f, 0.0f, 12, Glow(kTheirs, 2.0f), false);
+            b.box({0, 0.12f, -0.10f}, {0.012f, 0.02f, 0.04f}, pale, 0.004f);
+        }
+    }
+    for (int i = 0; i < m.markerCount("pad"); ++i) {
+        const vec3 p = m.marker("pad", i)->pos;
+        if (glm::length(p - eye) > 40) continue;
+        for (int k = 0; k < 3; ++k) { const float w = std::fmod(c.time * 0.9f + k / 3.0f, 1.0f); b.torus(p + Y * (0.1f + w * 1.1f), Y, 0.60f - 0.15f * w, 0.012f, 24, 4, Glow(kGreen, 2.4f * (1 - w) + 0.6f)); }
+        b.billboard(p + Y * 0.3f, eye, 1.6f, D_SOFT, kGreen, 0.35f, 3);
     }
     // ---- your own powers
     if (hero && beaming) {
         const vec3 from = c.hands[1].pos + c.aim(1) * 0.12f;
         const vec3 col = c.save->suit == 1 ? vec3(0.80f, 0.35f, 1.0f) : c.save->suit == 2 ? vec3(1.0f, 0.72f, 0.20f) : vec3(0.30f, 0.78f, 1.0f);
-        cosmos::beam(b, eye, from, beaming == 1 ? cosmos::seenWith(eye, beamEnd, ps).pos : cosmos::seen(eye, beamEnd).pos, 0.055f, col, c.time);
+        cosmos::beam(b, eye, from, beaming == 1 ? cosmos::seenWith(eye, beamEnd, ps).pos : air(beamEnd).pos, 0.055f, col, c.time);
         s.lights[2] = DynLight();
         s.lights[2].pos = from;
         s.lights[2].radius = 7;
@@ -823,7 +1078,7 @@ void War::draw(const Ctx& c, const Map& m, SceneFrame& s, Builder& b) const {
     }
     if (hero && pushing > 0) {
         const vec3 mid = (c.hands[0].pos + c.hands[1].pos) * 0.5f, dir = glm::normalize(fc - mid);
-        for (int i = 0; i < 9; ++i) { const float k = std::fmod(c.time * 0.7f + i / 9.0f, 1.0f); const Seen q = cosmos::seen(eye, mid + dir * (0.6f + k * k * gap * 0.9f)); wave(b, q.pos, dir, (0.7f + k * 46) * q.k, glm::mix(vec3(1), kGold, std::min(1.0f, k * 2)), 0.65f * (1 - k * 0.75f)); }
+        for (int i = 0; i < 9; ++i) { const float k = std::fmod(c.time * 0.7f + i / 9.0f, 1.0f); const Seen q = air(mid + dir * (0.6f + k * k * gap * 0.9f)); wave(b, q.pos, dir, (0.7f + k * 46) * q.k, glm::mix(vec3(1), kGold, std::min(1.0f, k * 2)), 0.65f * (1 - k * 0.75f)); }
         for (int h = 0; h < 2; ++h) b.billboard(c.hands[h].pos + dir * 0.1f, eye, 0.5f, D_SOFT, kGold, 0.9f, 3);
         b.billboard(cosmos::seenWith(eye, fb, ps).pos, eye, 80 * ps, D_SOFT, kGold, 0.5f + 0.15f * std::sin(c.time * 9), 3);
     }
@@ -858,7 +1113,7 @@ void War::draw(const Ctx& c, const Map& m, SceneFrame& s, Builder& b) const {
         if (!hero) b.text("YOUR ENERGY " + std::to_string((int)energy), p - y * (0.78f * k), x, y, 0.28f * k, kOurs, 1.6f);
     };
     if (state != END) {
-        if (!hero || eye.y < 6) board(kMidBase + vec3(0, 9.0f, -27), X, glm::normalize(vec3(0, 1, 0.2f)), 1.9f);
+        if (!hero || eye.y < 6) { board(kMidBase + vec3(0, 9.0f, -27), X, glm::normalize(vec3(0, 1, 0.2f)), 1.9f); if (eye.z > kBaseMid + 22) board(kMidBase + vec3(0, 7.4f, 25.0f), X, Y, 0.85f); }   // and one at the end of the street you start in
         else { const vec3 f = c.gaze(), u = c.look * Y, r = glm::cross(f, u); board(eye + f * 2.2f - u * 0.80f, r, u, 0.17f); }
     }
     if (hero && state == FIGHT) {
@@ -868,7 +1123,7 @@ void War::draw(const Ctx& c, const Map& m, SceneFrame& s, Builder& b) const {
         else if (pushing <= 0 && beaming == 0) b.text(fly.cruise ? "A: STOP" : "A: FLY   TRIGGER: BEAM   BOTH GRIPS: PUSH", p - u * 0.065f, r, u, 0.034f, kGrey, 1.0f);
     }
     // ---- the light of the end
-    const float white = homeGone ? std::clamp(endT < 6 ? flash : (endT - 5) / 3, 0.0f, 1.0f) : flash * flash * 0.85f;
+    const float white = homeGone ? std::clamp(std::max(flash * flash, (endT - kSeen + 1.1f) / 0.9f), 0.0f, 1.0f) : flash * flash * 0.85f;
     if (white > 0.01f) { const vec3 f = c.gaze(), u = c.look * Y; whiteout(b, eye, f, u, homeGone ? vec3(1.0f, 0.75f, 0.55f) : vec3(1.0f, 0.95f, 0.88f), white * (homeGone ? 1.0f : 0.8f)); }
     if (red > 0.01f) { const vec3 f = c.gaze(), u = c.look * Y; for (int i = -1; i <= 1; i += 2) b.decal(eye + f * 0.2f, -f, u * (float)i, 0.9f, 0.9f, D_EDGE, {0.9f, 0.05f, 0.02f}, red * 0.6f, 2); }
 }

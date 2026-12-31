@@ -6,10 +6,11 @@
 #include <thread>
 #include <vector>
 
-// Decoded mono audio, 16-bit.
+// Decoded audio, 16-bit. The effects and the synthesised music are mono; a recording has two channels, one sample after the other.
 struct SoundData {
     std::vector<int16_t> pcm;
     int rate = 44100;
+    int channels = 1;
 };
 
 enum SoundId {
@@ -32,9 +33,10 @@ enum SoundId {
     SND_SPARKLE, SND_BOOM, SND_LAUNCH, SND_LASER, SND_ZAP,
     SND_COUNT
 };
-enum MusicId { MUS_NONE = -1, MUS_HUB = 0, MUS_BASE, MUS_HUNT, MUS_CHASE, MUS_BACKROOMS, MUS_GAMES, MUS_MONSTER, MUS_ARENA, MUS_MONK, MUS_NEXUS, MUS_RIFT, MUS_COUNT };
+enum MusicId { MUS_NONE = -1, MUS_HUB = 0, MUS_BASE, MUS_HUNT, MUS_CHASE, MUS_BACKROOMS, MUS_GAMES, MUS_MONSTER, MUS_ARENA, MUS_MONK, MUS_NEXUS, MUS_RIFT, MUS_INCURSION, MUS_COUNT };
 
 SoundData makeSfx(int id);       // the synthesised effects
+SoundData loadSong(const char* asset);   // an MP3 among the assets, its silent ends cut off so that it loops
 SoundData makeMusic(int id);     // the synthesised loops (a few seconds of CPU each: the app builds them on a background thread)
 
 // Mixer + output. On Android the output is an AAudio stream; elsewhere there is no device, but mix() still works
@@ -59,6 +61,8 @@ public:
     bool musicReady(int id) const { return id >= 0 && id < MUS_COUNT && musicReady_[id].load(); }
     int currentMusic() const { return wantMusic_; }
     bool soundReady(int id) const { return id >= 0 && id < SND_COUNT && !sounds_[id].pcm.empty(); }
+    double musicAt(int id) const { return id >= 0 && id < MUS_COUNT && musicReady_[id].load() ? tracks_[id].pos / tracks_[id].data.rate : -1; }   // seconds into it
+    double musicLength(int id) const { return id >= 0 && id < MUS_COUNT && musicReady_[id].load() ? (double)(tracks_[id].data.pcm.size() / tracks_[id].data.channels) / tracks_[id].data.rate : 0; }
     size_t activeVoices() const { return voices_.size(); }
 
 private:

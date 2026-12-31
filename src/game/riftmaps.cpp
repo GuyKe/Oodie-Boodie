@@ -181,6 +181,9 @@ void buildNexus(Map& m) {
     portalFrame(b, m.marker("incursion")->pos, 0, 2.9f, gold);
     portalFrame(b, m.marker("laststand")->pos, 1.31f, 2.3f, violet);
     portalFrame(b, m.marker("archive")->pos, 2.42f, 1.5f, {0.3f, 1.0f, 0.6f});
+    m.mark("sandbox", {44.0f, 0, 43.6f}, -2.33f);
+    portalFrame(b, m.marker("sandbox")->pos, -2.33f, 2.0f, {1.0f, 0.3f, 0.45f});
+    m.lampAt({43.0f, 1.6f, 42.6f}, {1.0f, 0.30f, 0.45f}, 4.4f, 11, 0.6f);
     m.lampAt({c.x, 1.9f, 23.0f}, gold, 9.0f, 16, 0.8f);
     m.lampAt({23.4f, 1.8f, 31.2f}, violet, 6.0f, 13, 0.7f);
     m.lampAt({25.4f, 1.3f, 43.8f}, {0.3f, 1.0f, 0.6f}, 2.6f, 9, 0.5f);
@@ -199,8 +202,8 @@ void buildNexus(Map& m) {
     crate(b, {43.5f, 0, 25.6f}, 0.4f, {0.7f, 0.5f, 0.7f}, {0.45f, 0.5f, 0.6f}, gold);
     crate(b, {44.9f, 0, 26.8f}, 0.9f, {0.8f, 0.85f, 0.6f}, {0.35f, 0.4f, 0.55f}, blue);
     crate(b, {43.9f, 1.0f, 25.8f}, 0.1f, {0.4f, 0.35f, 0.4f}, {0.5f, 0.4f, 0.3f}, gold);
-    crate(b, {42.6f, 0, 44.6f}, 2.3f, {0.9f, 0.45f, 0.6f}, {0.4f, 0.45f, 0.55f}, blue);
-    crate(b, {44.0f, 0, 43.4f}, 2.1f, {0.6f, 0.75f, 0.6f}, {0.5f, 0.42f, 0.35f}, gold);
+    crate(b, {24.4f, 0, 25.2f}, 2.3f, {0.9f, 0.45f, 0.6f}, {0.4f, 0.45f, 0.55f}, blue);
+    crate(b, {25.7f, 0, 23.9f}, 2.1f, {0.6f, 0.75f, 0.6f}, {0.5f, 0.42f, 0.35f}, gold);
     for (int i = 0; i < 4; ++i) {   // benches round the well
         auto q = b.at(polar(c, 0.785f + i * 1.5707963f, 5.2f), 0.785f + i * 1.5707963f);
         b.solid({0, 0.24f, 0}, {1.0f, 0.07f, 0.28f}, kPlate, 0.03f);
@@ -235,6 +238,49 @@ void buildNexus(Map& m) {
     rocks(m, c + vec3(12, 0, 0), 38, 62, 34, {0.3f, 0.7f, 1.0f}, 51);
     m.mark("spawn", {c.x, 0, 40.5f}, 3.1415926f);
     sunAndFill(m, c, glm::normalize(vec3(0.442f, 0.589f, 0.638f)), {1.0f, 0.93f, 0.82f}, 0.24f, {0.35f, 0.45f, 0.85f}, 0.13f);
+    m.finish();
+}
+
+// ---------------------------------------------------------------------------------------------- the sandbox: a balcony with a view
+void buildOrbit(Map& m) {
+    m.name = "Orbit Deck";
+    m.lightFile = "orbit.olv";
+    m.rng = Rng(9003);
+    m.fog = {0, 0, 0, 0};
+    m.exposure = 1.25f;
+    m.room("ORBIT DECK", 0, 0, 2 * Orbit::kMid, 2 * Orbit::kMid, 8, space(), true);
+    m.shell();
+    m.inRoom(0);
+    Builder& b = m.b;
+    const vec3 c(Orbit::kMid, 0, Orbit::kMid), rose(1.0f, 0.32f, 0.45f), amber(1.0f, 0.60f, 0.22f);
+    deck(m, c, Orbit::kDeckR, rose, {{3.1415926f, 1.0f}}, 7, 4.6f);   // no claws and no rail in front: that is where you look
+    for (int i = 0; i < 22; ++i) {   // glass instead
+        const float a = 3.1415926f + (i - 10.5f) * 0.0982f;
+        auto q = b.at(c, a);
+        b.box({0, 0.05f, Orbit::kDeckR - 0.02f}, {0.64f, 0.05f, 0.07f}, kGold, 0.015f);
+        b.box({0, 0.60f, Orbit::kDeckR - 0.02f}, {0.64f, 0.018f, 0.04f}, Glow(rose, 2.4f), 0);
+        b.cbox({0, 0.32f, Orbit::kDeckR}, {0.65f, 0.32f, 0.10f});
+        if (i % 3 == 0) b.box({0, 0.32f, Orbit::kDeckR - 0.02f}, {0.03f, 0.30f, 0.04f}, kHull, 0.01f);
+    }
+    m.mark("console", c + vec3(-4.9f, 1.32f, -2.6f), 1.02f);
+    { const Marker k = *m.marker("console"); auto q = b.at({k.pos.x, 0, k.pos.z}, k.yaw); for (int e = -1; e <= 1; e += 2) b.solid({e * 0.9f, 0.18f, -0.16f}, {0.30f, 0.18f, 0.18f}, kHull, 0.03f); b.box({0, 0.36f, -0.14f}, {1.35f, 0.03f, 0.06f}, Glow(amber, 2.4f), 0); }
+    m.lampAt(c + vec3(-3.4f, 2.0f, -1.6f), amber, 2.6f, 9, 0.4f);
+    for (int i = 0; i < 3; ++i) {   // seats, for a long evening
+        const float a = 3.1415926f + (i - 1) * 0.55f;
+        auto q = b.at(polar(c, a, 7.6f), a);
+        b.solid({0, 0.24f, 0}, {1.3f, 0.07f, 0.34f}, kPlate, 0.03f);
+        b.box({0, 0.165f, 0}, {1.25f, 0.012f, 0.30f}, Glow(rose, 2.2f), 0);
+        for (int e = -1; e <= 1; e += 2) b.box({e * 0.95f, 0.09f, 0}, {0.09f, 0.10f, 0.24f}, kGold, 0.02f);
+    }
+    crate(b, c + vec3(7.6f, 0, 2.2f), 0.5f, {0.8f, 0.5f, 0.6f}, {0.42f, 0.40f, 0.45f}, amber);
+    crate(b, c + vec3(8.6f, 0, 0.8f), 0.9f, {0.6f, 0.95f, 0.6f}, {0.35f, 0.33f, 0.40f}, rose);
+    for (int i = 0; i < 4; ++i) obelisk(b, polar(c, -1.35f + i * 0.9f, 10.6f), i, i % 2 ? amber : rose, 2.4f);
+    m.mark("back", c + vec3(0, 0, 9.4f), 3.1415926f);
+    portalFrame(b, m.marker("back")->pos, 3.1415926f, 1.7f, {0.3f, 0.7f, 1.0f});
+    m.lampAt(c + vec3(0, 1.5f, 8.0f), {0.3f, 0.7f, 1.0f}, 3.0f, 9, 0.5f);
+    rocks(m, c + Z * 22.0f, 34, 56, 18, {1.0f, 0.4f, 0.5f}, 91);
+    m.mark("spawn", c + vec3(0, 0, 3.0f), 3.1415926f);
+    sunAndFill(m, c, glm::normalize(vec3(0.442f, 0.589f, 0.638f)), {1.0f, 0.90f, 0.80f}, 0.22f, {0.60f, 0.35f, 0.55f}, 0.12f);
     m.finish();
 }
 
@@ -324,6 +370,216 @@ void house(Map& m, const vec3& p, float yaw, const vec3& half, const Skin& k, Rn
         }
     }
 }
+
+// ---- the city. Every other building has a way up outside: a ramp that winds round it from the street to the roof
+constexpr float kPitch = 10.6f, kLot = 3.2f, kStorey = 2.6f;   // from one street to the next; half a building; what the ramp climbs on each side
+void facade(Builder& b, float half, float y0, float y1, const Skin& k, Rng& g, bool shops, bool night) {   // glass and lit rooms on the four sides of a block
+    const int floors = std::max(1, (int)((y1 - y0) / 1.3f)), style = g.i(3);
+    const float step = (y1 - y0) / floors, w = half - 0.42f;
+    const Mat glass(M_PLAIN, night ? vec3(0.07f, 0.09f, 0.14f) : vec3(0.20f, 0.33f, 0.46f), 0.75f, 1), frame(M_METAL, vec3(0.20f, 0.21f, 0.25f), 0.4f, 1.6f);
+    const float share = night ? 0.50f : 0.26f, lit = night ? 1.0f : 0.72f;
+    static const vec3 cloths[5] = {{0.70f, 0.14f, 0.12f}, {0.12f, 0.36f, 0.62f}, {0.85f, 0.60f, 0.14f}, {0.14f, 0.45f, 0.26f}, {0.45f, 0.18f, 0.52f}};
+    for (int side = 0; side < 4; ++side) {
+        auto s = b.at({0, 0, 0}, side * 1.5707963f);
+        auto pane = [&](float x0, float x1, float lo, float hi, float out, const Mat& m) { b.quad({x0, lo, half + out}, {x1, lo, half + out}, {x1, hi, half + out}, {x0, hi, half + out}, m); };
+        for (int f = 0; f < floors; ++f) {
+            const float lo = y0 + f * step + 0.34f, hi = y0 + (f + 1) * step - 0.20f;
+            if (shops && f == 0) {   // a shop: dark glass, a warm room behind it, a cloth over it
+                const vec3 cloth = cloths[g.i(5)];
+                pane(-w, w, 0.12f, step - 0.36f, 0.008f, glass.dim(0.45f));
+                for (int i = 0; i < 3; ++i) if (g.f() < 0.8f) { const float x = -w + (i + 0.5f) * 2 * w / 3; pane(x - w * 0.27f, x + w * 0.27f, 0.42f, step - 0.44f, 0.012f, Glow(vec3(1.0f, 0.72f, 0.40f) * (0.55f * lit), 1.6f)); pane(x - w * 0.27f, x + w * 0.27f, 0.20f, 0.42f, 0.013f, Mat(M_WOOD, vec3(0.55f, 0.38f, 0.24f), 0, 0.6f, 0.2f)); }
+                for (int i = 0; i <= 3; ++i) { const float x = -w + i * 2 * w / 3; pane(x - 0.045f, x + 0.045f, 0.10f, step - 0.34f, 0.016f, frame); }
+                const float y = step - 0.36f, out = half + 0.42f;
+                b.quad({-w, y - 0.16f, out}, {w, y - 0.16f, out}, {w, y + 0.10f, half + 0.01f}, {-w, y + 0.10f, half + 0.01f}, Mat(M_FABRIC, cloth, 0, 0.6f, 0.05f));
+                b.quad({-w, y - 0.17f, half + 0.01f}, {w, y - 0.17f, half + 0.01f}, {w, y - 0.17f, out}, {-w, y - 0.17f, out}, Mat(M_FABRIC, cloth * 0.45f, 0, 0.6f));
+                b.quad({-w, y - 0.26f, out}, {w, y - 0.26f, out}, {w, y - 0.16f, out}, {-w, y - 0.16f, out}, Mat(M_FABRIC, vec3(0.90f, 0.88f, 0.82f), 0, 0.6f, 0.05f));
+                continue;
+            }
+            pane(-w, w, lo, hi, 0.008f, glass);
+            for (int i = 0; i < 5; ++i) {
+                const float luck = g.f(), tone = g.f(), x = -w + (i + 0.5f) * 2 * w / 5;
+                if (luck < share) pane(x - w * 0.17f, x + w * 0.17f, lo + 0.04f, hi - 0.04f, 0.012f, Glow((tone > 0.85f ? k.glow : glm::mix(vec3(1.0f, 0.66f, 0.32f), vec3(0.85f, 0.90f, 1.0f), tone * 0.8f)) * lit, 1.55f));
+            }
+            for (int i = 1; i < 5; ++i) { const float x = -w + i * 2 * w / 5; pane(x - 0.025f, x + 0.025f, lo, hi, 0.016f, frame); }
+            if (style == 0) b.quad({-half, hi + 0.02f, half + 0.07f}, {half, hi + 0.02f, half + 0.07f}, {half, hi + 0.12f, half + 0.02f}, {-half, hi + 0.12f, half + 0.02f}, frame);   // a line under every floor
+        }
+        if (style == 1) for (int i = 0; i <= 5; ++i) { const float x = -w + i * 2 * w / 5, lo = shops ? y0 + step : y0; b.box({x, (lo + y1) / 2, half + 0.05f}, {0.05f, (y1 - lo) / 2 - 0.03f, 0.05f}, k.plate.dim(0.8f), 0); }   // fins
+        if (style == 2) pane(-w * 0.9f, w * 0.9f, y1 - 0.10f, y1 - 0.05f, 0.02f, Glow(k.glow, 2.2f));
+    }
+}
+void rampUp(Builder& b, float half, int sides, const Skin& k) {   // winds round a building; the corner after the last side is level with the roof
+    const float mid = half + 0.62f, run = 2 * half, len = std::sqrt(run * run + kStorey * kStorey), tilt = std::atan2(kStorey, run);
+    const Mat tread(M_TREAD, vec3(0.62f, 0.64f, 0.70f), 0.4f, 1.0f);
+    for (int s = 0; s < sides; ++s) {
+        auto q = b.at({0, s * kStorey, 0}, s * 1.5707963f);
+        {
+            auto r = b.at({0, kStorey / 2, mid}, 0, 0, tilt);
+            b.box({0, -0.06f, 0}, {len / 2 + 0.03f, 0.06f, 0.60f}, tread, 0.01f, true);
+            b.box({0, 0.12f, 0.57f}, {len / 2, 0.12f, 0.035f}, k.plate.dim(0.7f), 0.01f, true);
+            b.box({0, 0.255f, 0.57f}, {len / 2, 0.018f, 0.045f}, Glow(k.glow, 2.4f), 0);
+        }
+        b.box({mid, kStorey - 0.06f, mid}, {0.62f, 0.06f, 0.62f}, tread, 0.01f, true);   // the landing on the corner
+        b.box({mid, kStorey + 0.12f, mid + 0.57f}, {0.62f, 0.12f, 0.035f}, k.plate.dim(0.7f), 0.01f, true);
+        if (s + 1 == sides) b.box({mid + 0.57f, kStorey + 0.12f, mid}, {0.035f, 0.12f, 0.62f}, k.plate.dim(0.7f), 0.01f, true);
+        const float post = (s + 1) * kStorey;
+        b.box({mid + 0.4f, kStorey - 0.12f - post / 2, mid + 0.4f}, {0.06f, post / 2, 0.06f}, kDark, 0);
+        b.cbox({mid + 0.4f, kStorey - 0.12f - post / 2, mid + 0.4f}, {0.06f, post / 2, 0.06f});
+    }
+}
+void city(Map& m, const vec3& c, const Skin& k, Rng& g, int look) {
+    Builder& b = m.b;
+    static const char* const signs[12] = {"BOLT COLA", "GEAR AND SON", "ROBO DINER", "HOTEL ORBIT", "PLANET NEWS", "FIX-IT", "OIL BAR", "THE WRENCH", "STAR BANK", "CIRCUIT CITY", "MOON MART", "TIN TAILOR"};
+    struct Lot { vec3 p; int sides; bool climb; };
+    std::vector<Lot> lots;
+    const Skin s = k;
+    const bool night = look == cosmos::LOOK_DARK || look == cosmos::LOOK_LAVA;
+    int sign = look * 3;
+    for (int i = -5; i < 5; ++i) for (int j = -5; j < 5; ++j) {
+        const vec3 at((i + 0.5f) * kPitch, 0, (j + 0.5f) * kPitch);
+        const vec3 a = glm::abs(at);
+        if (std::hypot(a.x + kLot + 1.3f, a.z + kLot + 1.3f) > kCity - 0.8f || std::hypot(std::max(0.0f, a.x - kLot - 1.3f), std::max(0.0f, a.z - kLot - 1.3f)) < kBase + 1.4f) continue;
+        lots.push_back({c + at, 1 + g.i(4), (i + j) % 2 == 0});
+    }
+    // two of them carry the heavy guns: the ones that look down on the silos
+    int heavy[2] = {-1, -1};
+    for (int e = 0; e < 2; ++e) { float near = 1e9f; for (size_t i = 0; i < lots.size(); ++i) { const float d = xzDist(lots[i].p, c + vec3(e ? 24.0f : -24.0f, 0, -27)); if (lots[i].climb && d < near) { near = d; heavy[e] = (int)i; } } lots[heavy[e]].sides = 3; }
+    for (size_t i = 0; i < lots.size(); ++i) {
+        const Lot& l = lots[i];
+        const float yaw = 1.5707963f * g.i(4), tone = g.range(0.72f, 1.12f);
+        auto q = b.at(l.p, yaw);
+        Mat wall = s.wall.dim(tone);
+        const float kind = g.f();
+        if (kind < 0.25f) wall = Mat(M_CONCRETE, s.tint * (1.2f * tone), 0, 3);
+        else if (kind < 0.55f) wall = Mat(M_BRICK, (look == cosmos::LOOK_EARTH ? vec3(0.85f, 0.62f, 0.52f) : s.tint * 1.3f) * tone, 0, 1.6f);
+        else if (kind < 0.70f) wall = Mat(M_PANEL, glm::mix(s.tint, vec3(0.80f, 0.74f, 0.62f), 0.6f) * tone, 0.2f, 2.2f);
+        const bool big = std::max(std::fabs(l.p.x - c.x), std::fabs(l.p.z - c.z)) > 40;
+        const float grow = g.f(), top = l.climb ? l.sides * kStorey : 7.0f + (big ? 10.0f : 6.0f) * grow;
+        b.box({0, 0.04f, 0}, {kLot + (l.climb ? 0.05f : 0.9f), 0.04f, kLot + (l.climb ? 0.05f : 0.9f)}, k.plate.dim(0.8f), 0.02f);   // the pavement
+        const float body = l.climb ? top : top * 0.62f;
+        b.solid({0, body / 2, 0}, {kLot, body / 2, kLot}, wall, 0.05f);
+        facade(b, kLot, 0, body, k, g, true, night);
+        for (int e = 0; e < 4; ++e) b.box({(e & 1 ? 1 : -1) * (kLot - 0.12f), body / 2, (e & 2 ? 1 : -1) * (kLot - 0.12f)}, {0.17f, body / 2 - 0.02f, 0.17f}, e % 3 ? kDark : k.plate.dim(0.7f), 0.03f);
+        if (!l.climb) {   // it steps back, and goes on
+            const float h2 = kLot * 0.70f, rest = top - body;
+            b.solid({0, body + rest / 2, 0}, {h2, rest / 2, h2}, wall.dim(0.92f), 0.05f);
+            facade(b, h2, body, top, k, g, false, night);
+            b.torus({0, body + 0.10f, 0}, Y, kLot * 0.92f, 0.04f, 4, 4, Glow(k.glow, 2.2f));
+            const int hat = g.i(3);
+            if (hat == 0) { b.cyl({0, top, 0}, {0, top + 3.4f, 0}, 0.10f, 0.02f, 6, kDark, false); b.sphere({0, top + 3.4f, 0}, vec3(0.13f), Glow({1.0f, 0.2f, 0.15f}, 4), 5, 6); b.torus({0, top + 1.6f, 0}, Y, 0.5f, 0.04f, 18, 4, Glow(k.glow, 2.6f)); }
+            else if (hat == 1) { b.box({0, top + 0.45f, 0}, {h2 * 0.55f, 0.45f, h2 * 0.55f}, kDark, 0.04f); b.box({0, top + 0.95f, 0}, {h2 * 0.58f, 0.05f, h2 * 0.58f}, Glow(k.glow, 2.4f), 0); }
+            else { b.lathe({0, top, 0}, {{h2 * 0.8f, 0}, {h2 * 0.75f, 0.5f}, {h2 * 0.45f, 1.1f}, {0, 1.35f}}, 20, k.plate); b.sphere({0, top + 1.5f, 0}, vec3(0.16f), Glow(k.glow, 3), 5, 8); }
+        } else {
+            rampUp(b, kLot, l.sides, k);
+            const vec3 roof(0, top, 0);
+            b.box(roof + Y * 0.012f, {kLot - 0.02f, 0.012f, kLot - 0.02f}, k.plate.dim(0.6f), 0);
+            for (int e = 0; e < 4; ++e) {   // a low edge, open where the ramp arrives
+                auto r = b.at(roof, e * 1.5707963f);
+                b.box({-0.35f, 0.13f, kLot - 0.10f}, {kLot - 0.55f, 0.13f, 0.10f}, k.plate.dim(0.75f), 0.02f, true);
+                b.box({-0.35f, 0.27f, kLot - 0.10f}, {kLot - 0.60f, 0.015f, 0.05f}, Glow(k.glow, 2.0f), 0);
+            }
+            const bool gun = (int)i == heavy[0] || (int)i == heavy[1];
+            const vec3 world = l.p + Y * top;
+            if (gun) {
+                b.lathe(roof, {{1.6f, 0}, {1.6f, 0.25f}, {1.3f, 0.4f}, {0, 0.4f}}, 28, kPlate);
+                for (int e = 0; e < 4; ++e) { auto r = b.at(roof, e * 0.785f); b.cbox({0, 0.2f, 0}, {0.6f, 0.2f, 1.4f}); }
+                b.torus(roof + Y * 0.38f, Y, 1.42f, 0.03f, 32, 5, Glow({1.0f, 0.35f, 0.2f}, 2.6f));
+                b.cyl(roof + Y * 0.4f, roof + Y * 1.0f, 0.28f, 0.18f, 12, kDark);
+                b.cbox(roof + Y * 0.7f, {0.2f, 0.3f, 0.2f});
+                m.mark("turret", world + Y * 1.15f, 3.1415926f);
+            } else {   // a stand for a gun you can carry
+                b.lathe(roof, {{0.62f, 0}, {0.62f, 0.10f}, {0.40f, 0.18f}, {0.30f, 0.42f}, {0.42f, 0.50f}, {0, 0.50f}}, 20, kHull);
+                b.cbox(roof + Y * 0.25f, {0.32f, 0.25f, 0.32f});
+                b.torus(roof + Y * 0.50f, Y, 0.40f, 0.02f, 24, 5, Glow(k.glow, 3));
+                m.mark("gun", world + Y * 0.86f, yaw);
+            }
+            m.mark("roof", world, (float)l.sides);
+            b.solid(roof + vec3(-2.1f, 0.30f, 1.9f), {0.55f, 0.30f, 0.40f}, kDark, 0.03f);   // machines that hum
+            b.box(roof + vec3(-2.1f, 0.62f, 1.9f), {0.42f, 0.02f, 0.28f}, Mat(M_GRATE, vec3(0.5f), 0.5f, 0.6f), 0);
+            b.solid(roof + vec3(-2.0f, 0.45f, -2.1f), {0.35f, 0.45f, 0.35f}, Mat(M_CORRUGATED, vec3(0.6f, 0.62f, 0.66f), 0.4f, 1), 0.03f);
+            m.lampAt(world + Y * 2.2f, glm::mix(k.glow, vec3(1, 0.9f, 0.75f), 0.6f), 1.6f, 7, 0.3f);
+        }
+        if (g.chance(0.6f)) {   // a name in lights, over the street towards the middle
+            const vec3 in = c - l.p;
+            const float face = std::fabs(in.x) > std::fabs(in.z) ? (in.x > 0 ? 1.5707963f : -1.5707963f) : in.z > 0 ? 0.0f : 3.1415926f;
+            auto r = b.at({0, 0, 0}, face - yaw);
+            const vec3 col = g.chance(0.5f) ? k.glow : g.chance(0.5f) ? vec3(1.0f, 0.35f, 0.55f) : vec3(1.0f, 0.75f, 0.3f);
+            const float y = l.climb ? std::min(top - 0.55f, 1.58f) : 3.2f, out = kLot + 0.05f;
+            b.box({0, y, out}, {2.2f, 0.30f, 0.04f}, Mat(M_PLAIN, vec3(0.03f, 0.03f, 0.05f)), 0.01f);
+            b.text(signs[sign++ % 12], {0, y, out + 0.05f}, X, Y, 0.30f, col, 2.6f);
+        }
+        if (l.climb && i % 3 == 0 && l.sides > 1) {   // a plate that throws you up there
+            const vec3 d(std::round(std::sin(yaw)), 0, std::round(std::cos(yaw))), p = l.p + d * (kLot + 2.35f);   // on the side where the ramp is still low
+            auto r = b.with(glm::inverse(b.xf));
+            b.lathe(p, {{0.80f, 0}, {0.80f, 0.05f}, {0.62f, 0.08f}, {0, 0.08f}}, 24, kDark);
+            b.torus(p + Y * 0.07f, Y, 0.66f, 0.03f, 28, 5, Glow({0.35f, 1.0f, 0.55f}, 3.2f));
+            m.mark("pad", p, 0);
+            m.mark("padto", l.p + d * (kLot - 1.3f) + Y * top, 0);
+        }
+    }
+    for (size_t i = 0; i < lots.size(); ++i) for (size_t j = i + 1; j < lots.size(); ++j) {   // bridges from roof to roof (diagonal neighbours carry ramps, so they are two streets away)
+        const vec3 d = lots[j].p - lots[i].p;
+        if (!lots[i].climb || !lots[j].climb || lots[i].sides != lots[j].sides || lots[i].sides < 2 || glm::length(d) > kPitch * 1.5f) continue;
+        const float y = lots[i].sides * kStorey, len = glm::length(d) / 2 - kLot * 1.05f;
+        auto q = b.at((lots[i].p + lots[j].p) * 0.5f + Y * y, std::atan2(d.x, d.z));
+        b.box({0, -0.05f, 0}, {0.70f, 0.05f, len}, Mat(M_GRATE, vec3(0.62f, 0.66f, 0.74f), 0.5f, 1.0f), 0.01f, true);
+        for (int e = -1; e <= 1; e += 2) { b.box({e * 0.70f, 0.10f, 0}, {0.04f, 0.13f, len - 1.5f}, kHull, 0.01f, true); b.box({e * 0.70f, 0.24f, 0}, {0.05f, 0.015f, len - 1.5f}, Glow(k.glow, 2.4f), 0); }   // no rail across the ramps
+    }
+    // the streets: lines, crossings, green in boxes, lamps, cars left where they stood
+    for (int i = -4; i <= 4; ++i) for (int j = -4; j <= 4; ++j) {
+        const vec3 x = c + vec3(i, 0, j) * kPitch;
+        const float d = xzDist(x, c);
+        if (d < kBase + 5 || d > kCity - 4) continue;
+        for (int e = 0; e < 2; ++e) for (int s2 = -3; s2 <= 3; ++s2) { const vec3 p = x + (e ? vec3(2.35f, 0.004f, s2 * 0.42f) : vec3(s2 * 0.42f, 0.004f, 2.35f)), h = e ? vec3(0.42f, 0, 0.13f) : vec3(0.13f, 0, 0.42f); b.quad(p + vec3(-h.x, 0, h.z), p + vec3(h.x, 0, h.z), p + vec3(h.x, 0, -h.z), p + vec3(-h.x, 0, -h.z), Mat(M_PLAIN, vec3(0.80f, 0.79f, 0.74f), 0, 1, 0.05f)); }
+    }
+    b.fine = true;
+    for (size_t i = 0; i < lots.size(); ++i) for (int e = 0; e < 4; ++e) {
+        if (lots[i].climb || g.f() > 0.55f) continue;
+        const vec3 p = lots[i].p + vec3(e & 1 ? 3.75f : -3.75f, 0, e & 2 ? 3.75f : -3.75f);
+        b.box(p + Y * 0.20f, {0.34f, 0.20f, 0.34f}, k.plate.dim(0.7f), 0.03f, true);
+        for (int s2 = 0; s2 < 3; ++s2) {
+            const float ox = g.range(-0.14f, 0.14f), oz = g.range(-0.14f, 0.14f), size = g.range(0.22f, 0.34f);
+            if (look == cosmos::LOOK_EARTH) b.rock(p + vec3(ox, 0.52f + s2 * 0.22f, oz), vec3(size), g.next(), Mat(M_SOIL, vec3(0.22f, 0.52f + 0.06f * s2, 0.17f), 0, 0.8f), 1);
+            else b.gem(p + vec3(ox, 0.62f + s2 * 0.08f, oz), size * 0.4f, size * 2.2f, 5, Glow(k.glow * 0.8f, 1.7f));
+        }
+    }
+    b.fine = false;
+    for (int i = -5; i <= 5; ++i) for (int e = 0; e < 2; ++e) for (float t = -kCity + 1; t < kCity - 1; t += 2.4f) {
+        const vec3 p = c + (e ? vec3(i * kPitch, 0, t) : vec3(t, 0, i * kPitch));
+        const float d = xzDist(p, c), off = std::fabs(std::remainder(t, kPitch));
+        if (d < kBase + 3.6f || d > kCity - 1.5f || off < 1.6f) continue;
+        b.box(p + Y * 0.004f, e ? vec3(0.05f, 0.003f, 0.55f) : vec3(0.55f, 0.003f, 0.05f), i == 0 ? Glow(k.glow, 1.7f) : Mat(M_PLAIN, vec3(0.85f, 0.80f, 0.62f), 0, 1, 0.25f), 0);
+    }
+    for (int i = -4; i <= 4; ++i) for (int j = -4; j <= 4; ++j) {
+        const vec3 p = c + vec3(i * kPitch + 1.55f, 0, j * kPitch + 1.55f);
+        const float d = xzDist(p, c);
+        if (d < kBase + 3 || d > kCity - 3 || (i + j) % 2) continue;
+        b.cyl(p, p + Y * 2.7f, 0.07f, 0.05f, 6, kDark);
+        b.cbox(p + Y * 1.3f, {0.06f, 1.3f, 0.06f});
+        b.box(p + vec3(-0.30f, 2.72f, -0.30f), {0.32f, 0.03f, 0.32f}, kDark, 0.01f);
+        b.box(p + vec3(-0.30f, 2.68f, -0.30f), {0.24f, 0.015f, 0.24f}, Glow({1.0f, 0.84f, 0.56f}, 3), 0);
+        if ((i - j) % 4 == 0) m.lampAt(p + vec3(-0.3f, 2.5f, -0.3f), {1.0f, 0.84f, 0.6f}, 2.6f, 9, 0.3f);
+    }
+    for (int i = 0, made = 0; i < 200 && made < 16; ++i) {
+        const int line = g.i(9) - 4;
+        const float t = g.range(-kCity + 6, kCity - 6), turn = g.range(-0.25f, 0.25f), lean = g.chance(0.5f) ? 1.35f : -1.35f;
+        const bool along = g.chance(0.5f);
+        const vec3 p = c + (along ? vec3(line * kPitch + lean, 0, t) : vec3(t, 0, line * kPitch + lean));
+        const float d = xzDist(p, c), off = std::fabs(std::remainder(t, kPitch));
+        if (d < kBase + 5 || d > kCity - 3 || off < 2.6f || off > 4.6f || (line == 0 && along)) continue;
+        bool close = false;
+        for (const Marker& q : m.markers) close |= (q.name == "car" || q.name == "pad") && xzDist(q.pos, p) < 2.6f;
+        if (close) continue;
+        ++made;
+        m.mark("car", p);
+        const float hue = g.f();
+        const vec3 col = hue < 0.25f ? vec3(0.75f, 0.16f, 0.14f) : hue < 0.5f ? vec3(0.16f, 0.36f, 0.75f) : hue < 0.75f ? vec3(0.85f, 0.66f, 0.18f) : vec3(0.70f, 0.72f, 0.76f);
+        auto q = b.at(p, (along ? 0.0f : 1.5707963f) + turn);
+        b.solid({0, 0.34f, 0}, {0.48f, 0.17f, 1.05f}, Mat(M_PLAIN, col, 0.5f, 1), 0.07f);
+        b.solid({0, 0.60f, -0.10f}, {0.40f, 0.14f, 0.55f}, Mat(M_PLAIN, vec3(0.05f, 0.07f, 0.10f), 0.7f, 1), 0.06f);
+        for (int e = 0; e < 4; ++e) b.cyl({(e & 1 ? 0.50f : -0.50f), 0.18f, (e & 2 ? 0.68f : -0.68f)}, {(e & 1 ? 0.38f : -0.38f), 0.18f, (e & 2 ? 0.68f : -0.68f)}, 0.18f, 0.18f, 10, Mat(M_RUBBER, vec3(0.12f), 0, 0.5f));
+        for (int e = -1; e <= 1; e += 2) { b.box({e * 0.32f, 0.36f, 1.055f}, {0.09f, 0.05f, 0.01f}, Glow({1.0f, 0.95f, 0.8f}, 3), 0); b.box({e * 0.32f, 0.36f, -1.055f}, {0.09f, 0.04f, 0.01f}, Glow({1.0f, 0.12f, 0.08f}, 2.6f), 0); }
+    }
+}
 }  // namespace
 
 void buildWorld(Map& m, int look) {
@@ -334,7 +590,8 @@ void buildWorld(Map& m, int look) {
     m.rng = Rng(7100 + look);
     m.fog = {0, 0, 0, 0};
     m.exposure = 1.2f;
-    m.room("BASE", 0, 0, 2 * kBaseMid, 2 * kBaseMid, 9, space(), true);
+    m.lightStep = 1.0f;
+    m.room("BASE", 0, 0, 2 * kBaseMid, 2 * kBaseMid, 18, space(), true);
     m.shell();
     m.inRoom(0);
     Builder& b = m.b;
@@ -346,6 +603,9 @@ void buildWorld(Map& m, int look) {
     ringFlat(b, c, 9, 17, 48, k.ground, true);
     ringFlat(b, c, 17, 19.2f, 48, k.plate, true);
     ringFlat(b, c, 19.2f, kBase + 0.6f, 56, k.ground, true);
+    ringFlat(b, c, kBase + 0.6f, kBase + 3.2f, 72, k.plate.dim(0.62f), true);   // the road round the square
+    ringFlat(b, c, kBase + 3.2f, kCity + 0.6f, 72, k.plate.dim(0.50f), true);
+    ringFlat(b, c + Y * 0.005f, kBase + 0.5f, kBase + 0.62f, 72, Glow(k.glow, 1.8f));
     ringFlat(b, c + Y * 0.005f, 8.8f, 9.0f, 56, kGold);
     ringFlat(b, c + Y * 0.005f, 17.0f, 17.1f, 64, Glow(k.glow, 2.0f));
     ringFlat(b, c + Y * 0.005f, 19.1f, 19.2f, 64, Glow(k.glow, 2.0f));
@@ -367,28 +627,36 @@ void buildWorld(Map& m, int look) {
         b.torus({0, 2.85f, 0.04f}, Z, 0.26f, 0.025f, 24, 5, Glow(k.glow, 2));
         b.gem({0, 2.85f, 0.045f}, 0.11f, 0.26f, 4, Glow({1.0f, 0.85f, 0.5f}, 2));
     }
-    constexpr int rings = 7, segs = 56;
+    constexpr int rings = 7, segs = 64;
     const float sunny = look == cosmos::LOOK_DARK ? 0.30f : look == cosmos::LOOK_LAVA ? 0.40f : 0.62f;   // out there the baked light has ended: it brings its own daylight
+    auto fall = [](float d) { return -(kPlanetR - std::sqrt(kPlanetR * kPlanetR - d * d)) * smooth01((d - kCity) / 34); };   // the city lies on a flat hill; from its edge the ground goes down to the curve of the planet
     vec3 hill[rings + 1][segs];
     for (int r = 0; r <= rings; ++r) for (int i = 0; i < segs; ++i) {
-        const float d = r == 0 ? kBase + 0.5f : kBase + 1.5f + std::pow((float)r / rings, 1.5f) * 52.0f, rough = r == 0 ? 0.0f : g.range(-0.5f, 1.0f) * std::min(1.0f, r * 0.4f) * (1.4f + r * 0.35f);
-        hill[r][i] = polar(c, kTau * i / segs, d, r == 0 ? 0.0f : -(kPlanetR - std::sqrt(kPlanetR * kPlanetR - d * d)) - 0.3f + rough);
+        const float d = r == 0 ? kCity + 0.5f : kCity + 1.5f + std::pow((float)r / rings, 1.3f) * 41.0f, rough = r == 0 ? 0.0f : g.range(-0.5f, 1.0f) * std::min(1.0f, r * 0.4f) * (1.4f + r * 0.35f);
+        hill[r][i] = polar(c, kTau * i / segs, d, r == 0 ? 0.0f : fall(d) - 0.3f + rough);
     }
     for (int r = 0; r < rings; ++r) for (int i = 0; i < segs; ++i) {
         const int j = (i + 1) % segs;
         const vec3 p[3] = {hill[r][i], hill[r + 1][i], hill[r + 1][j]}, q[3] = {hill[r][i], hill[r + 1][j], hill[r][j]};
         for (const vec3* t : {p, q}) { const vec3 n = glm::normalize(glm::cross(t[1] - t[0], t[2] - t[0])); const vec3 ns[3] = {n, n, n}; const vec2 uv[3] = {{t[0].x / 3, t[0].z / 3}, {t[1].x / 3, t[1].z / 3}, {t[2].x / 3, t[2].z / 3}}; Mat far = k.ground.dim(0.85f); far.glow = sunny * std::max(0.42f, glm::dot(n, glm::normalize(vec3(0.442f, 0.589f, 0.638f)))); b.tri(t, ns, uv, far); }
     }
-    // a parapet you can climb on but not fall over
-    for (int i = 0; i < 56; ++i) {
-        const float a = kTau * (i + 0.5f) / 56, w = kBase * kTau / 56 / 2 + 0.03f;
+    // a parapet round the city (who jumps over it is brought back)
+    for (int i = 0; i < 96; ++i) {
+        const float a = kTau * (i + 0.5f) / 96, w = kCity * kTau / 96 / 2 + 0.03f;
         auto q = b.at(c, a);
-        b.box({0, 0.42f, kBase + 0.2f}, {w, 0.42f, 0.30f}, k.wall.dim(0.8f), 0.05f);
-        b.box({0, 0.60f, kBase - 0.11f}, {w, 0.03f, 0.02f}, Glow(k.glow, 2.4f), 0);
-        b.cbox({0, 0.42f, kBase + 0.2f}, {w, 0.42f, 0.30f});
-        b.cbox({0, 5.0f, kBase + 1.2f}, {w, 5.0f, 0.4f});   // and this one is only felt
-        if (i % 7 == 0) { b.box({0, 0.95f, kBase + 0.2f}, {0.30f, 0.95f, 0.36f}, kHull, 0.05f); b.box({0, 1.6f, kBase - 0.17f}, {0.14f, 0.18f, 0.02f}, Glow({1.0f, 0.75f, 0.35f}, 3), 0); m.lampAt(polar(c, a, kBase - 1.2f, 2.2f), {1.0f, 0.80f, 0.55f}, 2.0f, 9, 0.3f); }
+        b.box({0, 0.42f, kCity + 0.2f}, {w, 0.42f, 0.30f}, k.wall.dim(0.8f), 0.05f);
+        b.box({0, 0.60f, kCity - 0.11f}, {w, 0.03f, 0.02f}, Glow(k.glow, 2.4f), 0);
+        b.cbox({0, 0.42f, kCity + 0.2f}, {w, 0.42f, 0.30f});
+        if (i % 8 == 0) { b.box({0, 0.95f, kCity + 0.2f}, {0.30f, 0.95f, 0.36f}, kHull, 0.05f); b.box({0, 1.6f, kCity - 0.17f}, {0.14f, 0.18f, 0.02f}, Glow({1.0f, 0.75f, 0.35f}, 3), 0); m.lampAt(polar(c, a, kCity - 1.2f, 2.2f), {1.0f, 0.80f, 0.55f}, 2.2f, 10, 0.3f); }
     }
+    for (int i = 0; i < 16; ++i) {   // lights round the square
+        const float a = kTau * (i + 0.5f) / 16;
+        auto q = b.at(polar(c, a, kBase + 0.1f), a);
+        b.solid({0, 0.95f, 0}, {0.13f, 0.95f, 0.13f}, kHull, 0.03f);
+        b.box({0, 1.96f, 0}, {0.20f, 0.07f, 0.20f}, Glow({1.0f, 0.80f, 0.48f}, 3), 0.02f);
+        if (i % 2) m.lampAt(polar(c, a, kBase - 0.8f, 2.0f), {1.0f, 0.80f, 0.55f}, 2.0f, 9, 0.3f);
+    }
+    city(m, c, k, g, look);
     // ---- three silos in the north, towards the other world
     for (int i = 0; i < kSilos; ++i) {
         const float a = 3.1415926f + (i - 1) * 0.62f;
@@ -435,16 +703,6 @@ void buildWorld(Map& m, int look) {
         m.mark("core", p + Y * 1.8f);
         m.lampAt(p + Y * 1.9f, k.glow, 5.0f, 12, 0.5f);
     }
-    // ---- two guns against what comes down
-    for (int e = -1; e <= 1; e += 2) {
-        const vec3 p = c + vec3(e * 9.0f, 0, -9.8f);
-        b.lathe(p, {{1.6f, 0}, {1.6f, 0.25f}, {1.3f, 0.4f}, {0, 0.4f}}, 28, kPlate);
-        for (int i = 0; i < 4; ++i) { auto q = b.at(p, i * 0.785f); b.cbox({0, 0.2f, 0}, {0.6f, 0.2f, 1.4f}); }
-        b.torus(p + Y * 0.38f, Y, 1.42f, 0.03f, 32, 5, Glow({1.0f, 0.35f, 0.2f}, 2.6f));
-        b.cyl(p + Y * 0.4f, p + Y * 1.0f, 0.28f, 0.18f, 12, kDark);
-        b.cbox(p + Y * 0.7f, {0.2f, 0.3f, 0.2f});
-        m.mark("turret", p + Y * 1.15f, 3.1415926f);
-    }
     // ---- the command dome in the south, behind where you arrive
     {
         const vec3 p = c + vec3(0, 0, 21.5f);
@@ -486,17 +744,21 @@ void buildWorld(Map& m, int look) {
     }
     // ---- the town beyond the wall, higher behind you than in front
     for (int i = 0; i < 64; ++i) {
-        const float a = kTau * i / 64 + g.range(-0.04f, 0.04f), south = 0.5f + 0.5f * std::cos(a), d = kBase + g.range(4.5f, 24);
+        const float a = kTau * i / 64 + g.range(-0.04f, 0.04f), south = 0.5f + 0.5f * std::cos(a), d = kCity + g.range(4.5f, 26);
         const float hx = g.range(1.0f, 2.4f), hy = g.range(1.4f, 3.4f), hs = g.range(1.0f, 7.0f), hz = g.range(1.0f, 2.4f);   // one at a time: compilers differ in the order of arguments
         const vec3 h(hx, hy + south * south * hs, hz);
-        const float drop = kPlanetR - std::sqrt(kPlanetR * kPlanetR - d * d);
         Skin lit = k;
         lit.wall.glow = sunny * 0.35f;
-        house(m, polar(c, a, d, -drop - 1.2f), a + g.range(-0.3f, 0.3f), h, lit, g, false);
+        house(m, polar(c, a, d, fall(d) - 1.2f), a + g.range(-0.3f, 0.3f), h, lit, g, false);
     }
     // where the energy cells lie
     for (int i = 0; i < kCells; ++i) { const float a = kTau * (i + 0.5f) / kCells; vec3 p = polar(c, a, i % 2 ? 18.1f : 13.6f, 0.45f); for (int s = 0; s < 40 && !free({p.x, 0, p.z}, 0.3f) && i % 2 == 0; ++s) p = polar(c, a + s * 0.05f, 13.6f, 0.45f); m.mark("cell", p); }
-    m.mark("spawn", c + vec3(0, 0, 7.0f), 3.1415926f);
+    for (int i = -5; i <= 5; ++i) for (int j = -5; j <= 5; ++j) {   // more of them at the crossings, for whoever goes exploring
+        const vec3 p = c + vec3(i, 0, j) * kPitch + Y * 0.45f;
+        const float d = xzDist(p, c);
+        if ((i + j) % 2 && d > kBase + 4 && d < kCity - 3) m.mark("cell", p);
+    }
+    m.mark("spawn", c + vec3(0, 0, 45.5f), 3.1415926f);
     sunAndFill(m, c, glm::normalize(vec3(0.442f, 0.589f, 0.638f)), k.sun, look == cosmos::LOOK_DARK ? 0.42f : look == cosmos::LOOK_LAVA ? 0.55f : 0.80f, k.fill, look == cosmos::LOOK_DARK ? 0.34f : 0.30f);
     m.finish();
 }

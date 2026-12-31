@@ -1,4 +1,4 @@
-// Offline lighting: direct light from every lamp with soft shadows plus three bounces, on a half-metre grid. Run with --bake-light.
+// Offline lighting: direct light from every lamp with soft shadows plus three bounces, on a grid of half a metre (or what the map asks for). Run with --bake-light.
 #include <atomic>
 #include <cstdio>
 #include <cstring>
@@ -30,7 +30,7 @@ void volumeShape(const Map& m, glm::ivec3& n, vec3& o) {
     float x0 = 1e9f, z0 = 1e9f, x1 = -1e9f, z1 = -1e9f, h = 0;
     for (const Room& r : m.rooms) { x0 = std::min(x0, r.r.x0); z0 = std::min(z0, r.r.z0); x1 = std::max(x1, r.r.x1); z1 = std::max(z1, r.r.z1); h = std::max(h, r.h); }
     o = {x0, 0.25f, z0};
-    n = {(int)((x1 - x0) * 2) + 1, (int)(h * 2), (int)((z1 - z0) * 2) + 1};
+    n = {(int)((x1 - x0) / m.lightStep) + 1, (int)(h / m.lightStep), (int)((z1 - z0) / m.lightStep) + 1};
 }
 }  // namespace
 
@@ -39,7 +39,7 @@ bool Map::bake(const std::string& file) {
     vec3 o;
     volumeShape(*this, n, o);
     const int N = n.x * n.y * n.z;
-    auto pos = [&](int i) { return o + vec3(i % n.x, (i / n.x) % n.y, i / (n.x * n.y)) * 0.5f; };
+    auto pos = [&](int i) { return o + vec3(i % n.x, (i / n.x) % n.y, i / (n.x * n.y)) * lightStep; };
     std::vector<uint8_t> ok(N, 0), out(N, 0);
     parallel(n.z, [&](int z) { for (int i = z * n.x * n.y; i < (z + 1) * n.x * n.y; ++i) { const vec3 p = pos(i); ok[i] = roomAt(p) >= 0 && !solidAt(p); const int r = roomAt(p - vec3(1e-3f, 0, 1e-3f)), q = roomAt(p + vec3(1e-3f, 0, 1e-3f)); out[i] = (r < 0 && q < 0); } });
     struct Cell { vec3 c{0}, d{0}; };
@@ -92,7 +92,7 @@ bool Map::bake(const std::string& file) {
                 CastHit h;
                 if (!bakeWorld.raycast(p, d, 14, h)) continue;
                 const vec3 nn = glm::dot(h.normal, d) > 0 ? -h.normal : h.normal;
-                const glm::ivec3 q = glm::ivec3(glm::round((h.point + nn * 0.3f - o) * 2.0f));
+                const glm::ivec3 q = glm::ivec3(glm::round((h.point + nn * (0.6f * lightStep) - o) / lightStep));
                 if (q.x < 0 || q.y < 0 || q.z < 0 || q.x >= n.x || q.y >= n.y || q.z >= n.z) continue;
                 const int j = (q.z * n.y + q.y) * n.x + q.x;
                 if (ok[j]) seen[(size_t)i * R + k] = j;
@@ -170,6 +170,7 @@ bool Map::loadLight(const Asset& a) {
     const size_t N = (size_t)n.x * n.y * n.z;
     light.n = n;
     light.origin = o;
+    light.step = lightStep;
     light.col.assign(N * 4, 0);
     light.dir.assign(N * 4, 128);
     const uint8_t *p = a.data + sizeof h, *e = a.data + a.size;
@@ -187,7 +188,7 @@ bool Map::loadLight(const Asset& a) {
 
 vec3 Map::lightAt(const vec3& p) const {
     if (light.col.empty()) return vec3(0.6f);
-    const glm::ivec3 g = glm::clamp(glm::ivec3(glm::round((p - light.origin) * 2.0f)), glm::ivec3(0), light.n - 1);
+    const glm::ivec3 g = glm::clamp(glm::ivec3(glm::round((p - light.origin) / light.step)), glm::ivec3(0), light.n - 1);
     const uint8_t* c = &light.col[(size_t)((g.z * light.n.y + g.y) * light.n.x + g.x) * 4];
     const vec3 q = vec3(c[0], c[1], c[2]) / 255.0f;
     return q * q * 4.0f;

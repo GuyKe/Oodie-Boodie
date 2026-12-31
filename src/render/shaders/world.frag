@@ -55,7 +55,8 @@ vec3 globe(int L, vec3 eye, float hot, vec3 sun) {
     vec3 puff = L == 1 ? vec3(0.20, 0.15, 0.13) : vec3(0.92);
     c = mix(c, puff * (vec3(0.012, 0.015, 0.024) + white * (0.10 + 0.55 * max(face, 0.0)) * day), clamp(cl * 1.15, 0.0, 0.96));
     // broken: scorched ground, then a red edge, and white heat only down in the middle
-    float rough = vCol.a + (stone - 1.0) * 0.16, some = step(0.02, vCol.a);
+    float veins = texture(uGlobeD, vec3(vUv * vec2(3.0, 2.0) + 0.31, 4.0)).r * 0.6 + texture(uGlobeD, vec3(vUv.yx * vec2(5.0, 11.0), 4.0)).r * 0.4;
+    float rough = vCol.a + (veins - 0.34) * 0.42 + (stone - 1.0) * 0.16 * mag, some = step(0.02, vCol.a);
     c = mix(c, c * 0.12, smoothstep(0.08, 0.42, rough) * some);
     c = mix(c, mix(vec3(0.85, 0.07, 0.005), vec3(3.4, 1.35, 0.30), smoothstep(0.62, 1.05, rough)), smoothstep(0.46, 0.66, rough) * some);
     // the air over it: thin when you look straight down, thick at the rim, and it carries daylight a little way into the night

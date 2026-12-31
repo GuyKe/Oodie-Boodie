@@ -1,6 +1,6 @@
 # Usage: cmake -DROOT=<assets dir> -DOUTPUT=<file.S> -P EmbedAssets.cmake
 # Writes an assembler file that pulls every asset in with .incbin plus a name table (works with GCC and Clang, x86-64 and arm64 ELF).
-file(GLOB_RECURSE FILES RELATIVE "${ROOT}" "${ROOT}/tex/*" "${ROOT}/models/*" "${ROOT}/light/*")
+file(GLOB_RECURSE FILES RELATIVE "${ROOT}" "${ROOT}/tex/*" "${ROOT}/models/*" "${ROOT}/light/*" "${ROOT}/music/*")
 list(SORT FILES)
 set(S ".section .rodata\n")
 set(T ".section .data.rel.ro,\"aw\"\n.balign 8\n.globl oodie_assets\noodie_assets:\n")

@@ -387,7 +387,7 @@ static void testRift() {
         bool on = true;
         for (const auto& a : s.g.rift().nexus.bots) on &= std::fabs(a.walk.pos.y) < 0.3f && s.g.map().nav.walkable(flat(a.walk.pos));
         check(on, "and none of them walks off the edge");
-        const std::pair<const char*, int> gates[3] = {{"incursion", Z_STAGE}, {"laststand", Z_CITY}, {"archive", Z_HUB}};
+        const std::pair<const char*, int> gates[4] = {{"incursion", Z_STAGE}, {"laststand", Z_CITY}, {"archive", Z_HUB}, {"sandbox", Z_ORBIT}};
         for (const auto& [name, zone] : gates) {
             s.g.travel(Z_NEXUS);
             s.step(90 * 2);
@@ -469,6 +469,7 @@ static void testRift() {
         int ends[5] = {}, home = 0;
         float shortest = 999, longest = 0;
         bool on = true;
+        int shots[2] = {};
         for (int k = 0; k < 8; ++k) {
             Sim s(90 + k);
             const int homes[4] = {0, 1, 2, 3}, foes[4] = {0, 2, 1, 0};
@@ -480,8 +481,8 @@ static void testRift() {
             ++ends[w.how];
             shortest = std::min(shortest, i / 30.0f);
             longest = std::max(longest, i / 30.0f);
-            for (int j = 0; j < 30 * 9; ++j) { s.step(1); if (j % 40 == 0) war.look(s); }
-            s.step(30 * 5);
+            for (int e = 0; e < 2; ++e) shots[e] += w.fired[e];
+            for (int j = 0; j < 30 * 26 && s.g.zone() != Z_STAGE; ++j) { s.step(1); if (j % 40 == 0) war.look(s); }
             home += s.g.zone() == Z_STAGE;
         }
         check(ends[W::NONE] == 0 && home == 8, "every match ends, and everybody goes back to the stage");
@@ -489,6 +490,101 @@ static void testRift() {
         check(shortest > 60 && longest < 400, "a match lasts between one and seven minutes (" + std::to_string((int)shortest) + " to " + std::to_string((int)longest) + " s)");
         std::printf("        without you: both saved %d, yours only %d, theirs only %d, both lost %d\n", ends[W::STOPPED], ends[W::WE_WON], ends[W::WE_LOST], ends[W::BOTH_LOST]);
         check(ends[W::STOPPED] + ends[W::WE_WON] < 8, "you are needed");
+        check(shots[1] > shots[0] * 0.8f && shots[1] < shots[0] * 1.6f && shots[1] > 8 * 8, "their silos are as busy as yours (" + std::to_string(shots[0]) + " missiles from you, " + std::to_string(shots[1]) + " from them)");
+    }
+    {   // the city: roofs, guns, plates that throw you
+        Sim s(91);
+        for (int z = Z_WORLD0; z < Z_WORLD0 + 4; ++z) {
+            const Map& m = s.g.map(z);
+            const vec3 mid(rift::kBaseMid, 0, rift::kBaseMid);
+            CollisionWorld w;
+            w.setMesh(m.b.cpos, m.b.cidx);
+            CastHit h;
+            const vec3 from = m.marker("spawn")->pos;
+            check(xzDist(from, mid) > rift::kBase + 8 && m.markerCount("gun") >= 6 && m.markerCount("turret") == 2, std::string(m.name) + ": you arrive among the buildings, with " + std::to_string(m.markerCount("gun")) + " guns on roofs");
+            bool high = true;
+            for (int i = 0; i < m.markerCount("gun"); ++i) { const vec3 p = m.marker("gun", i)->pos; high &= p.y > 2.5f && w.raycast(p, -Y, 1.2f, h) && xzDist(p, mid) > rift::kBase - 1; }
+            check(high, "  every one of them on a roof");
+            // every ramp: no step too high, room for your head, from the street to the roof
+            int bad = 0;
+            for (int i = 0; i < m.markerCount("roof"); ++i) {
+                const Marker& k = *m.marker("roof", i);
+                const int sides = (int)std::lround(k.yaw);
+                const float half = 3.2f, path = half + 0.62f;
+                bool ok = false;
+                for (int turn = 0; turn < 4 && !ok; ++turn) {
+                    float last = 0;
+                    ok = true;
+                    for (int e = 0; e < sides && ok; ++e) for (int q = 0; q <= 40 && ok; ++q) {
+                        const float a = (e + turn) * 1.5707963f, x = -path + 2 * path * q / 40;
+                        const vec3 at = flat(k.pos) + vec3(x * std::cos(a) + path * std::sin(a), 0, -x * std::sin(a) + path * std::cos(a));
+                        const bool hit = w.raycast(at + Y * (last + 0.9f), -Y, last + 1.2f, h);
+                        const float y = hit ? last + 0.9f - h.distance : -9;
+                        ok = hit && std::fabs(y - last) < 0.32f && !w.raycast(at + Y * (y + 0.05f), Y, 1.1f, h);
+                        last = y;
+                    }
+                    ok = ok && std::fabs(last - k.pos.y) < 0.35f;
+                }
+                bad += !ok;
+            }
+            check(bad == 0, "  " + std::to_string(m.markerCount("roof")) + " ramps lead from the street to a roof");
+            int up = 0;
+            for (int i = 0; i < m.markerCount("pad"); ++i) {   // with the real locomotion and the real walls
+                ArmLocomotion loco(&w);
+                const vec3 head(0, 0.75f, 0), hand[2] = {{-0.25f, 0.55f, -0.25f}, {0.25f, 0.55f, -0.25f}}, to = m.marker("padto", i)->pos;
+                loco.reset(head, hand, m.marker("pad", i)->pos + Y * 0.08f);
+                for (int q = 0; q < 10; ++q) loco.update(1 / 90.0f, head, hand);
+                loco.launch(W::padThrow(loco.headWorld(), to));
+                for (int q = 0; q < 90 * 4; ++q) loco.update(1 / 90.0f, head, hand);
+                up += loco.headWorld().y > to.y + 0.2f && xzDist(loco.headWorld(), to) < 3.5f;
+            }
+            check(m.markerCount("pad") > 0 && up == m.markerCount("pad"), "  " + std::to_string(up) + " of " + std::to_string(m.markerCount("pad")) + " plates throw you onto theirs");
+        }
+        start(s, 0, 0, 0);
+        W& w = s.g.rift().war;
+        for (auto& a : w.bots) a.purse = -9999;
+        w.side[0].purse = -9999;
+        w.side[1].nextShot = w.side[1].nextHero = 1e9f;
+        w.energy = 200;
+        int kinds = 0;
+        for (const W::Gun& g : w.guns) kinds |= 1 << g.kind;
+        check(kinds == 7 && w.guns.size() >= 6, "rifles, rail cannons and launchers");
+        auto aim = [&](const vec3& at) { s.look = glm::normalize(at - s.in.head); const vec3 a = glm::normalize(vec3(0, -0.35f, -1)), ax = glm::cross(a, s.look); for (int h = 0; h < 2; ++h) { s.in.hands[h].rot = glm::angleAxis(std::acos(glm::clamp(glm::dot(a, s.look), -1.0f, 1.0f)), glm::normalize(ax)); s.in.hands[h].pos = s.in.head + s.look * 0.45f + vec3(h ? 0.2f : -0.2f, -0.1f, 0); } };
+        auto grip = [&] { s.in.hands[1].squeeze = 1; s.step(2, false); s.in.hands[1].squeeze = 0; s.step(2, false); };
+        for (int kind = 0; kind < W::GUNS; ++kind) {
+            W::Gun* g = nullptr;
+            for (W::Gun& q : w.guns) if (q.kind == kind && !g) g = &q;
+            s.go(g->pos + vec3(0.6f, 0.4f, 0));
+            s.in.hands[1].pos = g->pos;
+            grip();
+            const bool held = g->hand == 1;
+            const vec3 base(rift::kBaseMid, 26, rift::kBaseMid);
+            s.go(base);
+            if (kind == W::ROCKETS) {
+                const float e = w.energy;
+                const size_t n = w.rockets.size();
+                aim(w.foePos());
+                s.in.hands[1].trigger = 1;
+                s.step(3, false);
+                s.in.hands[1].trigger = 0;
+                check(held && w.rockets.size() == n + 1 && w.energy < e - 10 && w.rockets.back().team == 0, "a launcher fires at their world");
+                w.rockets.clear();
+            } else {
+                w.stopped = 0;
+                for (int i = 0; i < 90 * 8 && w.stopped == 0; ++i) {
+                    if (w.rockets.empty()) { W::Rocket r; r.team = 1; r.from = w.foeBase() - w.foePos(); r.to = {rift::kBaseMid, 0, rift::kBaseMid}; r.from = vec3(0); r.t = 3; r.life = 11; r.pos = w.foeBase(); w.rockets.push_back(r); s.step(1, false); }
+                    if (!w.rockets.empty()) aim(w.rockets[0].pos);
+                    s.in.hands[1].trigger = i % 4 < 3 ? 1.0f : 0.0f;
+                    s.step(1, false);
+                }
+                s.in.hands[1].trigger = 0;
+                check(held && w.stopped == 1, kind == W::RIFLE ? "a rifle from a roof shoots missiles down" : "so does a rail cannon");
+                w.rockets.clear();
+            }
+            grip();
+            check(g->hand < 0, "  and it is put down again");
+        }
+        war.look(s);
     }
     {   // missiles and the shop
         Sim s(84);
@@ -594,7 +690,7 @@ static void testRift() {
         check(w.gap > gap && w.how == W::STOPPED, "both hands push the worlds apart until both are safe (" + std::to_string(i / 90) + " s)");
         check(s.g.save().incSaved == 1 && s.g.save().incursions == 1 && s.g.save().coins > 0, "and that is remembered, and paid");
         for (HandIn& h : s.in.hands) h.squeeze = 0;
-        s.step(90 * 13);
+        s.step(90 * 14);
         check(s.g.zone() == Z_STAGE && !s.g.flying(), "after which you walk again");
     }
     {   // each side's end
@@ -615,9 +711,94 @@ static void testRift() {
         w.side[1].nextHero = 1e9f;
         s.step(90);
         check(w.how == W::BOTH_LOST, "they touch: nobody is left");
-        for (int i = 0; i < 90 * 8; ++i) { s.step(1); if (i % 30 == 0) war.look(s); }
+        for (int i = 0; i < 90 * 8 && s.g.zone() != Z_ORBIT; ++i) { s.step(1); if (i % 30 == 0) war.look(s); }
+        const rift::Orbit& q = s.g.rift().orbit;
+        check(s.g.zone() == Z_ORBIT && q.replay == W::BOTH_LOST && q.w[0].look == 0, "and then you see it from outside");
+        bool both = false;
+        for (int i = 0; i < 90 * 30 && s.g.zone() == Z_ORBIT; ++i) { s.step(1); both |= q.w[0].age > cosmos::kBurst && q.w[1].age > cosmos::kBurst; if (i % 30 == 0) war.look(s); }
+        check(both, "both worlds burst, not just one");
+        check(s.g.zone() == Z_STAGE, "after that it is back to the stage");
+        bool song = false, none = false;
+        for (const GameEvent& e : s.seen) { song |= e.type == GameEvent::Music && e.id == MUS_INCURSION; none |= e.type == GameEvent::Music && e.id == MUS_NONE; }
+        check(song && !none, "your song plays through all of it");
     }
     war.report("the match");
+    std::printf("Sandbox\n");
+    Budget box;
+    {
+        Sim s(92);
+        s.g.travel(Z_ORBIT);
+        s.step(90 * 2);
+        rift::Orbit& q = s.g.rift().orbit;
+        auto run = [&](int n) { for (int i = 0; i < n; ++i) { s.step(1); if (i % 30 == 0) box.look(s); } };
+        check(q.w[0].on && q.w[1].on && q.crash < 0 && !q.replay, "two worlds hang in front of you");
+        run(90 * 5);
+        check(q.gap == rift::Orbit::kFarGap, "and nothing happens until you say so");
+        s.click("console", 0.98f, 0.62f);
+        check(q.pick[0] == 3 && q.w[0].look == 3, "you choose which worlds");
+        s.click("console", -0.94f, 0.15f);
+        check(q.rate > 0 && q.w[0].out < 0.1f, "START: they come out of their portals");
+        run(90 * 9);
+        check(q.gap < rift::Orbit::kFarGap - 10, "and fall towards each other");
+        s.click("console", 0.94f, 0.15f);
+        run(90 * 4);
+        check(q.rate < 0 && q.crash < 0, "PULL APART saves them");
+        s.click("console", -0.94f, -0.09f);
+        run(90 * 5);
+        check(q.crash >= 0 && q.w[0].age >= 0 && q.w[1].age >= 0, "CRASH NOW breaks both");
+        run(90 * 32);
+        check(!q.w[0].on && !q.w[1].on && q.crash < 0, "the sky clears");
+        s.click("console", 0, 0.15f);
+        check(q.w[2].on, "SEND ONE AT ME: here it comes");
+        float near = 1e9f;
+        for (int i = 0; i < 90 * 25 && q.w[2].age < 0 && q.w[2].on; ++i) { s.step(1); near = std::min(near, glm::length(q.w[2].pos - s.in.head)); if (i % 30 == 0) box.look(s); }
+        check(q.w[2].age >= 0 && near < rift::Orbit::kR + 30, "it breaks on the shield, " + std::to_string((int)(near - rift::Orbit::kR)) + " m from your nose");
+        run(90 * 30);
+        check(s.g.zone() == Z_ORBIT && !q.w[2].on, "and you are still there");
+        s.click("console", -0.94f, 0.15f);
+        run(90 * 5);
+        for (float x : {-0.94f, 0.0f, 0.94f}) s.click("console", x, -0.33f);
+        check(q.missiles && q.heroes && q.meteors, "missiles, heroes and meteors on top");
+        s.click("console", 0, -0.09f);
+        run(90 * 4);
+        check(q.w[0].age > 0 && q.w[1].age < 0, "BREAK LEFT breaks only that one");
+        s.click("console", 0, -0.57f);
+        check(q.speed > 1.5f, "time goes faster");
+        s.click("console", 0, -0.57f);
+        check(q.speed < 0.5f, "and slower");
+        s.click("console", 0, -0.57f);
+        s.click("console", 0.94f, -0.57f);
+        check(!q.w[0].on && !q.w[1].on && q.shots.empty(), "CLEAR");
+        s.click("console", -0.94f, 0.15f);
+        run(90 * 5);
+        q.rate = 0;
+        s.click("console", -0.94f, -0.57f);
+        s.go({30, 0.9f, 28});
+        s.in.a = true;
+        s.step(2);
+        s.in.a = false;
+        check(q.hero && s.g.flying(), "you may be the hero out there too");
+        auto face = [&](const vec3& at) { s.look = glm::normalize(at - s.in.head); const vec3 a = glm::normalize(vec3(0, -0.35f, -1)), ax = glm::cross(a, s.look); for (int h = 0; h < 2; ++h) { s.in.hands[h].rot = glm::angleAxis(std::acos(glm::clamp(glm::dot(a, s.look), -1.0f, 1.0f)), glm::normalize(ax)); s.in.hands[h].pos = s.in.head + s.look * 0.5f + vec3(h ? 0.25f : -0.25f, 0, 0); } };
+        for (int i = 0; i < 90 * 3; ++i) { face(q.mid()); s.step(1); }
+        s.in.hands[1].trigger = 1;
+        for (int i = 0; i < 90 * 14 && q.w[1].age < 0; ++i) { face(q.w[1].pos); s.step(1); if (i % 30 == 0) box.look(s); }
+        s.in.hands[1].trigger = 0;
+        check(q.w[1].age >= 0 && q.w[0].age < 0, "and burn a world to pieces");
+        s.g.travel(Z_ORBIT);
+        s.step(90 * 2);
+        check(!s.g.flying(), "a new visit starts on your feet");
+        walkThrough(s, "back");
+        check(s.g.zone() == Z_NEXUS, "the blue ring leads home");
+    }
+    box.report("the sandbox");
+    {   // the song itself
+        const SoundData d = loadSong("music/incursion.mp3");
+        const double secs = d.rate ? (double)d.pcm.size() / std::max(1, d.channels) / d.rate : 0;
+        double e = 0;
+        for (size_t i = 0; i < d.pcm.size(); i += 97) e += std::fabs((double)d.pcm[i]);
+        if (d.pcm.empty()) check(!makeMusic(MUS_INCURSION).pcm.empty(), "the song is not here: another piece plays instead");
+        else check(d.channels == 2 && secs > 99 && secs < 102 && e > 0, "the song is in the game, " + std::to_string((int)secs) + " seconds in stereo");
+    }
     std::printf("Last Stand\n");
     using G = rift::Siege;
     Budget city;

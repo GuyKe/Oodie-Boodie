@@ -94,7 +94,8 @@ void globe(MeshData& m, const vec3& c, float R, const Skin& s, const PlanetDraw&
         const float round = (float)lo / cols;
         v.uv = {(p.look == LOOK_EARTH ? 1 - round : round) + p.which * 0.37f, (float)la / rows};   // Earth is a real map: it must not be a mirror image
         const float crack = p.hurt > 0.02f ? std::clamp((s.crack[i] - (1 - p.hurt * 0.27f)) * 9 + 0.5f, 0.0f, 1.0f) : 0.0f;
-        v.color[3] = (uint8_t)(crack * 0.72f * 255.0f);
+        const float blow = p.scorch > 0.01f ? smooth01((glm::dot(n, p.hit) - 1 + 0.55f * p.scorch) * 2.6f) * p.scorch : 0.0f;
+        v.color[3] = (uint8_t)(std::max({crack * 0.72f, 0.85f * blow, p.molten > 0 ? 0.30f + 0.34f * p.molten + 0.42f * smooth01((s.crack[i] - 0.62f) * 3.2f) - 0.10f * smooth01((0.62f - s.crack[i]) * 3) : 0.0f}) * 255.0f);
         v.mat[0] = layerOf(p.look);
         v.mat[1] = 64;
         if (pictured(p.look)) {
@@ -271,6 +272,14 @@ void streak(Builder& b, const vec3& eye, const vec3& a, const vec3& c, float w, 
     const vec3 s = v * (w * 0.5f / l), e = d * 0.12f;   // the soft dot of the texture, drawn out
     const vec3 q[4] = {a - e - s, c + e - s, c + e + s, a - e + s};
     b.decalQuad(q, D_SOFT, col, alpha, 3);
+}
+void smoke(Builder& b, const vec3& eye, const vec3& a, const vec3& c, float w, const vec3& col, float alpha) {   // covers what is behind it, unlike a streak
+    const vec3 d = c - a, v = glm::cross(d, eye - (a + c) * 0.5f);
+    const float l = glm::length(v);
+    if (l < 1e-6f || alpha < 0.01f) return;
+    const vec3 s = v * (w * 0.5f / l), e = d * 0.9f;
+    const vec3 q[4] = {a - e - s, c + e - s, c + e + s, a - e + s};
+    b.decalQuad(q, D_SOFT, col, alpha, 2);
 }
 void beam(Builder& b, const vec3& eye, const vec3& a, const vec3& c, float w, const vec3& col, float t) {
     const float k = 0.85f + 0.15f * std::sin(t * 60);

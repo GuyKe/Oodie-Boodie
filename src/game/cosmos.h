@@ -39,11 +39,33 @@ struct PlanetDraw {
     float halo = 1;                         // how much of its air shines past its edge
     float heat = 0;                         // 0..1: the side towards you burns
     const SkyStyle* through = nullptr;      // seen through this air
+    float molten = 0;                       // 0..1: nothing but melted stone
+    glm::vec3 hit{0, 1, 0};                 // where something is about to strike it...
+    float scorch = 0;                       // ...and how much it burns there already
 };
 void limb(Builder& b, const glm::vec3& eye, const glm::vec3& c, float r, float thick, const glm::vec3& col, const glm::vec3& sun, float strength);   // air shining past the edge of a ball
 Seen planet(Builder& b, const glm::vec3& eye, float t, const PlanetDraw& p, const glm::vec3& sun);
 
 void planetTrue(Builder& b, const PlanetDraw& p, const glm::vec3& sun);   // at its real size and place: a world you are close to
+
+// The end of a world (crash.cpp). Its crust tears into plates, the ones by the blow first; `kBurst` seconds later (times `slow`) the inside goes too.
+constexpr float kBurst = 5.2f;
+struct Breaking {
+    bool small = false;                          // a little picture of it: fewer triangles
+    glm::vec3 pos{0};
+    float r = 10;
+    int look = LOOK_EARTH, which = 0;
+    float spin = 0, age = 0, slow = 1;
+    bool lying = false, hollow = false;     // hollow: only the plates
+    glm::vec3 hit{0, 1, 0};                 // towards what struck it
+    glm::vec3 spareAt{0, 1, 0};             // plates nearer than this to that direction (a cosine; -1: none) stay out of the picture: you stand on them
+    float spare = -1;
+    float k = 0;                            // how it is brought nearer (0: like any planet)
+    const SkyStyle* through = nullptr;
+};
+Seen breaking(Builder& b, const glm::vec3& eye, float t, const Breaking& w, const glm::vec3& sun);
+void impact(Builder& b, const glm::vec3& eye, const glm::vec3& mid, const glm::vec3& axis, float R, float k, float age, float slow = 1);   // what flies out from between two worlds
+void tide(Builder& b, const glm::vec3& eye, float t, const glm::vec3& p0, float r0, const glm::vec3& p1, float r1, float k, float amount);   // before that: each pulls at the other
 
 // A ring of sparks standing on the floor (its lowest part is cut off by it). `n` = the way it faces.
 struct PortalDraw {
@@ -56,6 +78,7 @@ struct PortalDraw {
 };
 void portal(Builder& b, const glm::vec3& eye, float t, const PortalDraw& p);
 
+void smoke(Builder& b, const glm::vec3& eye, const glm::vec3& a, const glm::vec3& c, float w, const glm::vec3& col, float alpha);
 void streak(Builder& b, const glm::vec3& eye, const glm::vec3& a, const glm::vec3& c, float w, const glm::vec3& col, float alpha);
 void beam(Builder& b, const glm::vec3& eye, const glm::vec3& a, const glm::vec3& c, float w, const glm::vec3& col, float t);
 void missile(Builder& b, const glm::vec3& eye, const glm::vec3& p, const glm::vec3& dir, float s, const glm::vec3& team, bool nova, float t);

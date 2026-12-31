@@ -45,7 +45,8 @@ bool Audio::init() {
 }
 
 void Audio::buildThread() {
-    for (int i = 0; i < MUS_COUNT && !quit_; ++i) {
+    for (int k = 0; k < MUS_COUNT && !quit_; ++k) {
+        const int i = (k + MUS_NEXUS) % MUS_COUNT;   // what the game starts with comes first, then the Incursion's song
         SoundData d = makeMusic(i);
         if (d.pcm.empty()) continue;
         tracks_[i].data = std::move(d);
@@ -82,6 +83,7 @@ void Audio::playMusic(int id, float fadeSeconds) {
     wantMusic_ = id;
     const float step = 1.0f / std::max(fadeSeconds * streamRate_, 1.0f);
     for (int i = 0; i < MUS_COUNT; ++i) {
+        if (i == id && i == MUS_INCURSION && tracks_[i].gain <= 0) tracks_[i].pos = 0;   // a song starts at its beginning
         tracks_[i].target = i == id ? 1.0f : 0.0f;
         tracks_[i].step = step;
     }
@@ -104,16 +106,17 @@ void Audio::mix(float* out, int frames, int outRate) {
         if (!musicReady_[t].load() || (tr.gain <= 0.0f && tr.target <= 0.0f)) continue;
         const std::vector<int16_t>& pcm = tr.data.pcm;
         const double inc = (double)tr.data.rate / outRate;
-        const size_t n = pcm.size();
+        const size_t ch = (size_t)tr.data.channels, n = pcm.size() / ch;
         for (int i = 0; i < frames; ++i) {
             if (tr.gain < tr.target) tr.gain = std::min(tr.gain + tr.step, tr.target);
             else if (tr.gain > tr.target) tr.gain = std::max(tr.gain - tr.step, tr.target);
             size_t i0 = (size_t)tr.pos;
             float frac = (float)(tr.pos - (double)i0);
             size_t i1 = i0 + 1 < n ? i0 + 1 : 0;
-            float s = (pcm[i0] + (pcm[i1] - pcm[i0]) * frac) * (1.0f / 32768.0f) * tr.gain * 0.6f * musicVol;
-            out[i * 2] += s;
-            out[i * 2 + 1] += s;
+            const float g = (1.0f / 32768.0f) * tr.gain * 0.6f * musicVol;
+            const int16_t *a = &pcm[i0 * ch], *b = &pcm[i1 * ch];
+            out[i * 2] += (a[0] + (b[0] - a[0]) * frac) * g;
+            out[i * 2 + 1] += (a[ch - 1] + (b[ch - 1] - a[ch - 1]) * frac) * g;
             tr.pos += inc;
             if (tr.pos >= (double)n) tr.pos -= (double)n;
         }

@@ -109,7 +109,7 @@ void Nexus::enter(Ctx& c, const Map& m) {
     nameBots(bots, 7, *c.rng);
     for (Bot& a : bots) { vec3 p = openSpot(m, *c.rng); if (xzDist(p, m.marker("spawn")->pos) < 3) p = {kDeckMid + 6, 0, kDeckMid - 4}; a.place(p, c.rng->range(0, 6.28f)); }
 }
-static bool through(const Marker& k, float r, const vec3& head) {   // the head goes through the ring
+bool through(const Marker& k, float r, const vec3& head) {   // the head goes through the ring
     const vec3 n(std::sin(k.yaw), 0, std::cos(k.yaw)), d = head - k.pos;
     return std::fabs(glm::dot(d, n)) < 0.34f && glm::length(d - n * glm::dot(d, n) - Y * (r * 0.7f)) < r * 0.95f;
 }
@@ -144,6 +144,7 @@ void Nexus::update(Ctx& c, const Map& m) {
         if (through(*m.marker("incursion"), 2.9f, c.head)) { c.sound(SND_SPARKLE, 1, 0.8f); c.go = Z_STAGE; }
         else if (through(*m.marker("laststand"), 2.3f, c.head)) { c.sound(SND_SPARKLE, 1, 0.7f); c.go = Z_CITY; }
         else if (through(*m.marker("archive"), 1.5f, c.head)) { c.sound(SND_SPARKLE, 1, 1.2f); c.go = Z_HUB; }
+        else if (through(*m.marker("sandbox"), 2.0f, c.head)) { c.sound(SND_SPARKLE, 1, 0.9f); c.go = Z_ORBIT; }
     }
     // ---- panels
     Ui& ui = *c.ui;
@@ -237,6 +238,15 @@ void Nexus::draw(const Ctx& c, const Map& m, SceneFrame& s, Builder& b) const {
     const Marker inc = ring("incursion", 2.9f, {1.0f, 0.80f, 0.42f}, {1.0f, 0.36f, 0.06f}, {0.16f, 0.07f, 0.015f}, 720, 0, 5.0f);
     const Marker lst = ring("laststand", 2.3f, {0.88f, 0.66f, 1.0f}, {0.55f, 0.12f, 1.0f}, {0.07f, 0.02f, 0.14f}, 300, 1, 3.6f);
     const Marker old = ring("archive", 1.5f, {0.65f, 1.0f, 0.8f}, {0.08f, 0.8f, 0.4f}, {0.01f, 0.08f, 0.05f}, 140, 2, 1.6f);
+    const Marker box = ring("sandbox", 2.0f, {1.0f, 0.72f, 0.80f}, {1.0f, 0.14f, 0.36f}, {0.12f, 0.02f, 0.05f}, 240, 3, 2.6f);
+    {   // a world in there that keeps falling apart
+        const vec3 pn(std::sin(box.yaw), 0, std::cos(box.yaw)), at = box.pos + Y * 1.75f + pn * 0.05f;
+        const float k = std::fmod(c.time, 11.0f);
+        if (glm::length(eye - at) < 26 && glm::dot(at - eye, c.gaze()) > 0) {
+            if (k < 3) { cosmos::PlanetDraw d; d.pos = at; d.r = 0.55f; d.look = cosmos::LOOK_EARTH; d.spin = c.time * 0.15f; d.detail = 3; d.halo = 0; d.hurt = k / 3; cosmos::planet(b, eye, c.time, d, glm::normalize(vec3(0.4f, 0.7f, 0.5f))); }
+            else { cosmos::Breaking d; d.small = true; d.pos = at; d.r = 0.55f * (1 - smooth01((k - 9.5f) / 1.5f)); d.look = cosmos::LOOK_EARTH; d.spin = c.time * 0.15f; d.age = (k - 3) * 0.8f; d.hit = glm::normalize(pn + Y * 0.4f); d.k = 1; if (d.r > 0.01f) cosmos::breaking(b, eye, c.time, d, glm::normalize(vec3(0.4f, 0.7f, 0.5f))); }
+        }
+    }
     for (int e = -1; e <= 1; e += 2) {   // behind the ring: the two worlds, closing in
         cosmos::PlanetDraw d;
         const float gap = 0.62f + 0.10f * std::sin(c.time * 0.5f);
@@ -255,6 +265,7 @@ void Nexus::draw(const Ctx& c, const Map& m, SceneFrame& s, Builder& b) const {
     for (int i = 0; i < 6; ++i) { const float a = c.time * 0.5f + i * 1.0472f; const vec3 side(std::cos(lst.yaw), 0, -std::sin(lst.yaw)), n(std::sin(lst.yaw), 0, std::cos(lst.yaw)); cosmos::shard(b, eye, lst.pos + Y * 1.95f + (side * std::cos(a) + Y * std::sin(a)) * 0.95f + n * 0.05f, 0.15f, i, c.time); }
     ringSign(b, c, inc, 5.75f, "INCURSION", "TWO WORLDS. TWO TEAMS. ONE COLLISION.", 0.62f, {1.0f, 0.75f, 0.35f});
     ringSign(b, c, lst, 4.70f, "LAST STAND", "THE SKY IS OPEN. HOLD THE CITY.", 0.46f, {0.80f, 0.55f, 1.0f});
+    ringSign(b, c, box, 4.15f, "SANDBOX", "MAKE YOUR OWN INCURSIONS", 0.38f, {1.0f, 0.50f, 0.62f});
     ringSign(b, c, old, 3.15f, "OLD GAMES", "SECTOR 9 AND MONK GAMES", 0.26f, {0.45f, 1.0f, 0.70f});
     // ---- the well: this is what an incursion is
     {

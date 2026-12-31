@@ -6,6 +6,7 @@ Swing your arms to move like a gorilla. You are a robot citizen on a platform in
 ## Nexus Station
 The game opens on a large deck floating over a blue planet, with other robots about. Walk through a ring of sparks to go somewhere:
 - **INCURSION** (gold ring) and **LAST STAND** (violet ring), below. **OLD GAMES** (green ring): the H.O.B.S. room, with Sector 9 and Monk Games.
+- **SANDBOX** (red ring): start incursions and watch them from outside, below.
 - **The cosmetics platform**, over the bridge: six paints, five capes, hats, and three suits of armour for the hero. You see yourself on the turntable.
 - Whoever falls off is brought back.
 There is no online play yet: robots take every other place.
@@ -13,19 +14,26 @@ There is no online play yet: robots take every other place.
 ## Incursion
 Two worlds are about to collide. First the stage: a clock counts down to the end of the match before, and everybody votes for the next pair of worlds by
 standing on a pad (Twin Earths, Fire and Ice, The Dark Mirror). At zero a portal opens. Then five against five, each team on its own planet, with about four and a half minutes until they touch.
-- **Energy** comes by itself and from the blue cells lying about. **Silos** (A-E) send missiles (60) or a nova (200) to break the other world. **Guns** shoot theirs down: stand at one and hold the trigger.
+- **You arrive in a city** round the old square. Guns lie on the roofs, under a beam of light: pulse rifles, rail cannons and rocket launchers. Ramps wind up the buildings and green plates throw you up. Grip takes a gun, grip again puts it down.
+- **Energy** comes by itself and from the blue cells lying about. **Silos** on the square send missiles (60) or a nova (200) to break the other world. The two big guns on roofs shoot theirs down too: stand at one and hold the trigger. The other world earns and fires as much as yours does.
 - **The hero** costs 1500 spacecoins at the shop, once. After that you may put the armour on in every match, 45 seconds after it starts; broken armour is mended in 40.
 - **The shop**, for energy: planet shield (150), generator (120), repair (180).
 - **The hero**: A flies and stops, the right hand steers. Right trigger: beam. Both grips, high up and facing the other world: push the planets apart. B or Y: nova burst.
 - **The opening**: a portal of orange sparks tears open in the sky and the other planet comes out of it. Then the clock starts.
-- It ends with both worlds saved (pushed far enough apart; pays most), one of them broken, or both lost. The other team buys heroes too.
+- It ends with both worlds saved (pushed far enough apart; pays most), one of them broken, or both lost. When they touch, both break: crust plates tear off, then the insides burst. After a lost match you see it again from orbit. The other team buys heroes too.
+
+The music is `assets/music/incursion.mp3`, which is not in this repository; put it there before building. It starts again when it ends. Without it an older piece plays.
+
+## Sandbox
+A deck in space with two worlds in front of it, and a console: pick both worlds, START INCURSION, SEND ONE AT ME (the deck's shield holds), PULL APART, CRASH NOW, BREAK LEFT or RIGHT,
+missiles, heroes, meteors, slow or fast time, CLEAR THE SKY. BE THE HERO lets you fly there: A flies, trigger is the beam, both grips push. The blue ring leads home.
 
 ## Last Stand
 The sky over a city has torn open. Keep the beacon alight through five waves, then beat the Hollow King. Trigger: shoot from the palm. Grip: palm shield, which sends shots back.
 Every wave gives up one of six star shards, and each makes you stronger. With all six, close both fists.
 
 The worlds' pictures come from `tools/make_planets.py`: Earth is NASA's Blue Marble, night lights and topography, with the cloud map, as packed in the MIT-licensed npm module three-globe; the others are computed.
-The maps are `src/game/riftmaps.cpp`, planets, portals and other effects `cosmos.cpp`, lobby and vote `rift.cpp`, the matches `riftwar.cpp` and `riftsiege.cpp`.
+The maps are `src/game/riftmaps.cpp`, planets, portals and other effects `cosmos.cpp`, lobby and vote `rift.cpp`, the matches `riftwar.cpp` and `riftsiege.cpp`, the breaking of planets `crash.cpp`, the sandbox `riftorbit.cpp`.
 
 ## H.O.B.S.
 In the old games there is a watch: tap it, on your left wrist, with your right hand and a curved screen of light unfolds: **GAMES** (all four, each with its description and PLAY),
@@ -88,7 +96,7 @@ Hands move you. Grip: hold. Trigger: press a panel you point at. B/Y: head lamp.
 ## Build / test
 Desktop: `mkdir build && cd build && cmake .. -G Ninja && ninja`
 Headless tests: `./oodie_boodie --game-test [maps|husk|match|misc|nights|hobs|monk|rift]`, `./oodie_boodie --loco-test`
-Pictures: `--render-map <zone> <out.ppm> ex ey ez ax ay az`, `--render-scene <name> <out.ppm>` (riftlobby, riftportal, riftwear, riftstage, war0, warclose, warfly, warpush, warwin, siegewave, siegeboss, siegesnap, hunt, hub, hobsgames, hobsmonk, monk, monkgate, monkcrowd, monkfight, monkdark, hobsgame, hobsavatar, hobswatch, scare2.9, title, stalk3, bite1.0, closing3, behind, words, escape, wardrobe, statue, lobby, rip0, corpse4, own, at:x,y,z,tx,ty,tz, ...)
+Pictures: `--render-map <zone> <out.ppm> ex ey ez ax ay az`, `--render-scene <name> <out.ppm>` (riftlobby, riftportal, riftwear, riftstage, war0, warclose, warfly, warpush, warwin, warcity, warroof, warcrash, orbit, orbitcrash3, orbitme, siegewave, siegeboss, siegesnap, hunt, hub, hobsgames, hobsmonk, monk, monkgate, monkcrowd, monkfight, monkdark, hobsgame, hobsavatar, hobswatch, scare2.9, title, stalk3, bite1.0, closing3, behind, words, escape, wardrobe, statue, lobby, rip0, corpse4, own, at:x,y,z,tx,ty,tz, ...)
 After changing a map's shape or lamps, bake its light: `./oodie_boodie --bake-light ../assets/light [zone]`, then build again.
 Android (Quest): `cd android && ./gradlew assembleDebug`
 
