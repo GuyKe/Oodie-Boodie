@@ -465,6 +465,11 @@ int runRenderScene(int argc, char** argv) {
             else if (n == "warabove") { airborne(c + vec3(6, 30, 62)); s.look = glm::normalize(vec3(-0.1f, -0.55f, -0.8f)); s.step(3); }
             else if (n == "warmissiles") { w.side[1].purse = 900; w.side[0].purse = 900; w.gap = 95; s.step(90 * 7); }
             else if (n == "warcrash" || n == "warcrash2") { w.gap = 0.05f; s.step(n == "warcrash" ? 150 : 330); }
+            else if (n == "warbutton") { w.energy = 1500; view(rift::War::buttonAt() + vec3(0.6f, 0.45f, 1.7f), rift::War::buttonAt() + vec3(0, 0.4f, 0)); }
+            else if (n == "warbomb" || n == "warheld") { w.energy = 1500; view(rift::War::buttonAt() + vec3(0.5f, 0.45f, 1.3f), rift::War::buttonAt() + vec3(0, 0.35f, 0)); s.in.hands[1].pos = rift::War::buttonAt(); s.step(5, false); s.in.hands[1].pos = s.in.head + s.look * 0.4f + vec3(0.3f, -0.2f, 0); s.step(90 * 2);
+                if (n == "warheld") { w.becomeHero0(true); s.step(3); s.in.hands[1].pos = w.bomb.pos; s.in.hands[1].squeeze = 1; s.step(3, false); s.look = glm::normalize(w.foePos() - s.in.head); s.in.hands[1].pos = s.in.head + s.look * 0.6f + vec3(0.1f, -0.15f, 0); s.step(3, false); } }
+            else if (n == "warpolar") { w.becomeHero0(true); w.fly.on = true; w.fly.t = 0; w.energy = 400; s.in.head = c + vec3(0, 14, 16); s.restHands(); w.side[1].nextShot = 0; w.side[1].purse = 900; s.step(90 * 5); for (const auto& r : w.rockets) if (r.team == 1) { s.look = glm::normalize(r.pos - s.in.head); break; } s.in.hands[1].pos = s.in.head + s.look * 0.5f + vec3(0.2f, -0.2f, 0); const vec3 a = glm::normalize(vec3(0, -0.35f, -1)), ax = glm::cross(a, s.look); s.in.hands[1].rot = glm::angleAxis(std::acos(glm::clamp(glm::dot(a, s.look), -1.0f, 1.0f)), glm::normalize(ax)); s.step(2, false); }
+            else if (n == "warshop2") { v.coins = 3200; const Marker& k = *m.marker("shop"); const vec3 nn(std::sin(k.yaw), 0, std::cos(k.yaw)); view(k.pos + nn * 4.6f + vec3(0, 0.2f, 0), k.pos + vec3(0, -0.2f, 0)); }
             else if (n == "warground") view(c + vec3(5, 0.9f, 9), c + vec3(-9, 0.8f, 0));
             else if (n == "warsouth") view(c + vec3(3, 0.9f, 2), c + vec3(-2, 3.5f, 22));
             else if (n == "warfly" || n == "warbeam" || n == "warpush" || n == "warfoe") {

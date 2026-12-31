@@ -100,6 +100,7 @@ public:
     float noiseLevel() const { return noise_; }
     int sellPack();
 
+    int myModel(int& skin) const;                            // the body you are wearing, and its colours
 private:
     void hands(float dt);
     void hobsUpdate(float dt, HandIn ui[2]);                 // watch tap, pointing; takes the trigger away from panels behind the screen
@@ -116,7 +117,6 @@ private:
     void riftApply(rift::Ctx& c);
     void riftEnter();
     void riftUpdate(float dt);                               // before the body is posed: flying moves the head and hands
-    int myModel(int& skin) const;
     rift::Rift rift_;
     bool riftGrip_[2] = {}, riftPull_[2] = {}, riftA_ = false, riftB_ = false;
     bool monkGrip_[2] = {};

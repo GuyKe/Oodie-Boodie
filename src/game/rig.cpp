@@ -29,7 +29,7 @@ mat3 basisFT(const vec3& f, const vec3& thumb, int hand) {
 mat3 basisFromGrip(const quat& c, int hand) { return basisFT(c * vec3(0, -0.25f, -1), c * vec3(0, 1, -0.25f), hand); }
 
 const Rig& Rig::get(int model) {
-    static const Rig rigs[kRigged] = {Rig(0), Rig(1), Rig(2), Rig(3), Rig(4), Rig(5)};
+    static const Rig rigs[kRigged] = {Rig(0), Rig(1), Rig(2), Rig(3), Rig(4), Rig(5), Rig(6)};
     return rigs[std::clamp(model, 0, kRigged - 1)];
 }
 

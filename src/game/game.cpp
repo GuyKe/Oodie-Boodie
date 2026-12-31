@@ -1176,6 +1176,7 @@ void Game::monkUpdate(float dt) {
 int Game::myModel(int& skin) const {
     skin = save_.fur;
     if (!riftZone(zone_)) return MODEL_PLAYER;
+    if (worldZone(zone_) && rift_.war.hero && rift_.war.polar) { skin = save_.polarSkin; return MODEL_POLARITY; }
     if ((worldZone(zone_) && rift_.war.hero) || (zone_ == Z_ORBIT && rift_.orbit.hero)) { skin = save_.suit; return MODEL_HERO; }
     skin = save_.paint;
     return MODEL_ROBOT;

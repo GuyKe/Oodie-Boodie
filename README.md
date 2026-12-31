@@ -19,6 +19,8 @@ standing on a pad (Twin Earths, Fire and Ice, The Dark Mirror). At zero a portal
 - **The hero** costs 1500 spacecoins at the shop, once. After that you may put the armour on in every match, 45 seconds after it starts; broken armour is mended in 40.
 - **The shop**, for energy: planet shield (150), generator (120), repair (180).
 - **The hero**: A flies and stops, the right hand steers. Right trigger: beam. Both grips, high up and facing the other world: push the planets apart. B or Y: nova burst.
+- **Polarity**, a second hero, costs 3000 spacecoins, once. He flies, and has no beam: point the right hand at one of their missiles and pull the trigger, and for 100 energy it turns round and hits where it was launched. Choose his colours in the shop.
+- **The bomb**: touch the red button in the middle of your square with 1300 energy. Only Polarity can lift it. Grip it, throw it at the other world, and that world is gone, shield or not. A bad throw brings it back to the button.
 - **The opening**: a portal of orange sparks tears open in the sky and the other planet comes out of it. Then the clock starts.
 - It ends with both worlds saved (pushed far enough apart; pays most), one of them broken, or both lost. When they touch, both break: crust plates tear off, then the insides burst. After a lost match you see it again from orbit. The other team buys heroes too.
 

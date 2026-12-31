@@ -119,7 +119,7 @@ struct War {
     static constexpr float kArmourWait = 45, kArmourMend = 40;   // seconds until armour you already own is ready, and until it is whole again
     static constexpr float kIntro = 12.5f, kFar = 258;           // the other world comes out of a portal in the sky, this much further away than it stops
     static constexpr float kEscape = 200;       // pushed this far apart they are free of each other
-    struct Rocket { int team = 0; bool nova = false; glm::vec3 from{0}, to{0}, pos{0}, dir{0, 1, 0}; float t = 0, life = 8, size = 1.4f; bool mine = false; std::vector<glm::vec3> trail; float puff = 0; int doom = 0; float fire = 0; };   // doom: 0 their guns have not seen it, 1 they will hit it, 2 they will miss
+    struct Rocket { int team = 0; bool nova = false; glm::vec3 from{0}, to{0}, pos{0}, dir{0, 1, 0}; float t = 0, life = 8, size = 1.4f; bool mine = false; std::vector<glm::vec3> trail; float puff = 0; int doom = 0; float fire = 0; bool turned = false; };   // turned: Polarity has sent it home   // doom: 0 their guns have not seen it, 1 they will hit it, 2 they will miss
     struct Fx { glm::vec3 pos{0}; float t = 0, life = 1, size = 3; glm::vec3 col{1}; bool foe = false; };   // foe: it sits on the other world and moves with it
     struct Fire { glm::vec3 pos{0}; float t = 0; bool foe = false; };   // where a missile came down it burns for a while
     struct Shot { glm::vec3 a{0}, b{0}, col{1}; float t = 0, w = 0.1f; };
@@ -147,6 +147,13 @@ struct War {
     int fired[2] = {};                          // missiles that went up, on each side
     // you
     bool hero = false;
+    bool polar = false;                         // which hero: Polarity instead of the armour
+    int marked = -1;                            // the rocket Polarity is pointing at
+    static constexpr int kPolarPrice = 3000;    // spacecoins, once
+    static constexpr float kControlCost = 100, kBombCost = 1300;   // energy
+    struct Bomb { int state = 0, hand = -1; glm::vec3 pos{0}, vel{0}, from{0}, last{0}; float t = 0; };   // state: 0 none, 1 over the button, 2 in his hand, 3 on its way
+    Bomb bomb;
+    static glm::vec3 buttonAt() { return {kBaseMid, 0.55f, kBaseMid}; }
     float energy = 80, heroHp = 100, novaCool = 0, pushing = 0, beamT = 0, turretT = 0, rumble = 0, sound = 0, hurtT = 0;
     glm::vec3 beamEnd{0};
     int beaming = 0, turret = -1, gens = 0;     // beaming: 1 the other world, 2 a hero, 3 nothing
@@ -174,8 +181,8 @@ struct War {
     void hurt(Ctx& c, int team, float k);
     void finish(Ctx& c, How h);
     bool buy(Ctx& c, float cost, const glm::vec3& at);
-    void becomeHero(Ctx& c);
-    void becomeHero0() { hero = true; heroHp = 100; }        // for pictures
+    void becomeHero(Ctx& c, bool asPolarity = false);
+    void becomeHero0(bool asPolarity = false) { hero = true; polar = asPolarity; heroHp = 100; }        // for pictures
     void hurt0(int team) { broke = team; }                   // for pictures and tests: that world breaks on the next frame
     int broke = -1;
     float padT = 0;
@@ -189,6 +196,9 @@ private:
     void track(Ctx& c);                         // smoke behind the missiles, fires, shots: what only has to age
     void updateFlight(Ctx& c, const Map& m);
     void updatePowers(Ctx& c, const Map& m);
+    void updatePolarity(Ctx& c);
+    void updateBomb(Ctx& c);
+    void wornOut(Ctx& c);
     void panels(Ctx& c, const Map& m);
     void boom(Ctx& c, const glm::vec3& p, float size, const glm::vec3& col, bool foe, float loud = 1);
     void shatter(Ctx& c, int team);
