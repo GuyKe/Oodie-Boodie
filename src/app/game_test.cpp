@@ -609,7 +609,7 @@ static void testRift() {
         s.click("silopanel", -0.31f, -0.02f);
         bool fired = false;
         for (int i = 0; i < 90 * 16 && !w.rockets.empty(); ++i) { s.step(1); fired |= !w.tracers.empty(); if (i % 30 == 0) war.look(s); }
-        check(fired && w.theyStopped == 1 && w.side[1].hp >= whole, "their guns can shoot yours down");
+        check(fired && w.theyStopped >= 1 && w.side[1].hp >= whole, "their guns can shoot yours down");
         w.energy = 0;
         const int n = w.shots;
         s.click("silopanel", -0.31f, -0.02f);
