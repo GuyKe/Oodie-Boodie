@@ -74,6 +74,7 @@ struct PortalDraw {
     glm::vec3 hot{1.0f, 0.80f, 0.42f}, cool{1.0f, 0.36f, 0.06f}, inside{0.16f, 0.07f, 0.015f};
     float power = 1;                        // 0..1: how far open
     bool mirror = true;                     // it shines back from the floor
+    bool open = false;                      // only the ring: you see what is behind it
     int sparks = 520;
 };
 void portal(Builder& b, const glm::vec3& eye, float t, const PortalDraw& p);

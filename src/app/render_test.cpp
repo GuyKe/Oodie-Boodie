@@ -113,7 +113,7 @@ ShotStage::~ShotStage() {
     vk.destroy();
 }
 
-void buildMap(Map& m, int zone) { if (zone == 0) facility::build(m); else if (zone == Z_LOBBY) btm::buildLobby(m); else if (zone == Z_SANDBOX) btm::buildSandbox(m); else if (zone == Z_HUB) hub::build(m); else if (zone == Z_MONK) monk::build(m); else if (zone == Z_NEXUS) rift::buildNexus(m); else if (zone == Z_STAGE) rift::buildStage(m); else if (zone == Z_CITY) rift::buildCity(m); else if (zone == Z_ORBIT) rift::buildOrbit(m); else if (worldZone(zone)) rift::buildWorld(m, zone - Z_WORLD0); else btm::buildArena(m, zone - Z_ARENA0); }
+void buildMap(Map& m, int zone) { if (zone == 0) facility::build(m); else if (zone == Z_LOBBY) btm::buildLobby(m); else if (zone == Z_SANDBOX) btm::buildSandbox(m); else if (zone == Z_HUB) hub::build(m); else if (zone == Z_MONK) monk::build(m); else if (zone == Z_NEXUS) rift::buildNexus(m); else if (zone == Z_STAGE) rift::buildStage(m); else if (zone == Z_CITY) rift::buildCity(m); else if (zone == Z_ORBIT) rift::buildOrbit(m); else if (zone == Z_HORIZON) rift::buildHorizon(m); else if (worldZone(zone)) rift::buildWorld(m, zone - Z_WORLD0); else btm::buildArena(m, zone - Z_ARENA0); }
 
 int runBake(int argc, char** argv) {   // --bake-light <folder> [zone]
     if (argc < 1) return 1;
@@ -370,7 +370,7 @@ int runRenderScene(int argc, char** argv) {
             if (n != "hobswatch") s.look = glm::normalize(vec3(0, 0, -1));
             if (n != "hobswatch") {
                 s.tapWatch(); s.step(n == "hobsboot" ? 130 : 90 * 4);
-                if (n == "hobsgame") s.press(-0.48f, 0.12f);
+                if (n == "hobsgame") s.press(0.65f, 0.12f);
                 if (n == "hobsmonk") s.press(0.48f, -0.24f);
                 if (n == "hobsavatar") s.press(-0.20f, 0.34f);
                 s.in.hands[0].pos = s.in.head + vec3(-0.3f, -0.3f, -0.3f); s.in.hands[1].pos = s.in.head + vec3(0.3f, -0.3f, -0.3f); s.in.hands[1].rot = glm::quat(1, 0, 0, 0); s.step(3);
@@ -506,6 +506,56 @@ int runRenderScene(int argc, char** argv) {
             else if (n == "orbitme" || n == "orbitme2") { q.w[0].on = q.w[1].on = false; q.sendOne(x); s.step(90 * 7); for (int i = 0; i < 900 && (n == "orbitme" ? glm::length(q.w[2].pos - c) > 95 : q.w[2].age < 1.8f); ++i) s.step(1); s.look = glm::normalize(q.w[2].pos - s.in.head); s.step(1); }
             else if (n == "orbitwar") { q.missiles = q.heroes = q.meteors = true; q.pick[0] = 3; q.w[0].look = 3; s.step(90 * 6); }
             else if (n == "orbitdeck") view(c + vec3(2.2f, 1.0f, 5.4f), c + vec3(-2.6f, 1.4f, -4));
+        }
+        else if (n.rfind("hor", 0) == 0) {   // horstart, horpanel, horback, and in the run: horcity, horroof, horjump, hortear, horfire, horthin, horice, horarch, horgate, horstone, horcaught, horwon, horabove, horthumb
+            using H = rift::Horizon;
+            s.g.save().paint = 2;
+            s.g.travel(Z_HORIZON);
+            s.step(90 * 6);
+            H& q = s.g.rift().horizon;
+            const auto& v = H::course();
+            auto view = [&](const vec3& p, const vec3& to) { s.go(p); s.look = glm::normalize(to - p); };
+            if (n == "horstart") { view(s.in.head, v[0].out() + vec3(0, 1.6f, 0)); s.step(3); }
+            else if (n == "horpanel") { const vec3 k = s.g.map().marker("console")->pos; view(k + vec3(1.7f, -0.1f, 1.3f), k); s.step(3); }
+            else if (n == "horback") { view(v[0].c + vec3(0, 0.9f, -3), q.holeAt()); s.step(3); }
+            else {
+                auto runTo = [&](int slab, float along, float behind, bool back, float look = 0.9f) {   // on that piece, the hole `behind` metres away
+                    rift::Ctx c;
+                    s.g.travel(Z_HORIZON);
+                    s.step(90 * 3);
+                    const vec3 p = v[slab].c + v[slab].ahead() * (v[slab].hz * along) + vec3(0, 0.95f, 0);
+                    q.level = 1;
+                    s.go(v[0].out() + v[0].ahead() * -1.0f + vec3(0, 0.9f, 0));
+                    s.step(3);
+                    s.go(v[1].c + vec3(0, 0.9f, 0));
+                    s.step(3);
+                    for (size_t i = 0; i < q.runners.size(); ++i) { q.runners[i].s = H::track()[slab * 2].s + 3.0f + i * 2.6f; q.runners[i].trip = 99; }
+                    q.front = p.z + behind;
+                    q.stoneT = 99;
+                    q.biome = H::biomeOf(slab);
+                    for (int i = 0; i < 90 * 7; ++i) { q.front = v[0].c.z + 30; q.stoneT = 99; s.step(1); }   // the words go away
+                    q.front = p.z + behind;
+                    for (size_t i = 0; i < q.runners.size(); ++i) q.runners[i].s = H::track()[slab * 2].s + 3.0f + i * 2.6f;
+                    s.go(p);
+                    s.look = back ? glm::normalize(q.holeAt() - p) : glm::normalize(v[std::min<size_t>(slab + 2, v.size() - 1)].c + vec3(0, look, 0) - p);
+                    s.step(1);
+                };
+                if (n == "horcity") { runTo(1, -0.7f, 30, false); s.step(120); }
+                else if (n == "horroof") { runTo(5, -0.6f, 26, false); s.step(60); }
+                else if (n == "horjump") { runTo(4, 0.2f, 26, false, 2.0f); s.step(50); }
+                else if (n == "hortear") { runTo(6, 0.3f, 20, true); s.step(110); }
+                else if (n == "horfire") { runTo(12, -0.8f, 30, false); s.step(60); }
+                else if (n == "horthin") { runTo(18, -0.8f, 24, false); s.step(60); }
+                else if (n == "horstone") { runTo(25, -0.7f, 24, false); q.stoneT = 0; s.step(110); }
+                else if (n == "horice") { runTo(27, -0.9f, 30, false); s.step(60); }
+                else if (n == "horarch") { runTo(34, -1.1f, 24, false); s.step(60); }
+                else if (n == "horgate") { runTo(36, -0.8f, 24, false, 2.2f); s.step(60); }
+                else if (n == "hornear") { runTo(20, 0.0f, 6, true); s.step(40); }
+                else if (n == "horcaught") { runTo(21, 0.0f, 0.2f, true); s.step(120); }
+                else if (n == "horwon") { runTo(36, 0.0f, 24, true); s.go(s.g.map().marker("gate")->pos + vec3(0, 1.8f, 0)); s.step(2); s.look = glm::normalize(q.holeAt() - s.in.head); s.step(150); }
+                else if (n == "horabove") { runTo(8, 0, 14, false); s.step(50); third = true; cam = v[8].c + vec3(28, 26, 6); at = v[12].c + vec3(0, 0, 14); }
+                else if (n == "horthumb") { runTo(5, 0.5f, 13, false); for (size_t i = 0; i < q.runners.size(); ++i) q.runners[i].s = H::track()[10].s + 4.0f + i * 1.7f; s.step(70); third = true; for (auto& a : q.bots) a.name = " "; cam = v[6].c + v[6].ahead() * 0.4f + vec3(1.5f, 1.25f, 0); at = q.holeAt() - vec3(1, 4.5f, 0); }
+            }
         }
         else if (n.rfind("siege", 0) == 0) {   // siege, siegewave, siegeboss, siegefist, siegesnap, siegethumb, siegewon
             s.g.travel(Z_CITY);

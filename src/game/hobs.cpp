@@ -16,6 +16,8 @@ const Listing kGames[] = {
      {"Two worlds are falling into each", "other, and yours is one of them.", "Fire missiles, buy the hero, fly:", "break the other world, or push both", "apart and save everybody.", "", "First a vote. Then five minutes.", "5 against 5  -  bots fill the teams"}},
     {Z_CITY, D_THUMB4, "LAST STAND",
      {"The sky over the city is torn open.", "Light in your palms, five robots", "beside you, waves of void drones.", "", "Take back the six star shards, then", "close both fists.", "", "5 waves and a king  -  with bots"}},
+    {Z_HORIZON, D_THUMB5, "EVENT HORIZON",
+     {"A black hole is eating the road", "behind you, one piece at a time.", "Run, climb and leap through the", "last city, a sea of fire and ice.", "", "Sparks charge a dash. Blue plates", "throw you. The gate is at the end.", "3 speeds  -  5 robots race you"}},
     {Z_FACILITY, D_THUMB, "SECTOR 9: THE FACILITY",
      {"The power is out in an abandoned", "research station, and something", "blind is listening for your hands.", "", "Find three fuses, power the reactor", "and run. Sell what you dig up.", "Dress your ape. Or be the monster.", "5 nights  -  1 player  -  scary"}},
     {Z_MONK, D_THUMB2, "MONK GAMES",
@@ -156,9 +158,9 @@ bool Game::hobsButton(Builder& b, float u, float v, float w, float h, const std:
 
 bool Game::hobsCard(Builder& b, float u, float v, int game) {
     const Listing& g = kGames[game];
-    const bool here = inGame(zone_, g.zone), hit = hobsButton(b, u, v, 0.92f, 0.335f, "", here ? green : cyan);
-    hobsRect(b, u, v + 0.026f, 0.90f, 0.268f, g.thumb, vec3(1), 1, 0.010f, 0.1f, {0, 0.22f, 1, 0.80f});
-    hobsText(b, u, v - 0.137f, 0.034f, here ? std::string(g.name) + "  (HERE)" : std::string(g.name), here ? green : white, 0, 0.9f, 0.016f);
+    const bool here = inGame(zone_, g.zone), hit = hobsButton(b, u, v, 0.615f, 0.335f, "", here ? green : cyan);
+    hobsRect(b, u, v + 0.026f, 0.595f, 0.268f, g.thumb, vec3(1), 1, 0.010f, 0.1f, {0.12f, 0.18f, 0.88f, 0.84f});
+    hobsText(b, u, v - 0.137f, 0.026f, here ? std::string(g.name) + "  (HERE)" : std::string(g.name), here ? green : white, 0, 0.9f, 0.016f);
     return hit;
 }
 void Game::hobsPanels(Builder& b) {
@@ -191,7 +193,7 @@ void Game::hobsPanels(Builder& b) {
         if (hobsButton(b, -0.60f + i * 0.40f, 0.34f, 0.37f, 0.085f, tabs[i], cyan, true, hobs_.page == page[i] || (i == 0 && hobs_.page == HOBS_GAME))) hobs_.page = page[i];
 
     if (hobs_.page == HOBS_GAMES) {
-        for (int i = 0; i < kGameCount; ++i) if (hobsCard(b, i % 2 ? 0.48f : -0.48f, i < 2 ? 0.105f : -0.25f, i)) { hobs_.game = i; hobs_.page = HOBS_GAME; }
+        for (int i = 0; i < kGameCount; ++i) if (hobsCard(b, i < 3 ? (i - 1) * 0.65f : (i - 3.5f) * 0.65f, i < 3 ? 0.105f : -0.25f, i)) { hobs_.game = i; hobs_.page = HOBS_GAME; }
         hobsText(b, 0, -0.45f, 0.030f, "pick a game", grey * 0.8f);
     } else if (hobs_.page == HOBS_GAME) {
         const Listing& g = kGames[hobs_.game];

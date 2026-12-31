@@ -183,6 +183,9 @@ void buildNexus(Map& m) {
     portalFrame(b, m.marker("archive")->pos, 2.42f, 1.5f, {0.3f, 1.0f, 0.6f});
     m.mark("sandbox", {44.0f, 0, 43.6f}, -2.33f);
     portalFrame(b, m.marker("sandbox")->pos, -2.33f, 2.0f, {1.0f, 0.3f, 0.45f});
+    m.mark("horizon", {45.8f, 0, 28.4f}, -1.125f);
+    portalFrame(b, m.marker("horizon")->pos, -1.125f, 2.3f, {0.55f, 0.80f, 1.0f});
+    m.lampAt({44.4f, 1.8f, 29.1f}, {0.55f, 0.75f, 1.0f}, 3.0f, 13, 0.7f);
     m.lampAt({43.0f, 1.6f, 42.6f}, {1.0f, 0.30f, 0.45f}, 4.4f, 11, 0.6f);
     m.lampAt({c.x, 1.9f, 23.0f}, gold, 9.0f, 16, 0.8f);
     m.lampAt({23.4f, 1.8f, 31.2f}, violet, 6.0f, 13, 0.7f);
@@ -199,9 +202,9 @@ void buildNexus(Map& m) {
 
     for (int i = 0; i < 6; ++i) obelisk(b, polar(c, 0.62f + i * kTau / 6, 13.6f), i, i % 2 ? gold : blue, 2.5f);
     // things to climb: crates and a lookout
-    crate(b, {43.5f, 0, 25.6f}, 0.4f, {0.7f, 0.5f, 0.7f}, {0.45f, 0.5f, 0.6f}, gold);
-    crate(b, {44.9f, 0, 26.8f}, 0.9f, {0.8f, 0.85f, 0.6f}, {0.35f, 0.4f, 0.55f}, blue);
-    crate(b, {43.9f, 1.0f, 25.8f}, 0.1f, {0.4f, 0.35f, 0.4f}, {0.5f, 0.4f, 0.3f}, gold);
+    crate(b, {36.6f, 0, 47.6f}, 0.4f, {0.7f, 0.5f, 0.7f}, {0.45f, 0.5f, 0.6f}, gold);
+    crate(b, {38.2f, 0, 47.0f}, 0.9f, {0.8f, 0.85f, 0.6f}, {0.35f, 0.4f, 0.55f}, blue);
+    crate(b, {36.8f, 1.0f, 47.5f}, 0.1f, {0.4f, 0.35f, 0.4f}, {0.5f, 0.4f, 0.3f}, gold);
     crate(b, {24.4f, 0, 25.2f}, 2.3f, {0.9f, 0.45f, 0.6f}, {0.4f, 0.45f, 0.55f}, blue);
     crate(b, {25.7f, 0, 23.9f}, 2.1f, {0.6f, 0.75f, 0.6f}, {0.5f, 0.42f, 0.35f}, gold);
     for (int i = 0; i < 4; ++i) {   // benches round the well
@@ -896,6 +899,274 @@ void buildCity(Map& m) {
     portalFrame(b, m.marker("leave")->pos, 3.1415926f, 1.5f, {0.3f, 0.7f, 1.0f});
     m.mark("spawn", {32, 0, 41.0f}, 3.1415926f);
     sunAndFill(m, c, glm::normalize(vec3(-0.1f, 0.6f, -0.9f)), {0.62f, 0.42f, 1.0f}, 0.20f, {0.40f, 0.36f, 0.62f}, 0.12f);
+    m.finish();
+}
+
+// ---------------------------------------------------------------------------------------------- the road past the black hole
+// Every piece of the course is a room of its own, a band across the map: that is how the hole can take it away with all that floats beside it.
+void buildHorizon(Map& m) {
+    m.name = "Event Horizon";
+    m.lightFile = "horizon.olv";
+    m.rng = Rng(7707);
+    m.fog = {0, 0, 0, 0};
+    m.exposure = 1.25f;
+    m.lightStep = 1.0f;
+    using H = Horizon;
+    const std::vector<H::Slab>& q = H::course();
+    const int n = (int)q.size();
+    float x0 = 1e9f, x1 = -1e9f;
+    for (const H::Slab& s : q) { x0 = std::min(x0, s.c.x - s.hx - s.hz); x1 = std::max(x1, s.c.x + s.hx + s.hz); }
+    x0 = std::floor(x0 - 4);
+    x1 = std::ceil(x1 + 4);
+    float hi = std::ceil(q[0].c.z + q[0].hz + 6);
+    for (int i = 0; i < n; ++i) {
+        const float lo = i + 1 < n ? std::min(hi - 1, std::round((q[i].out().z + q[i + 1].in().z) / 2)) : std::floor(q[i].farEnd() - 5);
+        m.room("PIECE " + std::to_string(i), x0, lo, x1, hi, 12, space(), true);
+        hi = lo;
+    }
+    m.shell();
+    Builder& b = m.b;
+    Rng& g = m.rng;
+    const vec3 blue(0.30f, 0.75f, 1.0f), amber(1.0f, 0.62f, 0.22f), lava(1.0f, 0.30f, 0.03f), ice(0.45f, 0.88f, 1.0f), warm(1.0f, 0.74f, 0.42f);
+    const Mat rust(M_RUST, vec3(0.75f), 0.4f, 0.5f), stone(M_ROCK, vec3(0.36f, 0.27f, 0.26f), 0, 2.4f), under(M_ROCK, vec3(0.42f, 0.38f, 0.37f), 0, 2.2f), snow(M_P_ICE, vec3(0.76f, 0.83f, 0.90f), 0.10f, 7), deepIce(M_ROCK, vec3(0.42f, 0.66f, 0.88f), 0.25f, 2.2f);
+    // what hangs under a piece: broken rock, longer in the middle
+    auto roots = [&](float hx, float hz, float top, const Mat& mt, float deep) {
+        const int k = std::max(1, (int)(hz / 1.3f));
+        for (int i = 0; i < k; ++i) {
+            const float z = -hz + (i + 0.5f) * 2 * hz / k, d = deep * (0.55f + 0.45f * std::sin(3.14159f * (i + 0.5f) / k)) * g.range(0.75f, 1.15f), sx = hx * g.range(0.62f, 0.88f), x = g.range(-0.15f, 0.15f) * hx;
+            b.rock({x, top - d * 0.66f, z}, {sx, d * 0.62f, hz / k * 1.35f}, g.next(), mt, hx > 2 ? 2 : 1);
+            if (deep > 1.5f) { const float y = g.range(-0.3f, 0.3f); b.rock({x * 1.5f, top - d * 1.15f, z + y}, {sx * 0.45f, d * 0.55f, hz / k * 0.8f}, g.next(), mt, 1); }
+        }
+    };
+    auto bars = [&](float hx, float hz, float y) {   // steel sticking out where it broke off
+        for (int e = -1; e <= 1; e += 2) for (int i = 0; i < 6; ++i) { const float x = g.range(-hx * 0.9f, hx * 0.9f), l = g.range(0.2f, 0.7f), dy = g.range(-0.35f, 0.15f), dx = g.range(-0.2f, 0.2f); b.cyl({x, y, e * (hz - 0.1f)}, {x + dx, y + dy, e * (hz + l)}, 0.025f, 0.02f, 5, rust); }
+    };
+    auto car = [&](const vec3& p, float yaw, float roll, const vec3& col, bool on) {
+        auto s = b.at(p, yaw, 0, roll);
+        b.box({0, 0.42f, 0}, {0.85f, 0.24f, 1.95f}, Mat(M_PLAIN, col * 0.7f, 0.5f, 1), 0.10f);
+        b.box({0, 0.80f, -0.15f}, {0.70f, 0.20f, 1.0f}, Mat(M_PLAIN, vec3(0.06f, 0.08f, 0.11f), 0.6f, 1), 0.10f);
+        b.box({0, 1.01f, -0.15f}, {0.62f, 0.03f, 0.8f}, Mat(M_PLAIN, col * 0.7f, 0.5f, 1), 0.02f);
+        for (int e = -1; e <= 1; e += 2) for (int f = -1; f <= 1; f += 2) b.cyl({e * 0.72f, 0.28f, f * 1.2f}, {e * 0.90f, 0.28f, f * 1.2f}, 0.28f, 0.28f, 12, Mat(M_RUBBER, vec3(0.3f)));
+        for (int e = -1; e <= 1; e += 2) { b.box({e * 0.55f, 0.46f, 1.96f}, {0.18f, 0.06f, 0.02f}, Glow({1.0f, 0.92f, 0.7f}, on ? 3.0f : 0.2f), 0); b.box({e * 0.55f, 0.46f, -1.96f}, {0.18f, 0.05f, 0.02f}, Glow({1.0f, 0.1f, 0.08f}, on ? 2.4f : 0.4f), 0); }
+    };
+    const vec3 cols[6] = {{0.85f, 0.18f, 0.12f}, {0.95f, 0.72f, 0.12f}, {0.2f, 0.4f, 0.8f}, {0.8f, 0.8f, 0.82f}, {0.15f, 0.5f, 0.35f}, {0.3f, 0.3f, 0.34f}};
+    auto crystal = [&](const vec3& p, float s, bool solid) {
+        for (int k = 0; k < 5; ++k) { const float a = g.range(0, kTau), lean = k ? g.range(0.25f, 0.6f) : 0.05f, l = s * (k ? g.range(0.45f, 0.85f) : 1.3f), w = s * (k ? 0.13f : 0.21f); const vec3 d = glm::normalize(vec3(std::sin(a) * lean, 1, std::cos(a) * lean)); b.cyl(p - d * 0.1f, p + d * l * 0.72f, w, w * 0.8f, 6, k % 2 ? Mat(M_PLAIN, vec3(0.42f, 0.78f, 0.95f), 0.6f, 1, 0.35f) : deepIce); b.cyl(p + d * l * 0.72f, p + d * l, w * 0.8f, 0.0f, 6, Glow(ice, 1.1f), false); }
+        if (solid) b.cbox(p + Y * s * 0.5f, {s * 0.24f, s * 0.5f, s * 0.24f});
+    };
+    for (int i = 0; i < n; ++i) {
+        const H::Slab& s = q[i];
+        m.inRoom(i);
+        const bool big = s.hz > 3, thin = s.hx < 1.2f;
+        auto at = b.at(s.c, -s.turn);      // here -z is ahead
+        const float hx = s.hx, hz = s.hz;
+        if (s.kind == H::DECK) {
+            const vec3 tone = i ? vec3(0.30f, 1.0f, 0.55f) : blue;
+            b.box({0, -0.20f, 0}, {hx, 0.20f, hz}, Mat(M_TILE, vec3(0.20f, 0.22f, 0.32f), 0.5f, 2.6f), 0.04f, true);
+            for (int e = -1; e <= 1; e += 2) {
+                b.box({e * (hx - 0.9f), 0.003f, 0}, {0.45f, 0.003f, hz - 0.6f}, Mat(M_TREAD, vec3(0.34f, 0.36f, 0.44f), 0.5f, 1.4f), 0);
+                b.box({e * (hx - 1.45f), 0.004f, 0}, {0.04f, 0.004f, hz - 0.6f}, Glow(tone, 2.4f), 0);
+                b.box({e * (hx - 0.05f), 0.32f, 0}, {0.05f, 0.28f, hz}, kPlate, 0.02f);
+                b.box({e * (hx - 0.05f), 0.63f, 0}, {0.08f, 0.035f, hz}, kGold, 0.015f);
+                b.cbox({e * hx, 0.34f, 0}, {0.12f, 0.34f, hz});
+                b.box({e * (hx + 0.06f), -0.22f, 0}, {0.03f, 0.05f, hz}, Glow(tone, 3), 0);
+                for (int k = 0; k < 4; ++k) {   // ribs that lean in over it
+                    const float z = -hz + 1.5f + k * (2 * hz - 3) / 3;
+                    vec3 last(e * (hx + 0.2f), -1.2f, z);
+                    for (int j = 1; j <= 7; ++j) { const float u = j / 7.0f; const vec3 p(e * (hx + 0.2f + 1.5f * std::sin(u * 2.7f) - 0.9f * u * u), -1.2f + u * 6.4f, z); b.cyl(last, p, 0.30f - j * 0.03f, 0.27f - j * 0.03f, 8, j % 3 == 2 ? kGold : kHull, false); last = p; }
+                    b.sphere(last, vec3(0.13f), Glow(tone, 4), 6, 8);
+                }
+            }
+            for (int k = 0; k < 4; ++k) b.box({0, 0.002f, -hz + (k + 0.5f) * hz / 2}, {hx * 0.34f, 0.002f, hz / 4 - 0.35f}, Mat(M_METAL, vec3(0.34f, 0.37f, 0.48f), 0.5f, 2.2f), 0);
+            for (int k = 0; k < 6; ++k) { const float z = -hz + 1.2f + k * (2 * hz - 2.4f) / 5; b.box({0, 0.003f, z}, {hx - 1.6f, 0.003f, 0.03f}, kGold, 0); }
+            for (int k = 0; k < 5; ++k) for (int e = -1; e <= 1; e += 2) { auto r = b.at({e * 0.33f, 0.006f, -hz + 1.6f + k * 1.3f}, e * 0.7f); b.box({0, 0, 0}, {0.46f, 0.004f, 0.05f}, Glow(tone, 2.4f), 0); }   // this way
+            b.box({0, -0.9f, 0}, {hx * 0.8f, 0.5f, hz * 0.85f}, kDark, 0.2f);
+            b.box({0, -1.7f, 0}, {hx * 0.5f, 0.5f, hz * 0.6f}, kHull, 0.2f);
+            for (int k = -1; k <= 1; ++k) { b.cyl({0, -2.1f, k * hz * 0.4f}, {0, -3.4f, k * hz * 0.4f}, hx * 0.16f, hx * 0.24f, 20, kDark); b.torus({0, -3.4f, k * hz * 0.4f}, Y, hx * 0.23f, 0.08f, 24, 5, Glow(tone, 3.5f)); }
+            m.lampAt(s.c + vec3(0, 3.4f, 0), glm::mix(tone, vec3(1), 0.5f), 5, 16, 0.6f);
+            m.lampAt(s.c + s.ahead() * (hz * 0.7f) + Y * 2.6f, glm::mix(tone, vec3(1), 0.3f), 3.5f, 13, 0.5f);
+            m.lampAt(s.c - s.ahead() * (hz * 0.7f) + Y * 2.6f, glm::mix(tone, vec3(1), 0.3f), 3.5f, 13, 0.5f);
+            if (!i) {
+                for (int e = -1; e <= 1; e += 2) { b.cyl({e * 3.0f, 0, -hz + 0.8f}, {e * 3.0f, 2.9f, -hz + 0.8f}, 0.10f, 0.10f, 8, kHull); b.cbox({e * 3.0f, 1.4f, -hz + 0.8f}, {0.1f, 1.4f, 0.1f}); }
+                b.box({0, 3.0f, -hz + 0.8f}, {3.2f, 0.22f, 0.12f}, kDark, 0.04f);
+                b.text("EVENT HORIZON", {0, 3.0f, -hz + 0.93f}, X, Y, 0.24f, amber, 2.6f);
+                for (int k = 0; k < 14; ++k) b.box({-2.6f + k * 0.4f, 0.005f + 0.001f * (k % 2), -hz + 0.8f}, {0.2f, 0.004f, 0.2f}, Mat(M_PLAIN, vec3(k % 2 ? 0.85f : 0.03f)), 0);
+            }
+        } else if (s.kind == H::ROAD) {
+            const Mat road(M_CONCRETE, vec3(0.26f, 0.26f, 0.30f), 0, 3.5f), side(M_CONCRETE, vec3(0.58f, 0.56f, 0.55f), 0, 2);
+            b.box({0, -0.22f, 0}, {hx, 0.22f, hz}, road, 0.05f, true);
+            b.box({0, -0.62f, 0}, {hx * 0.86f, 0.20f, hz * 0.97f}, side, 0.05f);
+            roots(hx * 0.8f, hz, -0.8f, under, big ? 2.6f : 1.4f);
+            bars(hx, hz, -0.25f);
+            if (big) {
+                for (int k = 0; k < (int)(hz * 0.9f); ++k) b.box({0, 0.003f, -hz + 0.9f + k * 2.2f}, {0.07f, 0.003f, 0.6f}, Mat(M_PLAIN, vec3(0.85f, 0.80f, 0.60f)), 0);
+                for (int e = -1; e <= 1; e += 2) b.box({e * (hx - 0.35f), 0.003f, 0}, {0.05f, 0.003f, hz - 0.2f}, Mat(M_PLAIN, vec3(0.80f)), 0);
+                for (int e = -1; e <= 1; e += 2) {   // a barrier, with pieces missing
+                    const int k = (int)(hz * 2 / 1.9f);
+                    for (int j = 0; j < k; ++j) { if (g.f() < 0.35f) continue; const float z = -hz + (j + 0.5f) * 2 * hz / k; b.box({e * (hx - 0.12f), 0.30f, z}, {0.10f, 0.30f, hz / k * 0.94f}, side, 0.05f, true); if (j % 2) b.box({e * (hx - 0.23f), 0.42f, z}, {0.012f, 0.05f, 0.12f}, Glow({1.0f, 0.55f, 0.1f}, 2.2f), 0); }
+                }
+                const float e = i % 2 ? 1.0f : -1.0f;
+                const vec3 lp(-e * (hx - 0.3f), 0, hz * 0.35f), top = lp + vec3(e * 0.2f, 3.8f, 0), head = top + vec3(e * 1.3f, 0.1f, 0);   // a street lamp, leaning
+                b.cyl(lp, top, 0.07f, 0.05f, 8, kDark);
+                b.cbox(lp + Y * 1.8f, {0.07f, 1.8f, 0.07f});
+                b.cyl(top, head, 0.04f, 0.04f, 6, kDark);
+                b.sphere(head - Y * 0.08f, {0.22f, 0.08f, 0.12f}, Glow(warm, 4.5f), 6, 10);
+                m.lampAt(vec3(b.xf * glm::vec4(head - Y * 0.35f, 1)), warm, 7, 13, 0.3f);
+                if (hx > 2.4f) {
+                    car({e * (hx - 0.85f), 0.0f, -hz * 0.15f}, e * 0.12f, 0, cols[i % 6], true);
+                    b.cbox({e * (hx - 0.85f), 0.5f, -hz * 0.15f}, {0.86f, 0.5f, 1.9f});
+                    const float a = g.range(0.4f, 1.2f);
+                    b.decal({-e * 1.0f, 0.004f, -hz * 0.4f}, Y, {std::sin(a), 0, std::cos(a)}, 3.0f, 3.0f, D_CRACK, vec3(1), 0.9f);
+                    b.decal({e * 0.6f, 0.004f, hz * 0.5f}, Y, {std::cos(a), 0, std::sin(a)}, 2.6f, 2.6f, D_SCORCH, vec3(1), 0.7f);
+                }
+                if (i == 1 || i == 10) {   // a sign over the road, still lit
+                    for (int f = -1; f <= 1; f += 2) { b.cyl({f * (hx - 0.12f), 0, -hz + 2}, {f * (hx - 0.12f), 4.0f, -hz + 2}, 0.09f, 0.08f, 8, kHull); b.cbox({f * (hx - 0.12f), 2, -hz + 2}, {0.09f, 2, 0.09f}); }
+                    b.box({0, 4.0f, -hz + 2}, {hx, 0.08f, 0.08f}, kHull, 0.02f);
+                    b.box({0, 3.5f, -hz + 2}, {1.9f, 0.48f, 0.05f}, Mat(M_PLAIN, vec3(0.02f, 0.22f, 0.12f), 0.2f, 1), 0.03f);
+                    b.text(i == 1 ? "END OF THE WORLD" : "CINDER", {0, 3.62f, -hz + 2.06f}, X, Y, i == 1 ? 0.20f : 0.28f, vec3(1), 1.2f);
+                    b.text(i == 1 ? "right behind you" : "next exit", {0, 3.26f, -hz + 2.06f}, X, Y, 0.14f, vec3(1), 1.0f);
+                }
+            }
+        } else if (s.kind == H::ROOF) {
+            const float deep = g.range(8, 12);
+            const Mat wall(M_BRICK, i % 2 ? vec3(0.62f, 0.42f, 0.36f) : vec3(0.50f, 0.52f, 0.60f), 0, 2.4f), top(M_CONCRETE, vec3(0.50f, 0.50f, 0.55f), 0, 3);
+            b.box({0, -0.15f, 0}, {hx, 0.15f, hz}, top, 0.03f, true);
+            b.box({0, -0.3f - deep / 2, 0}, {hx - 0.06f, deep / 2, hz - 0.06f}, wall, 0.02f);
+            b.cbox({0, -1.3f, 0}, {hx - 0.06f, 1.0f, hz - 0.06f});
+            for (int e = -1; e <= 1; e += 2) { b.box({e * (hx - 0.1f), 0.09f, 0}, {0.12f, 0.09f, hz}, wall.dim(0.8f), 0.02f, true); b.box({e * (hx + 0.02f), -0.28f, 0}, {0.10f, 0.08f, hz + 0.1f}, top.dim(0.8f), 0.02f); }
+            for (int side = 0; side < 4; ++side) {   // windows, some still lit
+                const float w = side % 2 ? hz : hx, d = side % 2 ? hx : hz;
+                auto r = b.at({0, 0, 0}, side * 1.5707963f);
+                const int nx = std::max(2, (int)(w / 0.75f)), ny = (int)(deep / 1.7f);
+                for (int y = 0; y < ny; ++y) for (int x = 0; x < nx; ++x) {
+                    const float cx = -w + (x + 0.5f) * 2 * w / nx, cy = -1.45f - y * 1.7f, l = g.f();
+                    b.quad({cx - 0.42f, cy - 0.5f, d + 0.0f}, {cx + 0.42f, cy - 0.5f, d + 0.0f}, {cx + 0.42f, cy + 0.5f, d + 0.0f}, {cx - 0.42f, cy + 0.5f, d + 0.0f}, l < 0.4f ? Glow(l < 0.08f ? blue : warm, 1.0f + 2.0f * l) : Mat(M_PLAIN, vec3(0.05f, 0.07f, 0.10f), 0.7f, 1));
+                }
+            }
+            roots(hx * 0.85f, hz, -deep - 0.1f, under, 3.5f);
+            const float e = i % 2 ? 1.0f : -1.0f;   // what stands about on roofs
+            b.solid({e * (hx - 1.0f), 0.42f, hz * 0.30f}, {0.6f, 0.42f, 0.8f}, Mat(M_VENT, vec3(0.7f), 0.4f, 1.2f), 0.04f);
+            b.cyl({e * (hx - 1.0f), 0.85f, hz * 0.30f}, {e * (hx - 1.0f), 0.90f, hz * 0.30f}, 0.42f, 0.42f, 20, kDark);
+            for (int k = 0; k < 4; ++k) b.cyl({-e * (hx - 0.9f) + (k % 2 ? 0.55f : -0.55f), 0, -hz * 0.3f + (k / 2 ? 0.55f : -0.55f)}, {-e * (hx - 0.9f) + (k % 2 ? 0.4f : -0.4f), 1.5f, -hz * 0.3f + (k / 2 ? 0.4f : -0.4f)}, 0.05f, 0.05f, 6, rust);
+            b.lathe({-e * (hx - 0.9f), 1.45f, -hz * 0.3f}, {{0.72f, 0}, {0.74f, 1.3f}, {0.80f, 1.32f}, {0.1f, 1.85f}, {0, 1.85f}}, 18, Mat(M_WOOD, vec3(0.62f, 0.44f, 0.32f), 0, 1.4f));
+            b.cbox({-e * (hx - 0.9f), 1.2f, -hz * 0.3f}, {0.62f, 1.2f, 0.62f});
+            b.cyl({e * (hx - 0.5f), 0, -hz + 0.8f}, {e * (hx - 0.5f), 3.2f, -hz + 0.8f}, 0.04f, 0.02f, 6, kDark);
+            b.sphere({e * (hx - 0.5f), 3.25f, -hz + 0.8f}, vec3(0.08f), Glow({1.0f, 0.15f, 0.10f}, 5), 6, 8);
+            {   // a neon sign that has outlived everybody
+                const vec3 neon = i % 2 ? vec3(1.0f, 0.25f, 0.55f) : vec3(0.25f, 0.95f, 1.0f);
+                static const char* const names[4] = {"HOTEL", "LAST CALL", "OPEN 24H", "NO VACANCY"};
+                const float w = 1.3f;
+                b.box({e * (hx - 0.2f), 1.25f, -hz * 0.35f}, {0.04f, 0.36f, w}, kDark, 0.02f, true);
+                b.text(names[i % 4], {e * (hx - 0.25f), 1.25f, -hz * 0.35f}, {0, 0, e}, Y, 0.28f, neon, 3);
+                for (int f = -1; f <= 1; f += 2) b.cyl({e * (hx - 0.2f), 0, -hz * 0.35f + f * w * 0.8f}, {e * (hx - 0.2f), 0.95f, -hz * 0.35f + f * w * 0.8f}, 0.03f, 0.03f, 5, kDark);
+                m.lampAt(vec3(b.xf * glm::vec4(e * (hx - 0.9f), 1.3f, -hz * 0.35f, 1)), neon, 4.5f, 9, 0.4f);
+            }
+        } else if (s.kind == H::STONE) {
+            b.box({0, -0.30f, 0}, {hx, 0.30f, hz}, stone, 0.10f, true);
+            roots(hx * 0.95f, hz, -0.35f, stone, big ? 3.6f : 1.9f);
+            const int k = big ? (int)(hz * 1.1f) : 3;   // glowing seams in its flanks
+            for (int j = 0; j < k; ++j) for (int e = -1; e <= 1; e += 2) { const float z = -hz + (j + 0.5f) * 2 * hz / k, y = g.range(-0.5f, -0.1f), l = g.range(0.4f, 1.1f), dy = g.range(-0.8f, -0.2f); b.cyl({e * (hx + 0.02f), y, z}, {e * (hx - 0.05f), y + dy, z + l * 0.6f}, 0.05f, 0.02f, 5, Glow(lava, 1.5f)); }
+            if (big) for (int j = 0; j < (int)(hz * (thin ? 0.5f : 1.0f)); ++j) { const float x = g.range(-hx * 0.75f, hx * 0.75f), z = g.range(-hz * 0.9f, hz * 0.9f), a = g.range(0, kTau), l = g.range(0.8f, 1.8f); b.decal({x, 0.006f, z}, Y, {std::sin(a), 0, std::cos(a)}, l * 1.4f, l * 1.4f, D_CRACK, lava, 1, 2, 3.0f); }
+            if (big && !thin) {
+                const float e = i % 2 ? 1.0f : -1.0f;
+                {   // a pool that is still boiling, behind a rim
+                    const vec3 p(e * (hx - 0.9f), 0, -hz * 0.25f);
+                    b.lathe(p, {{0.95f, 0}, {0.85f, 0.20f}, {0.68f, 0.24f}, {0.62f, 0.12f}}, 18, stone.dim(0.8f));
+                    b.cyl(p + Y * 0.10f, p + Y * 0.13f, 0.66f, 0.66f, 18, Glow({1.0f, 0.36f, 0.04f}, 1.8f));
+                    b.cbox(p + Y * 0.11f, {0.75f, 0.11f, 0.75f});
+                    m.lampAt(vec3(b.xf * glm::vec4(p + Y * 0.9f, 1)), lava, 6, 11, 0.5f);
+                }
+                for (int j = 0; j < 6; ++j) { const float x = -e * (hx - 0.45f - 0.38f * (j % 2)), z = hz * 0.45f - j * 0.48f, h = 0.5f + 1.7f * g.f(); b.cyl({x, -0.4f, z}, {x, h, z}, 0.30f, 0.28f, 6, j % 3 ? stone : stone.dim(1.3f)); b.cbox({x, h / 2, z}, {0.24f, h / 2, 0.24f}); }   // basalt
+                m.lampAt(vec3(b.xf * glm::vec4(-e * hx, -0.6f, -hz * 0.4f, 1)), lava, 5, 10, 0.5f);
+            } else if (!big) m.lampAt(s.c - Y * 0.9f, lava, 2.4f, 7, 0.4f);
+            if (thin) {   // a natural bridge over a river of fire that goes nowhere
+                for (int j = 0; j < 3; ++j) m.lampAt(vec3(b.xf * glm::vec4((j - 1) * 1.8f, -1.2f, -hz * 0.7f + j * hz * 0.7f, 1)), lava, 6, 11, 0.6f);
+                for (int j = 0; j < 14; ++j) { const float z = -hz + (j + 0.5f) * hz / 7; b.box({0.6f * std::sin(j * 0.9f), -4.2f, z}, {2.3f + 0.4f * std::sin(j * 1.7f), 0.14f, hz / 13}, Glow({1.0f, 0.28f + 0.08f * (j % 2), 0.03f}, 1.5f), 0.05f); for (int e = -1; e <= 1; e += 2) b.rock({e * 2.9f + 0.5f * std::sin(j * 0.9f), -4.3f, z}, {0.8f, 0.7f, 0.7f}, g.next(), stone, 1); }
+            }
+        } else {   // ice
+            b.box({0, -0.26f, 0}, {hx, 0.26f, hz}, snow, 0.12f, true);
+            roots(hx * 0.95f, hz, -0.32f, deepIce, big ? 3.2f : 1.7f);
+            for (int j = 0; j < (int)(hz * 2.4f); ++j) for (int e = -1; e <= 1; e += 2) { const float z = g.range(-hz, hz), l = g.range(0.3f, 1.3f), w = g.range(0.04f, 0.10f); b.cyl({e * (hx - 0.10f), -0.42f, z}, {e * (hx - 0.14f), -0.42f - l, z}, w, 0.0f, 5, deepIce, false); }   // icicles
+            if (big && !thin) {
+                const float e = i % 2 ? 1.0f : -1.0f;
+                crystal({e * (hx - 0.55f), 0, -hz * 0.2f}, 1.5f, true);
+                crystal({-e * (hx - 0.5f), 0, hz * 0.35f}, 1.0f, true);
+                crystal({-e * (hx - 0.6f), 0, -hz * 0.55f}, 0.8f, true);
+                for (int j = 0; j < 5; ++j) { const float x = g.range(-hx * 0.8f, hx * 0.8f), z = g.range(-hz * 0.8f, hz * 0.8f), a = g.range(0, kTau); b.decal({x, 0.005f, z}, Y, {std::sin(a), 0, std::cos(a)}, 2.0f, 2.0f, D_CRACK, vec3(0.35f, 0.75f, 1.0f), 0.8f, 2, 0.7f); }
+                m.lampAt(vec3(b.xf * glm::vec4(e * (hx - 1.0f), 1.2f, -hz * 0.2f, 1)), ice, 5, 11, 0.5f);
+                m.lampAt(vec3(b.xf * glm::vec4(-e * hx, -0.5f, hz * 0.4f, 1)), {0.5f, 0.55f, 1.0f}, 4, 10, 0.5f);
+            } else m.lampAt(s.c + (thin ? s.ahead() * 3.0f : vec3(0)) - Y * 1.0f, ice, thin ? 5.0f : 2.2f, thin ? 13.0f : 7.0f, 0.5f);
+            if (thin) for (int j = 0; j < 3; ++j) {   // arches of ice over the bridge
+                const float z = -hz * 0.65f + j * hz * 0.65f;
+                vec3 last(-1.9f, -1.0f, z);
+                for (int k = 1; k <= 12; ++k) { const float a = 3.14159f * k / 12; const vec3 p(-std::cos(a) * 1.9f, -1.0f + std::sin(a) * 3.9f, z + 0.12f * std::sin(k * 1.9f)); b.cyl(last, p, 0.24f, 0.24f, 7, deepIce, false); last = p; }
+                m.lampAt(vec3(b.xf * glm::vec4(0, 2.2f, z, 1)), ice, 3.2f, 9, 0.3f);
+            }
+        }
+        if (s.pad) {   // it throws you over the gap
+            const vec3 p(0, 0, -hz + 1.6f);
+            b.lathe(p, {{1.15f, 0}, {1.10f, 0.05f}, {0.95f, 0.07f}, {0, 0.07f}}, 32, kHull);
+            b.torus(p + Y * 0.06f, Y, 1.0f, 0.035f, 36, 5, Glow(blue, 3.5f));
+            for (int k = 0; k < 3; ++k) for (int e = -1; e <= 1; e += 2) { auto r = b.at(p + vec3(e * 0.22f, 0.078f, 0.40f - k * 0.38f), e * 0.75f); b.box({0, 0, 0}, {0.32f, 0.006f, 0.05f}, Glow(blue, 3), 0); }
+            m.mark("throw", s.c + s.ahead() * (hz - 1.6f));
+            m.mark("throwto", q[i + 1].in() + q[i + 1].ahead() * std::min(2.2f, q[i + 1].hz * 0.5f));
+            m.lampAt(s.c + s.ahead() * (hz - 1.6f) + Y * 0.8f, blue, 4, 8, 0.4f);
+        }
+        if (i && hz >= 7.4f && hx > 2.4f && !s.pad && s.kind != H::DECK) m.mark("hoop", s.c - s.ahead() * (hz * 0.12f) + Y * 1.15f, 3.1415926f - s.turn);
+    }
+    // ---- what floats beside the road: the rest of those worlds
+    for (int i = 0; i < n; ++i) {
+        const H::Slab& s = q[i];
+        m.inRoom(i);
+        const int look = H::biomeOf(i);
+        const float room = m.rooms[i].r.d();
+        const Skin k = skinFor(look == 0 ? cosmos::LOOK_EARTH : look == 1 ? cosmos::LOOK_LAVA : cosmos::LOOK_ICE);
+        for (int e = -1; e <= 1; e += 2) {
+            const int cnt = std::max(1, (int)(room / 5.5f));
+            for (int j = 0; j < cnt; ++j) {
+                const float far = g.range(11, 34), z = m.rooms[i].r.z0 + (j + g.f()) * room / cnt, y = g.range(-13, 7), yaw = g.range(0, kTau), pitch = g.range(-0.35f, 0.35f), roll = g.range(-0.4f, 0.4f);
+                const vec3 p(s.c.x + e * (s.hx + far), s.c.y + y, z);
+                auto r = b.at(p, yaw, pitch, roll);
+                const float kind = g.f();
+                if (look == 0) {
+                    if (kind < 0.62f) {   // a tower with the ground it stood on
+                        const float w = g.range(1.8f, 3.2f), h = g.range(4, 9);
+                        b.rock({0, -1.0f, 0}, {w * 1.7f, 1.5f, w * 1.6f}, g.next(), under, 2);
+                        house(m, {0, 0, 0}, 0, {w, h * 0.7f, w * 0.9f}, k, g, false);
+                    } else if (kind < 0.85f) { b.rock({0, -0.9f, 0}, {3.0f, 1.0f, 3.6f}, g.next(), under, 1); b.box({0, 0, 0}, {2.6f, 0.12f, 3.3f}, Mat(M_CONCRETE, vec3(0.26f, 0.26f, 0.30f), 0, 3.5f), 0.04f); car({0.6f, 0.12f, 0}, 0.4f, 0, cols[g.i(6)], true); }
+                    else { const float over = g.range(-1.5f, 1.5f); car({0, 0, 0}, 0, over, cols[g.i(6)], true); }
+                } else if (look == 1) {
+                    const float w = g.range(1.2f, 3.6f);
+                    b.rock({0, 0, 0}, {w, w * 0.8f, w * 0.9f}, g.next(), stone, 2);
+                    if (kind < 0.35f) {   // a small volcano, with a tongue of fire that falls off the edge
+                        b.lathe({0, w * 0.35f, 0}, {{w * 0.95f, 0}, {w * 0.55f, w * 0.6f}, {w * 0.34f, w * 1.1f}, {w * 0.25f, w * 1.0f}}, 14, stone.dim(0.85f));
+                        b.cyl({0, w * 1.36f, 0}, {0, w * 1.40f, 0}, w * 0.27f, w * 0.27f, 12, Glow(lava, 1.5f));
+                        b.tube({{w * 0.28f, w * 1.42f, 0}, {w * 0.62f, w * 0.9f, 0}, {w * 1.02f, w * 0.30f, 0}, {w * 1.10f, -w * 0.8f, 0}, {w * 1.10f, -w * 3.2f, 0}}, w * 0.12f, 6, Glow(lava, 1.5f));
+                    } else for (int c = 0; c < 4; ++c) { const vec3 d = g.unit(); const vec3 h = d * vec3(w, w * 0.8f, w * 0.9f); b.cyl(h * 0.93f, h * 0.90f + g.unit() * w * 0.5f, 0.09f * w, 0.02f, 5, Glow(lava, 1.5f)); }
+                } else {
+                    const float w = g.range(1.2f, 3.4f);
+                    b.rock({0, 0, 0}, {w, w * 0.7f, w * 0.9f}, g.next(), kind < 0.5f ? snow : deepIce, 2);
+                    if (kind < 0.7f) crystal({0, w * 0.55f, 0}, w * 0.9f, false);
+                    b.cyl({0, -w * 0.4f, 0}, {0.1f, -w * 1.9f, 0}, w * 0.5f, 0, 7, deepIce, false);
+                }
+            }
+        }
+    }
+    m.inRoom(0);
+    const vec3 c = q[0].c;
+    m.mark("spawn", c + Z * 3.0f, 3.1415926f);
+    m.mark("console", c + vec3(-3.4f, 1.35f, 0.4f), std::atan2(3.4f, 2.6f));
+    { const Marker& k = *m.marker("console"); auto r = b.at({k.pos.x, c.y, k.pos.z}, k.yaw); b.solid({0, 0.18f, -0.14f}, {0.8f, 0.18f, 0.18f}, kHull, 0.03f); b.box({0, 0.42f, -0.14f}, {0.10f, 0.16f, 0.07f}, kGold, 0.02f); }
+    m.mark("back", c + vec3(5.2f, 0, 5.2f), -1.95f);
+    portalFrame(b, m.marker("back")->pos, -1.95f, 1.7f, blue);
+    for (int i = 1; i < n; ++i) if (H::biomeOf(i) != H::biomeOf(i - 1)) m.mark("ring", q[i].in() + q[i].ahead() * 1.6f, -q[i].turn);
+    m.inRoom(n - 1);
+    m.mark("gate", q[n - 1].c + q[n - 1].ahead() * (q[n - 1].hz - 4.0f), -q[n - 1].turn);
+    portalFrame(b, m.marker("gate")->pos, m.marker("gate")->yaw, 3.3f, {0.3f, 1.0f, 0.55f});
+    // the sun is so far away that it shines alike on all of it
+    const vec3 mid = (q[0].c + q[n - 1].c) * 0.5f;
+    m.lampAt(mid + glm::normalize(vec3(0.442f, 0.589f, 0.638f)) * 900.0f, {1.0f, 0.90f, 0.78f}, 0.34f * 810000, 4000, 40);
+    m.lampAt(mid + glm::normalize(vec3(-0.6f, 0.45f, -0.7f)) * 900.0f, {0.42f, 0.48f, 0.95f}, 0.17f * 810000, 4000, 80);
     m.finish();
 }
 }  // namespace rift

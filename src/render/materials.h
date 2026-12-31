@@ -18,6 +18,7 @@ enum DecalLayer : uint8_t {
     D_THUMB2,          // a picture of the Monk Games dormitory
     D_CLOUDS, D_HALO, D_NEBULA,   // the weather round a world, its air, gas between the stars
     D_THUMB3, D_THUMB4,           // Incursion and Last Stand
+    D_THUMB5,                     // Event Horizon
     D_COUNT,
     D_WEATHER = 254,   // real clouds, from the big pictures of the worlds (repeats)
     D_FONT = 255   // glyphs come from the distance-field font instead

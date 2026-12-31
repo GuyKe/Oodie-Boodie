@@ -3,6 +3,7 @@
 //   STAGE       the same platform again, with the screen, the votes and the countdown to the next incursion
 //   INCURSION   two worlds, two teams, one collision course (riftwar.cpp)
 //   SANDBOX     a small deck from which you watch incursions, start them and stop them (riftorbit.cpp)
+//   EVENT HORIZON  a road of broken worlds, and a black hole that eats it behind you (horizon.cpp)
 //   LAST STAND  a city, a hole in the sky and six star shards (riftsiege.cpp)
 // The maps are in riftmaps.cpp, the looks of things in cosmos.cpp. The Game hands over hands and a head and takes back sounds, words, coins and pictures.
 #pragma once
@@ -34,6 +35,7 @@ void buildStage(Map& m);
 void buildWorld(Map& m, int look);
 void buildCity(Map& m);
 void buildOrbit(Map& m);
+void buildHorizon(Map& m);
 bool through(const Marker& k, float r, const glm::vec3& head);   // the head goes through a ring
 
 struct Ctx {
@@ -298,12 +300,74 @@ private:
     void dusty(Ctx& c, const glm::vec3& p, int n, const glm::vec3& col, float speed, float life = 1.2f);
 };
 
+// ---------------------------------------------------------------------------------------------- the race against the black hole
+struct Horizon {
+    enum State { READY, COUNT, RUN, CAUGHT, WON };
+    enum Kind { DECK, ROAD, ROOF, STONE, ICE };
+    static constexpr int kLevels = 3, kRivals = 5, kPerDash = 4;
+    static constexpr float kHoleR = 11, kTear = 3.4f, kStoneFall = 1.7f;
+    static const char* const kLevelNames[kLevels];
+    struct Slab {                               // a piece of the course: its top is a rectangle
+        int kind = ROAD;
+        glm::vec3 c{0};                         // the middle of the top
+        float turn = 0, hx = 2, hz = 2;         // which way it leads (0: -z), half its width and length
+        bool pad = false;                       // a plate at its end throws you to the next one
+        glm::vec3 ahead() const, in() const, out() const;
+        float farEnd() const;                   // the smallest z of it: when the hole is there, it is gone
+    };
+    static const std::vector<Slab>& course();   // slab i is room i of the map
+    static int biomeOf(int slab);               // 0 city, 1 fire, 2 ice
+    struct Node { glm::vec3 p; float s; int slab; bool air, pad; };   // air: from here to the next one it is a jump
+    static const std::vector<Node>& track();
+    static float length();
+    static glm::vec3 pointAt(float s, float lane, bool* air, int* slab);
+    static const std::vector<glm::vec3>& sparkSpots();
+    static glm::vec3 throwTo(const glm::vec3& head, const glm::vec3& to);
+
+    struct Runner { float lane = 0, s = 0, pace = 2, drive = 0.5f, trip = 9, downT = 0, fall = 0, goneT = 0; glm::vec3 vel{0}; bool air = false, gone = false, home = false; };
+    struct Stone { glm::vec3 to{0}, dir{0, 1, 0}; uint32_t seed = 1; float t = 0; };
+    struct Bit { glm::vec3 pos{0}, vel{0}, col{1}; float life = 1, size = 0.05f; };
+    struct Piece { int slab = 0; float t = 0; };   // torn off, on its way in
+
+    State state = READY;
+    int level = 0;
+    float t = 0, stateT = 0, clock = 0, front = 1e9f;   // front: everything with a larger z than this is gone
+    float at = 0, furthest = 0;                 // along the track, in metres
+    int on = 0, biome = 0;                      // the piece you were on last
+    int sparks = 0, charge = 0, dashes = 0, falls = 0, beeps = 0, place = 0, homes = 0, earned = 0, runs = 0, lastLevel = 0;
+    float dashT = 0, padT = 0, stoneT = 4, rumble = 0, hum = 0, flash = 0, red = 0, holeSize = 1, lastTime = 0, lastFar = 0;
+    bool best = false, told = false, lastWon = false;
+    Flight fly;                                 // once it has you
+    std::vector<Bot> bots;
+    std::vector<Runner> runners;
+    std::vector<Stone> stones;
+    std::vector<Bit> bits;
+    std::vector<Piece> pieces;
+    std::vector<uint8_t> torn, got;             // per piece; per spark
+    void enter(Ctx& c, const Map& m);
+    void update(Ctx& c, const Map& m);
+    void draw(const Ctx& c, const Map& m, SceneFrame& s, Builder& b) const;
+    void start(Ctx& c);
+    glm::vec3 holeAt() const;
+    float lead(const glm::vec3& head) const;    // metres between you and the end
+    void hideTorn(std::vector<uint8_t>& visible) const;
+private:
+    void ready(Ctx& c);
+    void finish(Ctx& c, State how);
+    void panel(Ctx& c, const Map& m);
+    void updateRunners(Ctx& c, const Map& m);
+    void updateStones(Ctx& c);
+    void dust(Ctx& c, const glm::vec3& p, int n, const glm::vec3& col, float speed, float life);
+};
+void drawHole(Builder& b, const glm::vec3& eye, const glm::vec3& p, float R, float t, const glm::vec3& up, float power, int fine);   // fine 0: tiny .. 2: the one that eats worlds
+
 struct Rift {                                   // everything together, as the Game keeps it
     Nexus nexus;
     Stage stage;
     War war;
     Siege siege;
     Orbit orbit;
+    Horizon horizon;
     bool reward = false;                         // a world was made: tell them in the lobby
     int fieldFor(Rng& r, int pair, int& foeLook) const;   // which world of the pair you get
 };

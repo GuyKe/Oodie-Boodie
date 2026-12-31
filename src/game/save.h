@@ -48,6 +48,9 @@ struct Save {
     int regent = 0, regentSkin = 0;              // 1: a world has been rebuilt in the sandbox: Regent and the three cosmetics are yours
     int battleHat = 0, regentShirt = 0, ironMask = 0;   // and which of them are on
     int incursions = 0, incSaved = 0, incWon = 0, lastStands = 0, bestWave = 0;   // played; both worlds saved; the other one broken; won; furthest
+    int horizonRuns = 0, horizonWins = 0;        // the race against the black hole
+    float horizonBest[3] = {0, 0, 0};            // seconds, on each level (0: never made it)
+    int petHole = 0, petHoleOn = 0;              // the prize for the hardest one
     int monkNo = 0;                              // Monk Games: your number (0: none yet)
     void clean();                                // repairs anything out of range
 };

@@ -339,7 +339,7 @@ void portal(Builder& b, const vec3& eye, float t, const PortalDraw& p) {
     auto at = [&](float a, float r) { return mid + (side * std::cos(a) + up * std::sin(a)) * r; };
     // the way through: darkness with amber light at its edge, cut off flat where the floor is
     constexpr int N = 48;
-    {
+    if (!p.open) {
         const vec3 back = -n * front * 0.12f;
         MeshData& m = b.mesh();
         const uint32_t base = (uint32_t)m.v.size();

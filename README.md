@@ -6,6 +6,7 @@ Swing your arms to move like a gorilla. You are a robot citizen on a platform in
 ## Nexus Station
 The game opens on a large deck floating over a blue planet, with other robots about. Walk through a ring of sparks to go somewhere:
 - **INCURSION** (gold ring) and **LAST STAND** (violet ring), below. **OLD GAMES** (green ring): the H.O.B.S. room, with Sector 9 and Monk Games.
+- **EVENT HORIZON** (blue ring): run from a black hole, below.
 - **SANDBOX** (red ring): start incursions and watch them from outside, below.
 - **The cosmetics platform**, over the bridge: six paints, five capes, hats, and three suits of armour for the hero. You see yourself on the turntable.
 - Whoever falls off is brought back.
@@ -32,6 +33,14 @@ A deck in space with two worlds in front of it, and a console: pick both worlds,
 missiles, heroes, meteors, slow or fast time, CLEAR THE SKY. Three pads on the deck let you try the heroes, only there. The blue ring leads home.
 
 **The forge** (sandbox only): as Polarity or Regent, break a world, point at a piece of crust, hold grip and put all eight back round the core. You are set down on the world you made: hold the trigger to pour gold into every crack. Then you are sent to the lobby with Regent, and a Battleworld hat, a Regent 4ever shirt and an iron mask in the wardrobe.
+
+## Event Horizon
+A race along 37 pieces of broken worlds, with a black hole eating the road behind you. Three speeds: DRIFT, PULL, SINGULARITY.
+- Press RUN on the panel, or just jump onto the road. Five robots race you: the last city, then fire, then ice, then the gate.
+- Yellow **sparks**: four of them charge a **dash** (right trigger throws you where you look; you can keep three). Blue plates throw you over the wide gaps, yellow hoops speed you up. Red rings on the ground: a burning stone is about to land there.
+- The numbers in front of you: how far behind you the hole is, your place, and the whole road with everybody on it.
+- If you fall you are put back on the road, but the hole does not wait. If it reaches you, you go in.
+- Spacecoins for reaching the gate, for sparks and for first and second place; your best time on each speed is kept. Escape on SINGULARITY and a tiny black hole follows you around the space platforms (switch it off on the panel).
 
 ## Last Stand
 The sky over a city has torn open. Keep the beacon alight through five waves, then beat the Hollow King. Trigger: shoot from the palm. Grip: palm shield, which sends shots back.

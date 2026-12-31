@@ -232,6 +232,35 @@ SoundData riftTrack() {   // the war between two worlds: drums, low strings that
     t.normalize(0.68f);
     return t.d;
 }
+SoundData horizonTrack() {   // something enormous is behind you: a pulse that never stops, an arpeggio that keeps climbing, and every eighth bar the floor drops away
+    const float beat = 60.0f / 164, bar = beat * 4;
+    Track t(bar * 32);
+    const int root[8] = {-9, -9, -13, -13, -6, -6, -11, -11};
+    const bool minor[8] = {true, true, false, false, false, false, false, false};
+    static const int arp[16] = {0, 7, 12, 15, 19, 15, 12, 7, 0, 7, 12, 15, 24, 19, 15, 12};
+    static const int lead[16] = {15, 0, 0, 14, 0, 0, 12, 0, 10, 0, 12, 0, 14, 0, 15, 17};
+    for (int k = 0; k < 32; ++k) {
+        const int r = root[k % 8], third = minor[k % 8] ? 3 : 4;
+        const float at = k * bar;
+        const bool drop = k % 8 == 7, full = k >= 4 && !drop;
+        for (int b = 0; b < 16; ++b) {
+            const float q = at + b * beat / 4;
+            if (b % 4) t.saw(q, beat * 0.22f, note((float)(r - 24)), 0.14f, 9.0f);   // the bass ducks under the drum
+            int a = arp[(b + (k % 2) * 3) % 16];
+            if (a % 12 == 3) a += third - 3;
+            t.saw(q, beat * 0.24f, note((float)(r + a)), (full ? 0.040f : 0.028f) * (b % 4 ? 0.8f : 1.2f), 7.0f);
+            if (full && b % 4 == 2) t.hat(q, 0.07f);
+            if (full && b % 2) t.hat(q, 0.025f);
+        }
+        for (int b = 0; b < 4; ++b) { if (!drop) t.kick(at + b * beat, 0.72f); if (full && b % 2) t.snare(at + b * beat, 0.22f); }
+        for (const int c : {-12, -5, 0, third}) t.pad(at, bar * 1.05f, note((float)(r + c)), drop ? 0.09f : 0.05f, 0.10f);
+        if (k >= 8) for (int b = 0; b < 16; b += 2) if (const int l = lead[(b / 2 + (k % 2) * 8) % 16]) t.saw(at + b * beat / 4, beat * 0.9f, note((float)(-9 + l + (k >= 24 ? 12 : 0))), 0.055f, 2.4f);
+        if (drop) { for (int b = 0; b < 12; ++b) t.snare(at + beat + b * beat / 4, 0.05f + 0.018f * b); t.tone(at, bar, [bar](float s) { return 90.0f + 260.0f * s / bar; }, 0.10f, 0, 0.2f); }
+        if (k % 8 == 0) { t.noiseBurst(at, 1.8f, 0.18f, 2.0f, 0.7f, 0.2f); t.tone(at, 1.4f, [](float s) { return 70.0f * std::exp(-s * 1.4f) + 26.0f; }, 0.45f, 0, 1.6f); }
+    }
+    t.normalize(0.68f);
+    return t.d;
+}
 }  // namespace
 
 SoundData makeMusic(int id) {
@@ -241,6 +270,7 @@ SoundData makeMusic(int id) {
     case MUS_NEXUS: return nexusTrack();
     case MUS_RIFT: return riftTrack();
     case MUS_INCURSION: { SoundData song = loadSong("music/incursion.mp3"); return song.pcm.empty() ? riftTrack() : song; }   // the song is not in the repository: without it, our own piece plays
+    case MUS_HORIZON: return horizonTrack();
     case MUS_BASE: return baseTrack();
     case MUS_HUNT: return huntTrack();
     case MUS_CHASE: return chaseTrack();

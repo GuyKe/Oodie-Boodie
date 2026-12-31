@@ -388,6 +388,7 @@ def d_keep2():   # the picture of the Monk Games: --render-scene monkthumb, crop
     return np.asarray(Image.open(f"{OUT}/dec_34.png").convert("RGBA")) / 255
 def d_keep3(): return np.asarray(Image.open(f"{OUT}/dec_38.png").convert("RGBA")) / 255   # Incursion and Last Stand: --render-scene warthumb, siegethumb
 def d_keep4(): return np.asarray(Image.open(f"{OUT}/dec_39.png").convert("RGBA")) / 255
+def d_keep5(): return np.asarray(Image.open(f"{OUT}/dec_40.png").convert("RGBA")) / 255   # Event Horizon: horthumb
 def d_clouds():   # weather round a whole world: swirled, longitude across
     n = sphere(); w = np.stack([nfbm(n * 2.2, 280 + i, 4) - .5 for i in range(3)], -1)
     q = n * np.array([1.0, 2.4, 1.0]) * 2.4 + w * 3.2
@@ -401,7 +402,7 @@ def d_nebula():
 def d_pane():   # the pane of a hologram: white, with scan lines
     a = .80 + .20 * (np.floor(Y * 128) % 2) - .10 * np.abs(X - .5)
     return np.dstack([np.ones((N, N))] * 3 + [a])
-DECS = [d_soft, d_cone, d_grime, d_stain, d_rust, d_blood, d_smear, d_hand, d_claw, d_crack, d_scorch, d_puddle, d_edge, d_shadow, d_web, d_paper, d_glass, d_moss, d_spark] + [(lambda q, i: (lambda: poster(q[0], q[1], q[2], q[3], q[4], 200 + i * 2, q[5])))(q, i) for i, q in enumerate(POST)] + [d_pool, d_spray, d_drip, d_speck, d_trail, d_keep, d_pane, d_keep2, d_clouds, d_halo, d_nebula, d_keep3, d_keep4]
+DECS = [d_soft, d_cone, d_grime, d_stain, d_rust, d_blood, d_smear, d_hand, d_claw, d_crack, d_scorch, d_puddle, d_edge, d_shadow, d_web, d_paper, d_glass, d_moss, d_spark] + [(lambda q, i: (lambda: poster(q[0], q[1], q[2], q[3], q[4], 200 + i * 2, q[5])))(q, i) for i, q in enumerate(POST)] + [d_pool, d_spray, d_drip, d_speck, d_trail, d_keep, d_pane, d_keep2, d_clouds, d_halo, d_nebula, d_keep3, d_keep4, d_keep5]
 def do_dec(i):
     o = DECS[i](); im = Image.fromarray((np.clip(o, 0, 1) * 255).astype(np.uint8), "RGBA")
     im.save(f"{OUT}/dec_{i:02d}.png", optimize=True)

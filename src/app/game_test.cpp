@@ -87,7 +87,7 @@ static void testHobs() {
         check(s.g.hobsOpen() && s.g.hobsBooting(), "a tap on the watch starts H.O.B.S.");
         s.step(90 * 4);
         check(!s.g.hobsBooting() && s.g.hobsPage() == Game::HOBS_GAMES, "it boots into the games");
-        s.press(-0.48f, -0.235f);
+        s.press(-0.32f, -0.235f);
         check(s.g.hobsPage() == Game::HOBS_GAME, "the facility's picture opens its page");
         s.press(-0.70f, -0.405f);
         check(s.g.hobsPage() == Game::HOBS_GAMES, "and back");
@@ -96,7 +96,7 @@ static void testHobs() {
         s.tapWatch();
         s.step(90);
         check(s.g.hobsOpen() && !s.g.hobsBooting(), "it is quicker the second time");
-        s.press(-0.48f, -0.235f);
+        s.press(-0.32f, -0.235f);
         s.press(0.54f, -0.405f);
         s.step(90 * 2);
         check(s.g.zone() == Z_FACILITY && !s.g.hobsOpen() && !s.g.items().list.empty(), "PLAY goes to the facility");
@@ -106,7 +106,7 @@ static void testHobs() {
         s.tapWatch();
         s.step(90 * 2);
         check(s.g.hobsOpen(), "the watch works in the safe zone");
-        s.press(-0.48f, -0.235f);
+        s.press(-0.32f, -0.235f);
         s.press(-0.19f, -0.405f);
         s.step(90 * 2);
         check(s.g.zone() == Z_NEXUS, "and leads back to the station");
@@ -162,7 +162,7 @@ static void testMonk() {
         s.step(30);
         s.tapWatch();
         s.step(90 * 4);
-        s.press(0.48f, -0.235f);
+        s.press(0.32f, -0.235f);
         check(s.g.hobsPage() == Game::HOBS_GAME, "its picture opens its page");
         s.press(0.54f, -0.405f);
         s.step(90 * 2);
@@ -173,13 +173,13 @@ static void testMonk() {
         check(music, "it has its own music");
         s.tapWatch();
         s.step(90 * 2);
-        s.press(-0.48f, -0.235f);
+        s.press(-0.32f, -0.235f);
         s.press(0.54f, -0.405f);
         s.step(90 * 2);
         check(s.g.zone() == Z_FACILITY && flat(s.in.head - s.g.map(0).marker("spawn")->pos) == vec3(0), "the watch leads on to the facility, at its front door");
         s.tapWatch();
         s.step(90 * 2);
-        s.press(0.48f, -0.235f);
+        s.press(0.32f, -0.235f);
         s.press(0.54f, -0.405f);
         s.step(90 * 2);
         grip(s, 1, s.g.map().marker("exit")->pos);
@@ -387,7 +387,7 @@ static void testRift() {
         bool on = true;
         for (const auto& a : s.g.rift().nexus.bots) on &= std::fabs(a.walk.pos.y) < 0.3f && s.g.map().nav.walkable(flat(a.walk.pos));
         check(on, "and none of them walks off the edge");
-        const std::pair<const char*, int> gates[4] = {{"incursion", Z_STAGE}, {"laststand", Z_CITY}, {"archive", Z_HUB}, {"sandbox", Z_ORBIT}};
+        const std::pair<const char*, int> gates[5] = {{"horizon", Z_HORIZON}, {"incursion", Z_STAGE}, {"laststand", Z_CITY}, {"archive", Z_HUB}, {"sandbox", Z_ORBIT}};
         for (const auto& [name, zone] : gates) {
             s.g.travel(Z_NEXUS);
             s.step(90 * 2);
@@ -1088,6 +1088,146 @@ static void testRift() {
     city.report("the city");
 }
 
+// ------------------------------------------------------------------------------------------------ the race against the black hole
+static void testHorizon() {
+    std::printf("Event Horizon\n");
+    using H = rift::Horizon;
+    const auto& v = H::course();
+    Budget race;
+    {   // can it be done at all? The real body, the real floor
+        Sim s(300);
+        const Map& m = s.g.map(Z_HORIZON);
+        CollisionWorld w;
+        w.setMesh(m.b.cpos, m.b.cidx);
+        check(m.markerCount("throw") >= 4 && m.markerCount("throw") == m.markerCount("throwto") && m.markerCount("ring") == 2, "blue plates, and a ring into each new world");
+        std::string miss;
+        for (int i = 0; i < m.markerCount("throw"); ++i) for (int k = 0; k < 9; ++k) {   // from anywhere on the plate
+            const vec3 from = m.marker("throw", i)->pos + vec3((k % 3 - 1) * 0.7f, 0, (k / 3 - 1) * 0.7f), to = m.marker("throwto", i)->pos;
+            ArmLocomotion loco(&w);
+            const vec3 head(0, 1.2f, 0), hand[2] = {{-0.2f, 1.0f, -0.3f}, {0.2f, 1.0f, -0.3f}};
+            loco.reset(head, hand, from);
+            for (int n = 0; n < 10; ++n) loco.update(1 / 90.0f, head, hand);
+            loco.launch(H::throwTo(loco.headWorld(), to));
+            for (int n = 0; n < 90 * 4; ++n) loco.update(1 / 90.0f, head, hand);
+            if (loco.headWorld().y < to.y || xzDist(loco.headWorld(), to) > 5) miss += " " + std::to_string(i) + "." + std::to_string(k);
+        }
+        check(miss.empty(), "every plate throws you onto the next piece" + miss);
+        float wide = 0, high = 0;
+        for (size_t i = 0; i + 1 < v.size(); ++i) if (!v[i].pad) { const vec3 a = v[i].c + v[i].ahead() * v[i].hz, b = v[i + 1].c - v[i + 1].ahead() * v[i + 1].hz; wide = std::max(wide, xzDist(a, b)); high = std::max(high, b.y - a.y); }
+        check(wide < 2.6f && high < 1.0f, "the other gaps can be jumped (" + std::to_string(wide) + " m at most, " + std::to_string(high) + " m up)");
+        int hidden = 0;
+        for (const vec3& p : H::sparkSpots()) { vec3 push; hidden += w.depenetrate(p, 0.12f, push); }
+        check(hidden == 0, "no spark is stuck in something (" + std::to_string(hidden) + ")");
+        std::string blocked;   // the line the robots take, at three widths
+        for (float lane : {-0.9f, 0.0f, 0.9f}) for (float x = 18; x < H::length() - 7; x += 0.4f) { bool air; int on; const vec3 p = H::pointAt(x, lane, &air, &on); vec3 push; if (!air && w.depenetrate(p + Y * 0.75f, 0.2f, push)) { blocked += " " + std::to_string(on); break; } }
+        check(blocked.empty(), "and nothing stands in the robots' way" + blocked);
+    }
+    auto run = [&](Sim& s, int level, float speed, float until, Budget* look) {   // along the track, hand over hand
+        H& q = s.g.rift().horizon;
+        s.g.travel(Z_HORIZON);
+        s.step(90 * 2);
+        q.level = level;
+        s.click("console", 0, -0.12f);
+        const bool counted = q.state == H::COUNT;
+        s.go(H::pointAt(14, 0, nullptr, nullptr) + Y * 0.8f);
+        s.step(90 * 3 + 20);
+        float x = 14;
+        for (int i = 0; i < 90 * 200 && q.state == H::RUN && x < until; ++i) {
+            x += speed / 90;
+            const vec3 p = H::pointAt(x, 0, nullptr, nullptr) + Y * 0.8f;
+            s.look = glm::normalize(flat(H::pointAt(x + 3, 0, nullptr, nullptr) - p) + vec3(0, 0, -1e-3f));
+            s.in.head = p;
+            s.restHands();
+            s.step(1);
+            if (look && i % 40 == 0) look->look(s);
+        }
+        return counted;
+    };
+    {
+        Save v0;
+        v0.coins = 10;
+        Sim s(301, v0);
+        H& q = s.g.rift().horizon;
+        s.g.travel(Z_HORIZON);
+        s.step(90 * 3);
+        check(s.g.zone() == Z_HORIZON && q.state == H::READY && s.saw(GameEvent::Music, MUS_HORIZON), "it waits for you, with music of its own");
+        race.look(s);
+        check(run(s, 0, 4.2f, 1e9f, &race), "RUN starts the countdown");
+        check(q.state == H::WON, "a good runner makes it to the gate");
+        check(s.g.save().coins > 110 && s.g.save().horizonWins == 1 && s.g.save().horizonBest[0] > 30, "with spacecoins and a time (" + std::to_string(s.g.save().horizonBest[0]) + " s, " + std::to_string(s.g.save().coins) + " coins)");
+        check(q.sparks > 12 && q.dashes == 3, "sparks charge the dash (" + std::to_string(q.sparks) + ")");
+        check(std::count(q.torn.begin(), q.torn.end(), 1) > 10, "behind you the road is gone");
+        int home = 0, gone = 0;
+        for (const auto& r : q.runners) home += r.home, gone += r.gone;
+        std::printf("        place %d, %d robots home, %d swallowed\n", q.place, home, gone);
+        for (const auto& r : q.runners) std::printf("        robot: %.0f of %.0f m, drive %.2f\n", r.s, H::length(), r.drive);
+        float near = 0;
+        for (const auto& r : q.runners) near = std::max(near, r.gone ? 0.0f : r.s);
+        check(near > H::length() - 25 && gone < 5, "and the robots made a race of it");
+        int first = 0;
+        for (const auto& r : q.runners) first += r.gone || r.home || r.s > 60;
+        check(first == H::kRivals, "in which everybody ran");
+        check(!s.g.save().petHole, "no pet for the easy one");
+        for (int i = 0; i < 90 * 7; ++i) { s.step(1); if (i % 40 == 0) race.look(s); }
+        check(q.state == H::READY && xzDist(s.in.head, v[0].c) < 5 && std::count(q.torn.begin(), q.torn.end(), 1) == 0, "then you are back at the start, and so is the road");
+        walkThrough(s, "back");
+        check(s.g.zone() == Z_NEXUS, "a portal leads home");
+    }
+    {
+        Sim s(302);
+        H& q = s.g.rift().horizon;
+        run(s, 2, 5.6f, 1e9f, nullptr);
+        check(q.state == H::WON && s.g.save().petHole && s.g.save().petHoleOn, "whoever outruns the fastest one keeps a small one");
+        Save w = s.g.save();
+        w.clean();
+        check(w.petHoleOn && w.horizonBest[2] > 0, "and it is saved");
+        const std::string file = "/tmp/oodie_horizon_test.txt";
+        Save r;
+        check(storeSave(file, w) && loadSave(file, r) && r.petHole && r.petHoleOn && std::fabs(r.horizonBest[2] - w.horizonBest[2]) < 0.1f && r.horizonWins == w.horizonWins, "on disk as well");
+        std::remove(file.c_str());
+    }
+    {   // too slow
+        Sim s(303);
+        H& q = s.g.rift().horizon;
+        run(s, 1, 3.5f, 60, nullptr);
+        const vec3 stay = s.in.head;
+        bool air = false;
+        for (int i = 0; i < 90 * 60 && q.state == H::RUN; ++i) { s.in.head = stay; s.restHands(); s.step(1); if (i % 60 == 0) race.look(s); }
+        air = s.g.flying();
+        check(q.state == H::CAUGHT && air, "if you stop, it has you");
+        const int coins = s.g.save().coins;
+        const float d0 = glm::length(q.holeAt() - s.in.head);
+        for (int i = 0; i < 90; ++i) { s.step(1); if (i % 20 == 0) race.look(s); }
+        check(glm::length(q.holeAt() - s.in.head) < d0 - 1, "and you fall in");
+        s.step(90 * 3);
+        check(q.state == H::READY && !s.g.flying() && coins > 0 && xzDist(s.in.head, v[0].c) < 6, "but you may try again");
+    }
+    {   // over the edge, a dash, a plate
+        Sim s(304);
+        H& q = s.g.rift().horizon;
+        run(s, 0, 4.0f, 70, nullptr);
+        const int on = q.on;
+        s.in.head = v[on].c + vec3(12, -7, 0);
+        s.restHands();
+        s.step(3);
+        check(q.falls == 1 && q.state == H::RUN && s.in.head.y > v[q.on].c.y + 0.2f && s.in.head.z < q.front, "whoever falls is put back on the road, in front of the hole");
+        q.dashes = 1;
+        s.step(60);
+        s.seen.clear();
+        s.in.hands[1].trigger = 1;
+        s.step(2, false);
+        s.in.hands[1].trigger = 0;
+        auto launched = [&] { for (const GameEvent& e : s.seen) if (e.type == GameEvent::Launch) return glm::length(e.pos); return 0.0f; };
+        check(launched() > 7 && q.dashes == 0, "the right trigger is the dash");
+        s.step(120);
+        s.seen.clear();
+        s.go(s.g.map().marker("throw")->pos + Y * 0.7f);
+        s.step(3);
+        check(launched() > 5, "and a blue plate throws you");
+    }
+    race.report("the race");
+}
+
 // ------------------------------------------------------------------------------------------------ maps
 static void testMaps() {
     std::printf("Maps\n");
@@ -1102,10 +1242,16 @@ static void testMaps() {
         for (size_t r = 0; r < m.rooms.size(); ++r) {
             Rng g(5);
             const vec3 p = m.nav.random(g, (int)r);
+            if (z == Z_HORIZON) {   // the pieces lie at many heights, and you jump from one to the next
+                const rift::Horizon::Slab& q = rift::Horizon::course()[r];
+                CastHit h;
+                if (m.roomAt(q.c) != (int)r || !m.bakeWorld.raycast(q.c + Y * 6.0f, -Y, 9, h) || std::fabs(h.point.y - q.c.y) > 1.6f) ++bad;
+                continue;
+            }
             if (m.roomAt(p + Y * 0.5f) != (int)r) ++bad;
             const bool blast = z == 0 && !m.rooms[r].safe;   // the airlock doors are shut in the static map
             const vec3 from = blast ? m.nav.nearest({50, 0, 54}) : hub;
-            if (!m.nav.connected(from, p) && m.rooms[r].name != "NEW WORLD") { ++cut; names += " " + m.rooms[r].name; }   // the made world is reached by teleport
+            if (!m.nav.connected(from, p) && m.rooms[r].name != "NEW WORLD" && z != Z_HORIZON) { ++cut; names += " " + m.rooms[r].name; }   // the made world is reached by teleport
         }
         check(bad == 0, n + "every room has walkable floor");
         check(cut == 0, n + "every room can be reached" + names);
@@ -2243,6 +2389,7 @@ int runGameTest(const char* group) {
     if (g.empty() || g == "hobs") testHobs();
     if (g.empty() || g == "monk") testMonk();
     if (g.empty() || g == "rift") testRift();
+    if (g.empty() || g == "horizon") testHorizon();
     std::printf("%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

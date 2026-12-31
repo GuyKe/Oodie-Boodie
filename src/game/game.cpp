@@ -25,6 +25,7 @@ void Game::init(const Save& s, uint32_t seed, int startZone) {
         for (int k = 0; k < rift::kLooks; ++k) rift::buildWorld(shared[Z_WORLD0 + k], k);
         rift::buildCity(shared[Z_CITY]);
         rift::buildOrbit(shared[Z_ORBIT]);
+        rift::buildHorizon(shared[Z_HORIZON]);
         for (int k = 0; k < btm::kMaps; ++k) btm::buildArena(shared[Z_ARENA0 + k], k);
     }
     maps_ = shared;
@@ -634,7 +635,7 @@ void Game::update(const Input& in) {
     } else if (zone_ == Z_HUB) {
         if (music_ != MUS_HUB) { music_ = MUS_HUB; ev_.push_back({GameEvent::Music, MUS_HUB}); ev_.push_back({GameEvent::Sfx, SND_SWELL, {}, 0.8f, 1.5f}); }
     } else if (riftZone(zone_)) {
-        const int want = zone_ == Z_NEXUS || zone_ == Z_STAGE ? MUS_NEXUS : zone_ == Z_CITY ? MUS_RIFT : MUS_INCURSION;   // the song goes on through the end, and round again
+        const int want = zone_ == Z_NEXUS || zone_ == Z_STAGE ? MUS_NEXUS : zone_ == Z_CITY ? MUS_RIFT : zone_ == Z_HORIZON ? MUS_HORIZON : MUS_INCURSION;   // the song goes on through the end, and round again
         if (music_ != want) { music_ = want; ev_.push_back({GameEvent::Music, want}); }
     } else if (zone_ == Z_MONK) {
         monkUpdate(dt);
@@ -1025,6 +1026,7 @@ void Game::picture(SceneFrame& s, MeshData& dyn) {
     s.mirror = m.mirror;
     s.mirror.enabled = m.mirror.enabled && zone_ == Z_FACILITY && xzDist(in_.head, m.mirror.center) < 13 && in_.head.x > m.mirror.center.x;
     m.visible(s.eye[0], s.viewProj, s.roomVisible);
+    if (zone_ == Z_HORIZON) rift_.horizon.hideTorn(s.roomVisible);   // no walls out there: everything the hole has not eaten
     // the player: a head only in the mirror
     const bool mon = wearingMonster(), alive = match_.playerAlive();
     int skin = 0;
@@ -1103,7 +1105,12 @@ void Game::picture(SceneFrame& s, MeshData& dyn) {
         else if (zone_ == Z_STAGE) rift_.stage.draw(c, m, s, b);
         else if (zone_ == Z_CITY) rift_.siege.draw(c, m, s, b);
         else if (zone_ == Z_ORBIT) rift_.orbit.draw(c, m, s, b);
+        else if (zone_ == Z_HORIZON) rift_.horizon.draw(c, m, s, b);
         else rift_.war.draw(c, m, s, b);
+        if (save_.petHoleOn) {   // the smallest black hole there is goes round and round you
+            const float a = t * 0.9f;
+            rift::drawHole(b, c.head, c.head + vec3(std::cos(a) * 0.62f, -0.10f + 0.07f * std::sin(t * 1.7f), std::sin(a) * 0.62f), 0.045f, t, glm::normalize(vec3(0.35f, 1, 0.2f)), 1, 0);
+        }
     }
     hud(b, t);
     shiftHud(b);
@@ -1212,6 +1219,7 @@ void Game::riftEnter() {
     else if (zone_ == Z_STAGE) rift_.stage.enter(c, m);
     else if (zone_ == Z_CITY) rift_.siege.enter(c, m);
     else if (zone_ == Z_ORBIT) rift_.orbit.enter(c, m);
+    else if (zone_ == Z_HORIZON) rift_.horizon.enter(c, m);
     else {
         rift_.war.home = zone_ - Z_WORLD0;
         rift_.war.enter(c, m);
@@ -1237,7 +1245,7 @@ void Game::riftUpdate(float dt) {
     c.b = in_.lamp && !riftB_;
     riftA_ = in_.a;
     riftB_ = in_.lamp;
-    rift_.war.fly.delta = rift_.orbit.fly.delta = vec3(0);
+    rift_.war.fly.delta = rift_.orbit.fly.delta = rift_.horizon.fly.delta = vec3(0);
     if (travel_ >= 0) return;
     Builder panel(&uiMesh_);
     c.panel = &panel;
@@ -1245,7 +1253,7 @@ void Game::riftUpdate(float dt) {
     else if (zone_ == Z_STAGE) rift_.stage.update(c, m);
     else if (zone_ == Z_CITY) rift_.siege.update(c, m);
     else {
-        if (zone_ == Z_ORBIT) rift_.orbit.update(c, m); else rift_.war.update(c, m);
+        if (zone_ == Z_ORBIT) rift_.orbit.update(c, m); else if (zone_ == Z_HORIZON) rift_.horizon.update(c, m); else rift_.war.update(c, m);
         const vec3 d = c.head - in_.head;   // flying: head and hands have moved
         in_.head += d;
         for (int h = 0; h < 2; ++h) { in_.hands[h].pos += d; prevHand_[h] += d; }

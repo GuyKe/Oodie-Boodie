@@ -33,7 +33,7 @@ enum SoundId {
     SND_SPARKLE, SND_BOOM, SND_LAUNCH, SND_LASER, SND_ZAP,
     SND_COUNT
 };
-enum MusicId { MUS_NONE = -1, MUS_HUB = 0, MUS_BASE, MUS_HUNT, MUS_CHASE, MUS_BACKROOMS, MUS_GAMES, MUS_MONSTER, MUS_ARENA, MUS_MONK, MUS_NEXUS, MUS_RIFT, MUS_INCURSION, MUS_COUNT };
+enum MusicId { MUS_NONE = -1, MUS_HUB = 0, MUS_BASE, MUS_HUNT, MUS_CHASE, MUS_BACKROOMS, MUS_GAMES, MUS_MONSTER, MUS_ARENA, MUS_MONK, MUS_NEXUS, MUS_RIFT, MUS_INCURSION, MUS_HORIZON, MUS_COUNT };
 
 SoundData makeSfx(int id);       // the synthesised effects
 SoundData loadSong(const char* asset);   // an MP3 among the assets, its silent ends cut off so that it loops

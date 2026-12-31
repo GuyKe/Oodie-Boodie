@@ -12,8 +12,8 @@
 #include "game/things.h"
 #include "game/ui.h"
 
-enum Zone { Z_FACILITY, Z_LOBBY, Z_ARENA0, Z_ARENA1, Z_ARENA2, Z_SANDBOX, Z_HUB, Z_MONK, Z_NEXUS, Z_STAGE, Z_WORLD0, Z_WORLD1, Z_WORLD2, Z_WORLD3, Z_CITY, Z_ORBIT, Z_COUNT };
-constexpr bool riftZone(int z) { return z >= Z_NEXUS && z <= Z_ORBIT; }      // the platforms in space and what they lead to
+enum Zone { Z_FACILITY, Z_LOBBY, Z_ARENA0, Z_ARENA1, Z_ARENA2, Z_SANDBOX, Z_HUB, Z_MONK, Z_NEXUS, Z_STAGE, Z_WORLD0, Z_WORLD1, Z_WORLD2, Z_WORLD3, Z_CITY, Z_ORBIT, Z_HORIZON, Z_COUNT };
+constexpr bool riftZone(int z) { return z >= Z_NEXUS && z <= Z_HORIZON; }      // the platforms in space and what they lead to
 constexpr bool worldZone(int z) { return z >= Z_WORLD0 && z <= Z_WORLD3; }
 
 // The whole game above the engine. It never touches Vulkan calls, OpenXR or the sound device: it gets hands and a head, and
@@ -76,8 +76,8 @@ public:
     glm::vec3 watchPos() const;                              // on the back of the left wrist
     glm::vec3 hobsPoint(float u, float v, float lift = 0) const;   // on the curved screen: u along it, v up; lift towards the player
     std::string objective() const;
-    bool flying() const { return (worldZone(zone_) && rift_.war.fly.on) || (zone_ == Z_ORBIT && rift_.orbit.fly.on); }
-    glm::vec3 flight() const { return zone_ == Z_ORBIT ? rift_.orbit.fly.delta : rift_.war.fly.delta; }   // how far this frame's flying moved you: the app moves the rig by it
+    bool flying() const { return (worldZone(zone_) && rift_.war.fly.on) || (zone_ == Z_ORBIT && rift_.orbit.fly.on) || (zone_ == Z_HORIZON && rift_.horizon.fly.on); }
+    glm::vec3 flight() const { return zone_ == Z_ORBIT ? rift_.orbit.fly.delta : zone_ == Z_HORIZON ? rift_.horizon.fly.delta : rift_.war.fly.delta; }   // how far this frame's flying moved you: the app moves the rig by it
     rift::Rift& rift() { return rift_; }                    // the space platforms, Incursion, Last Stand
     monk::Hall& hall() { return hall_; }                    // Monk Games
     float titleLeft() const { return titleT_; }
