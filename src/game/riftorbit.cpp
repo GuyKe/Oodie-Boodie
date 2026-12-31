@@ -96,7 +96,9 @@ void Orbit::updateFlight(Ctx& c, const Map& m) {
     fly.delta = vec3(0);
     beaming = -1;
     pushing = 0;
-    if (!hero) { fly.vel = vec3(0); return; }
+    if (!hero || forge >= 2) { fly.on = fly.cruise = false; fly.vel = vec3(0); return; }
+    throwCool = std::max(0.0f, throwCool - c.dt);
+    if (hero == 3 && c.b) { pulling = !pulling; c.tell(pulling ? "Your grips now draw the worlds TOGETHER" : "Your grips now force the worlds APART", 3); }
     const vec3 aim = c.hands[1].active ? c.aim(1) : c.gaze();
     if (c.a && !c.uiBusy) {
         if (!fly.on) { fly.on = fly.cruise = true; fly.vel = Y * 7.0f; fly.t = 0; c.sound(SND_LAUNCH, 0.6f, 1.6f); }
@@ -107,13 +109,34 @@ void Orbit::updateFlight(Ctx& c, const Map& m) {
     fly.t += c.dt;
     // ---- both grips push, the right trigger burns
     const vec3 from = c.hands[1].pos + aim * 0.12f;
-    if (c.hands[0].gripping() && c.hands[1].gripping()) {
+    if (hero != 2 && held < 0 && c.hands[0].gripping() && c.hands[1].gripping()) {
         pushing = 1;
-        if (w[0].on && w[1].on && crash < 0) rate = std::max(-22.0f, rate - 14 * c.dt);
-        if (w[2].on && w[2].age < 0) w[2].vel += glm::normalize(w[2].pos - c.head) * (20 * c.dt);
+        const float way = hero == 3 && pulling ? -1.0f : 1.0f;
+        if (w[0].on && w[1].on && crash < 0) rate = std::clamp(rate - 14 * way * c.dt, -22.0f, 26.0f);
+        if (w[2].on && w[2].age < 0) w[2].vel += glm::normalize(w[2].pos - c.head) * (20 * way * c.dt);
         c.buzz(-1, 0.25f);
         if ((hum -= c.dt) < 0) { hum = 0.9f; c.sound(SND_RUMBLE, 0.7f, 1.5f); }
-    } else if (c.hands[1].shooting()) {
+    } else if (hero == 3 && c.pull[1]) {   // Regent throws a missile at the world he points at
+        int at = -1;
+        for (int i = 0; i < 2; ++i) {
+            const vec3 oc = from - w[i].pos;
+            const float bq = glm::dot(oc, aim);
+            if (w[i].on && w[i].age < 0 && bq < 0 && bq * bq - (glm::dot(oc, oc) - kR * kR) > 0) at = i;
+        }
+        if (at >= 0 && throwCool <= 0 && w[1 - at].on) {
+            throwCool = 2.5f;
+            Shot q;
+            q.by = 1 - at;
+            q.from = from - w[1 - at].pos;
+            q.to = glm::normalize(from - w[at].pos) * kR;
+            q.life = 2.5f;
+            q.harm = 35;
+            q.pos = from;
+            shots.push_back(q);
+            c.soundAt(SND_LAUNCH, from, 1, 0.7f);
+            c.buzz(1, 1);
+        }
+    } else if (hero == 1 && c.hands[1].shooting()) {
         beaming = 3;
         beamEnd = from + aim * 400.0f;
         float best = 1e9f;
@@ -131,7 +154,7 @@ void Orbit::updateFlight(Ctx& c, const Map& m) {
         if ((hum -= c.dt) < 0) { hum = 0.42f; c.sound(SND_LASER, 0.5f, 1.0f); }
     } else hum = 0;
     const bool busy = beaming >= 0 || pushing > 0;
-    const vec3 want = fly.cruise && !busy ? aim * 30.0f : vec3(0);
+    const vec3 want = fly.cruise && !busy ? aim * (hero == 3 ? 46.0f : 30.0f) : vec3(0);
     fly.vel += (want - fly.vel) * std::min(1.0f, c.dt * (fly.cruise && !busy ? 1.6f : 3.0f));
     vec3 h = c.head + fly.vel * c.dt;
     if (glm::length(h - kDeckAt) > 260) h = kDeckAt + glm::normalize(h - kDeckAt) * 260.0f;
@@ -172,7 +195,8 @@ void Orbit::panel(Ctx& c, const Map& m) {
     if (ui.button(-0.94f, r2, W, H, "MISSILES", kBlue, true, missiles)) missiles = !missiles;
     if (ui.button(0.0f, r2, W, H, "HEROES", kGold, true, heroes)) heroes = !heroes;
     if (ui.button(0.94f, r2, W, H, "METEORS", kAmber, true, meteors)) meteors = !meteors;
-    if (ui.button(-0.94f, r3, W, H, hero ? "STOP BEING HERO" : "BE THE HERO", kGold, true, hero)) { hero = !hero; c.sound(SND_LEVELUP, 0.8f, 0.8f); if (hero) c.tell("A to fly  -  right trigger: beam  -  both grips: push", 6); }
+    if (hero && ui.button(-0.94f, r3, W, H, "STOP BEING HERO", kGold, true, true)) hero = 0;
+    if (!hero) ui.text(-0.94f, r3, 0.045f, "HEROES: THE PADS ->", kGold);
     if (ui.button(0.0f, r3, W, H, speed < 0.5f ? "TIME: SLOW" : speed > 1.5f ? "TIME: FAST" : "TIME: NORMAL", kBlue, true)) speed = speed < 0.5f ? 1.0f : speed > 1.5f ? 0.25f : 2.5f;
     if (ui.button(0.94f, r3, W, H, "CLEAR THE SKY", kGrey, true)) { clear(); fx.clear(); }
     ui.text(0, -0.80f, 0.045f, crash >= 0 ? "BOTH WORLDS LOST" : pair && rate > 0.1f ? "IMPACT IN " + std::to_string((int)std::ceil(gap / rate / std::max(0.01f, speed))) + " SECONDS" : pair && rate < -0.1f ? "THEY ARE SAFE" : "NOTHING IS FALLING", kGrey);
@@ -185,8 +209,10 @@ void Orbit::update(Ctx& c, const Map& m) {
     shield = std::max(0.0f, shield - c.dt * 0.35f);
     if (!replay) {
         updateFlight(c, m);
-        panel(c, m);
-        if (t > 0.8f && !fly.on && through(*m.marker("back"), 1.7f, c.head)) { c.sound(SND_SPARKLE, 1, 1.1f); c.go = Z_NEXUS; return; }
+        if (forge < 2) { updateTrial(c, m); panel(c, m); }
+        if (forge == 0 && hero >= 2) for (const World& q : w) if (q.on && q.age > 1.5f) { startForge(c); break; }
+        if (forge) updateForge(c, m);
+        if (forge < 2 && t > 0.8f && !fly.on && through(*m.marker("back"), 1.7f, c.head)) { c.sound(SND_SPARKLE, 1, 1.1f); c.go = Z_NEXUS; return; }
     }
     for (size_t i = 0; i < fx.size();) { fx[i].t += dt; if (fx[i].t >= fx[i].life) { fx[i] = fx.back(); fx.pop_back(); } else ++i; }
     // ---- the pair
@@ -271,9 +297,10 @@ void Orbit::update(Ctx& c, const Map& m) {
         const int hit = 1 - q.by;
         const vec3 where = glm::normalize(q.to);
         const bool land = k >= 1 && d.on && d.age < 0;
+        const float harm = q.harm;
         shots[i] = shots.back();
         shots.pop_back();
-        if (land) { boom(c, p, 10, {1.0f, 0.55f, 0.2f}); w[hit].hp -= 4; if (w[hit].hp <= 0) breakOne(c, hit, where); }
+        if (land) { boom(c, p, harm > 4 ? 18.0f : 10.0f, {1.0f, 0.55f, 0.2f}); w[hit].hp -= harm; if (w[hit].hp <= 0) breakOne(c, hit, where); }
     }
     if (replay) {   // nothing to do but look
         doneT += c.dt;
@@ -401,9 +428,10 @@ void Orbit::draw(const Ctx& c, const Map& m, SceneFrame& s, Builder& b) const {
         if (glm::length(p.pos - eye) < 40) cosmos::portal(b, eye, c.time, p);
         sign(b, eye, p.pos + Y * 3.2f, "NEXUS", 0.22f, kBlue, 2.0f);
     }
+    drawForge(c, m, s, b);
     if (hero && fly.on) {
         const vec3 f = c.gaze(), u = c.look * Y, r = glm::cross(f, u), p = eye + f * 2.0f + u * 0.78f;
-        b.text(fly.cruise ? "A: STOP   -   LAND ON THE DECK TO USE THE CONSOLE" : "A: FLY   TRIGGER: BEAM   BOTH GRIPS: PUSH", p, r, u, 0.034f, kGrey, 1.0f);
+        b.text(fly.cruise ? "A: STOP   -   LAND ON THE DECK TO USE THE CONSOLE" : hero == 2 ? "A: FLY   POINT AT A PIECE OF CRUST AND HOLD GRIP" : hero == 3 ? "A: FLY   GRIPS: MOVE THE WORLDS   TRIGGER ON A WORLD: MISSILE" : "A: FLY   TRIGGER: BEAM   BOTH GRIPS: PUSH", p, r, u, 0.034f, kGrey, 1.0f);
         if (beaming >= 0) cosmos::beam(b, eye, c.hands[1].pos + c.aim(1) * 0.12f, beaming < 2 ? cosmos::seenWith(eye, beamEnd, ps).pos : cosmos::seen(eye, beamEnd).pos, 0.055f, kBlue, c.time);
         if (pushing > 0) { const vec3 mid2 = (c.hands[0].pos + c.hands[1].pos) * 0.5f, dir = glm::normalize((w[2].on ? w[2].pos : mid()) - mid2); for (int i = 0; i < 9; ++i) { const float k = std::fmod(c.time * 0.7f + i / 9.0f, 1.0f); const Seen q = cosmos::seen(eye, mid2 + dir * (0.6f + k * k * 130)); b.decal(q.pos, -dir, Y, (0.7f + k * 40) * q.k, (0.7f + k * 40) * q.k, D_HALO, glm::mix(vec3(1), kGold, std::min(1.0f, k * 2)), 0.65f * (1 - k * 0.75f), 3, 2); } }
     }

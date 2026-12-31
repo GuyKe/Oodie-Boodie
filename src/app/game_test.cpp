@@ -784,7 +784,8 @@ static void testRift() {
         s.click("console", -0.94f, 0.15f);
         run(90 * 5);
         q.rate = 0;
-        s.click("console", -0.94f, -0.57f);
+        s.go(s.g.map().marker("trial", 0)->pos + vec3(0, 0.9f, 0));
+        s.step(5);
         s.go({30, 0.9f, 28});
         s.in.a = true;
         s.step(2);
@@ -811,6 +812,122 @@ static void testRift() {
         if (d.pcm.empty()) check(!makeMusic(MUS_INCURSION).pcm.empty(), "the song is not here: another piece plays instead");
         else check(d.channels == 2 && secs > 99 && secs < 102 && e > 0, "the song is in the game, " + std::to_string((int)secs) + " seconds in stereo");
     }
+    std::printf("The forge\n");
+    {
+        Sim s(94);
+        s.g.save().regent = 0;
+        s.g.travel(Z_ORBIT);
+        s.step(90 * 2);
+        rift::Orbit& q = s.g.rift().orbit;
+        int skin = -1;
+        auto pad = [&](int i) { s.go({30, 0.9f, 30}); s.step(5); s.go(s.g.map().marker("trial", i)->pos + vec3(0, 0.9f, 0)); s.step(5); };
+        auto aim = [&](const vec3& at) { s.look = glm::normalize(at - s.in.head); const vec3 a = glm::normalize(vec3(0, -0.35f, -1)), ax = glm::cross(a, s.look); for (int h = 0; h < 2; ++h) { s.in.hands[h].rot = glm::angleAxis(std::acos(glm::clamp(glm::dot(a, s.look), -1.0f, 1.0f)), glm::normalize(ax)); s.in.hands[h].pos = s.in.head + s.look * 0.5f + vec3(h ? 0.15f : -0.15f, -0.1f, 0); } };
+        pad(2);
+        check(q.hero == 0, "Regent's pad stays shut until you have earned him");
+        pad(0);
+        check(q.hero == 1 && s.g.myModel(skin) == MODEL_HERO, "a pad lets you try the hero without buying him");
+        pad(0);
+        check(q.hero == 0, "and step on again to stop");
+        pad(1);
+        check(q.hero == 2 && s.g.myModel(skin) == MODEL_POLARITY && s.g.save().polarity == 0, "or Polarity, only out here");
+        s.click("console", -0.94f, 0.15f);
+        s.click("console", -0.94f, -0.09f);
+        for (int i = 0; i < 90 * 8 && q.forge == 0; ++i) s.step(1);
+        check(q.forge == 1, "break a world as Polarity and its crust is yours to move");
+        s.step(90 * 5);
+        s.go({30, 0.9f, 24});
+        const vec3 core = rift::Orbit::coreAt();
+        for (int k = 0; k < rift::Orbit::kPlates; ++k) {
+            aim(q.plates[k].pos);
+            s.step(2, false);
+            aim(q.plates[k].pos);
+            for (int h = 0; h < 2; ++h) s.in.hands[h].squeeze = h == 1;
+            s.step(2, false);
+            if (k == 0) check(q.held >= 0, "point at a piece, hold grip, and you have it");
+            for (int i = 0; i < 90 * 3; ++i) { aim(core); s.in.hands[1].squeeze = 1; s.step(1); }
+            s.in.hands[1].squeeze = 0;
+            s.step(3, false);
+        }
+        int n = 0;
+        for (const auto& p : q.plates) n += p.home;
+        check(n >= 7, "carried to the core it stays there (" + std::to_string(n) + " of 8)");
+        for (int k = 0; k < rift::Orbit::kPlates; ++k) q.plates[k].home = true;
+        for (int i = 0; i < 90 * 6 && q.forge == 1; ++i) s.step(1);
+        check(q.forge == 2 && glm::length(s.in.head - rift::Orbit::newWorld()) < 14, "with all eight back you are set down on the new world");
+        s.step(90 * 3);
+        check(s.in.head.y > 0.3f && s.g.zone() == Z_ORBIT, "and it holds you up");
+        for (int i = 0; i < rift::Orbit::kCracks; ++i) {
+            vec3 a, b;
+            rift::Orbit::crack(i, a, b);
+            if (q.gold[i] >= 1) continue;
+            const vec3 m = (a + b) * 0.5f;
+            s.go(m + vec3(0, 1.3f, 0.3f));
+            s.look = {0, 0, -1};
+            s.restHands();
+            s.in.hands[1].rot = glm::quat(1, 0, 0, 0);
+            s.in.hands[1].pos = m + vec3(0, 0.9f, 0.6f);
+            s.in.hands[1].trigger = 1;
+            s.step(60, false);
+            s.in.hands[1].trigger = 0;
+            if (i == 0) check(q.gold[0] > 0.9f && q.poured() < 0.5f, "hold the trigger and gold runs into the crack under your hand");
+        }
+        for (int i = 0; i < 90 * 2 && q.forge == 2; ++i) s.step(1);
+        check(q.forge == 3 && s.g.save().regent == 1, "every crack filled: the world is whole, and Regent is yours");
+        for (int i = 0; i < 90 * 12 && s.g.zone() != Z_NEXUS; ++i) s.step(1);
+        check(s.g.zone() == Z_NEXUS, "and you are taken to the lobby");
+        s.step(90);
+        s.click("shopB", -0.78f, -0.86f);
+        s.click("shopB", 0.0f, -0.86f);
+        s.click("shopB", 0.78f, -0.86f);
+        const Save& v = s.g.save();
+        check(v.battleHat == 1 && v.regentShirt == 1 && v.ironMask == 1, "the wardrobe has the hat, the shirt and the mask");
+        Save b;
+        const char* f = "forge_test_save.txt";
+        check(storeSave(f, v) && loadSave(f, b) && b.regent == 1 && b.battleHat == 1 && b.regentShirt == 1 && b.ironMask == 1, "and they stay");
+        std::remove(f);
+        // in a match
+        start(s, 0, 0, 0);
+        W& w = s.g.rift().war;
+        auto quiet = [&] { for (auto& a : w.bots) a.purse = -9999; w.side[0].purse = -9999; w.side[1].purse = -9999; w.side[1].nextHero = 1e9f; w.side[1].nextShot = 1e9f; w.heroes.clear(); w.rockets.clear(); };
+        quiet();
+        w.armour = 0;
+        s.click("shop", -0.2f, -1.05f);
+        check(w.hero && w.kind == W::REGENT && s.g.myModel(skin) == MODEL_REGENT, "the shop now offers Regent, for nothing");
+        float e = w.energy;
+        s.step(90 * 2);
+        check(w.energy - e > 15, "he gathers energy twice as fast");
+        s.go(vec3(w.homePos().x, 18, w.homePos().z));
+        w.fly.on = true;
+        aim(w.foePos());
+        s.step(2, false);
+        aim(w.foePos());
+        const float theirs = w.side[1].hp;
+        s.in.hands[1].trigger = 1;
+        s.step(2, false);
+        s.in.hands[1].trigger = 0;
+        check(w.rockets.size() == 1 && w.teleCool > 55, "pointing at a world he throws a missile, once a minute");
+        for (int i = 0; i < 90 * 6 && !w.rockets.empty(); ++i) s.step(1);
+        check(w.side[1].hp < theirs - 10, "and it lands on theirs");
+        w.teleCool = 0;
+        const float mine = w.side[0].hp;
+        w.fly.on = true;
+        s.go(vec3(w.homePos().x, 18, w.homePos().z));
+        aim(s.in.head - vec3(0, 10, 0.5f));
+        s.step(2, false);
+        aim(s.in.head - vec3(0, 10, 0.5f));
+        s.in.hands[1].trigger = 1;
+        s.step(2, false);
+        s.in.hands[1].trigger = 0;
+        for (int i = 0; i < 90 * 8 && !w.rockets.empty(); ++i) s.step(1);
+        check(w.side[0].hp < mine, "or on your own, if that is where you point");
+        auto grips = [&] { const float g = w.gap; for (int i = 0; i < 90 * 3; ++i) { w.fly.on = true; s.in.hands[0].squeeze = s.in.hands[1].squeeze = 1; s.step(1); } s.in.hands[0].squeeze = s.in.hands[1].squeeze = 0; s.step(2, false); return w.gap - g; };
+        const float apart = grips();
+        s.in.lamp = true;
+        s.step(2, false);
+        s.in.lamp = false;
+        const float closer = grips();
+        check(apart > 0 && closer < -3, "his mind forces the worlds apart, or brings the end sooner");
+    }
     std::printf("Polarity\n");
     {
         Sim s(93);
@@ -824,7 +941,7 @@ static void testRift() {
         check(!w.hero && s.g.save().polarity == 0 && s.g.save().coins == 2999, "2999 spacecoins are not enough for Polarity");
         s.g.save().coins = 3050;
         s.click("shop", -0.2f, -0.80f);
-        check(w.hero && w.polar && s.g.save().polarity == 1 && s.g.save().coins == 50, "3000 spacecoins make you Polarity");
+        check(w.hero && w.kind == W::POLARITY && s.g.save().polarity == 1 && s.g.save().coins == 50, "3000 spacecoins make you Polarity");
         int skin = -1;
         check(s.g.myModel(skin) == MODEL_POLARITY, "and you look like him");
         // the button works for anyone with the energy; only Polarity can lift what comes out
@@ -988,7 +1105,7 @@ static void testMaps() {
             if (m.roomAt(p + Y * 0.5f) != (int)r) ++bad;
             const bool blast = z == 0 && !m.rooms[r].safe;   // the airlock doors are shut in the static map
             const vec3 from = blast ? m.nav.nearest({50, 0, 54}) : hub;
-            if (!m.nav.connected(from, p)) { ++cut; names += " " + m.rooms[r].name; }
+            if (!m.nav.connected(from, p) && m.rooms[r].name != "NEW WORLD") { ++cut; names += " " + m.rooms[r].name; }   // the made world is reached by teleport
         }
         check(bad == 0, n + "every room has walkable floor");
         check(cut == 0, n + "every room can be reached" + names);

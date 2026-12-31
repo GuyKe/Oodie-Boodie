@@ -118,16 +118,18 @@ void War::shatter(Ctx& c, int team) {   // the picture does the rest (cosmos::br
     c.sound(SND_BOOM, 1, team ? 0.6f : 0.45f);
     c.sound(SND_RUMBLE, 1, 0.8f);
 }
-void War::becomeHero(Ctx& c, bool asPolarity) {
+void War::becomeHero(Ctx& c, int as) {
     hero = true;
-    polar = asPolarity;
+    kind = as;
+    pull = false;
     marked = -1;
     heroHp = 100;
     novaCool = 0;
     beaming = 0;
     turret = -1;
     for (Gun& g : guns) if (g.hand >= 0) { g.hand = -1; g.pos = g.home; }   // the armour has better ones
-    if (polar) c.banner("YOU ARE POLARITY", "A to fly  -  point at their missile, pull the trigger: 100 energy sends it home", 8, kGreen);
+    if (kind == REGENT) c.banner("YOU ARE REGENT", "both grips: move the worlds (B: apart or together)  -  point at a world, trigger: throw a missile", 9, {0.95f, 0.25f, 0.3f});
+    else if (kind == POLARITY) c.banner("YOU ARE POLARITY", "A to fly  -  point at their missile, pull the trigger: 100 energy sends it home", 8, kGreen);
     else c.banner("YOU ARE THE HERO", "A to fly  -  right trigger: beam  -  both grips: push", 7, kGold);
     c.sound(SND_LEVELUP, 1, 0.7f);
     c.sound(SND_SPARKLE, 1, 0.9f);
@@ -180,7 +182,7 @@ void War::updateFlight(Ctx& c, const Map& m) {
     if (!fly.on) return;
     fly.t += c.dt;
     const bool busy = beaming || pushing > 0;
-    const vec3 want = fly.cruise && !busy ? aim * 21.0f : vec3(0);
+    const vec3 want = fly.cruise && !busy ? aim * (kind == REGENT ? 34.0f : 21.0f) : vec3(0);
     fly.vel += (want - fly.vel) * std::min(1.0f, c.dt * (fly.cruise && !busy ? 1.9f : 3.2f));
     vec3 h = c.head + fly.vel * c.dt;
     // not further than the air goes, not into either world
@@ -203,13 +205,15 @@ void War::updateFlight(Ctx& c, const Map& m) {
 }
 void War::updatePowers(Ctx& c, const Map&) {
     novaCool = std::max(0.0f, novaCool - c.dt);
+    teleCool = std::max(0.0f, teleCool - c.dt);
     hurtT = std::max(0.0f, hurtT - c.dt);
     beaming = 0;
     pushing = 0;
     marked = -1;
     if (!hero || state != FIGHT || c.uiBusy) return;
     heroHp = std::min(100.0f, heroHp + (hurtT > 0 ? 0 : 5) * c.dt);
-    if (polar) { updatePolarity(c); return; }
+    if (kind == POLARITY) { updatePolarity(c); return; }
+    if (kind == REGENT) { updateRegent(c); return; }
     const vec3 fc = foePos(), from = c.hands[1].pos + c.aim(1) * 0.12f, dir = c.aim(1);
     // both grips, and the hands held towards it: push
     const vec3 toFoe = glm::normalize(fc - c.head);
@@ -278,7 +282,7 @@ void War::wornOut(Ctx& c) {
         hero = false;
         armour = kArmourMend;
         told[6] = false;
-        c.banner(polar ? "POLARITY IS DOWN" : "YOUR ARMOUR IS BROKEN", std::string(polar ? "ready again in " : "it will be mended in ") + std::to_string((int)kArmourMend) + " seconds", 5, kTheirs);
+        c.banner(kind == POLARITY ? "POLARITY IS DOWN" : kind == REGENT ? "REGENT HAS FALLEN" : "YOUR ARMOUR IS BROKEN", std::string(kind ? "ready again in " : "it will be mended in ") + std::to_string((int)kArmourMend) + " seconds", 5, kTheirs);
         c.sound(SND_GLASS, 1, 0.6f);
         red = 1;
     }
@@ -317,6 +321,46 @@ void War::updatePolarity(Ctx& c) {
     }
     wornOut(c);
 }
+// Regent: moves the worlds with his mind, and once a minute throws a missile at whichever of them he points at
+void War::updateRegent(Ctx& c) {
+    const vec3 from = c.hands[1].pos + c.aim(1) * 0.12f, dir = c.aim(1);
+    if (c.b) {
+        pull = !pull;
+        c.sound(SND_SELECT, 0.8f, pull ? 0.7f : 1.3f);
+        c.tell(pull ? "Your grips now draw the worlds TOGETHER" : "Your grips now force the worlds APART", 3);
+    }
+    if (c.hands[0].gripping() && c.hands[1].gripping()) {
+        pushing = 1;
+        if (!pull) pushed += c.dt * 0.6f;
+        if ((sound -= c.dt) < 0) { sound = 0.9f; c.sound(SND_RUMBLE, 0.8f, pull ? 0.7f : 1.5f); }
+        c.buzz(-1, 0.3f);
+    } else if (c.pull[1] && !(bomb.state == 2 && bomb.hand == 1)) {
+        // which world is the hand on? theirs in the sky, or yours under your feet
+        auto meets = [&](const vec3& centre) { const vec3 o = from - centre; const float b = glm::dot(o, dir), q = b * b - (glm::dot(o, o) - kPlanetR * kPlanetR); return q > 0 && -b - std::sqrt(q) > 0; };
+        const int at = meets(foePos()) ? 1 : meets(homePos()) ? 0 : -1;
+        if (at < 0) c.tell("Point at a world", 1.5f);
+        else if (teleCool > 0) { c.soundAt(SND_EMPTY, from, 0.8f); c.tell("Your mind needs " + std::to_string((int)std::ceil(teleCool)) + " s more", 1.5f); }
+        else {
+            teleCool = kTeleWait;
+            Rocket r;
+            r.mine = r.turned = r.nova = true;
+            r.doom = 2;
+            r.size = 2.4f;
+            r.life = 4.5f;
+            const vec3 u = c.rng->unit();
+            if (at == 1) { r.team = 0; r.from = from; r.to = glm::normalize(u + vec3(-1, -1, -1)) * 22.0f; }
+            else { r.team = 1; r.from = from - foeBase(); r.to = kMidBase + vec3(u.x * 16, 0, u.z * 16); }
+            r.pos = from;
+            r.dir = dir;
+            rockets.push_back(r);
+            c.soundAt(SND_ZAP, from, 1.0f, 0.4f);
+            c.sound(SND_LAUNCH, 0.9f, 0.7f);
+            c.buzz(1, 1);
+            c.tell(at == 1 ? "A missile out of nothing, for them" : "A missile out of nothing, for your own world", 3);
+        }
+    }
+    wornOut(c);
+}
 // the bomb: the button in the middle of the square makes it, only Polarity can lift it, and it has to be thrown at their world
 void War::updateBomb(Ctx& c) {
     if (state != FIGHT) { bomb = Bomb(); return; }
@@ -341,7 +385,7 @@ void War::updateBomb(Ctx& c) {
         bomb.pos += (rest - bomb.pos) * std::min(1.0f, c.dt * 3);
         for (int h = 0; h < 2; ++h) {
             if (!c.grab[h] || glm::length(c.hands[h].pos - bomb.pos) > 0.6f) continue;
-            if (!hero || !polar) { c.tell("It will not move. Only Polarity can lift it", 3); c.soundAt(SND_BUZZ, bomb.pos, 0.8f); continue; }
+            if (!hero || kind != POLARITY) { c.tell("It will not move. Only Polarity can lift it", 3); c.soundAt(SND_BUZZ, bomb.pos, 0.8f); continue; }
             bomb.state = 2;
             bomb.hand = h;
             bomb.vel = vec3(0);
@@ -354,7 +398,7 @@ void War::updateBomb(Ctx& c) {
         return;
     }
     if (bomb.state == 2) {
-        if (!hero || !polar) { bomb.state = 1; bomb.hand = -1; return; }
+        if (!hero || kind != POLARITY) { bomb.state = 1; bomb.hand = -1; return; }
         const HandIn& h = c.hands[bomb.hand];
         const vec3 moved = h.pos - bomb.last - fly.delta;   // your arm's swing, not your flying
         bomb.last = h.pos;
@@ -701,7 +745,7 @@ void War::panels(Ctx& c, const Map& m) {
     }
     const Marker& k = *m.marker("shop");
     if (xzDist(k.pos, c.head) < 8) {
-        ui.begin(b, k.pos, k.yaw, 1.75f, 2.04f, "HERO SHOP", kGold);
+        ui.begin(b, k.pos, k.yaw, 1.75f, c.save->regent ? 2.30f : 2.04f, "HERO SHOP", kGold);
         ui.text(0, 0.74f, 0.085f, e, kAmber, 0, 1.4f);
         auto row = [&](float y, const std::string& n, const char* about, float cost, bool on, const vec3& col) {
             const bool hit = ui.button(-0.20f, y, 1.25f, 0.19f, n, col, on && state == FIGHT, on && energy >= cost);
@@ -724,10 +768,16 @@ void War::panels(Ctx& c, const Map& m) {
                 else { s.coins -= kHeroPrice; s.hero = 1; c.saveWanted = true; c.soundAt(SND_COIN, k.pos, 1); becomeHero(c); }
             } else if (hit && ready) becomeHero(c);
         }
+        if (Save& s = *c.save; s.regent) {   // the one nobody can buy
+            const bool ready = armour <= 0;
+            const std::string n = hero && kind == REGENT ? "YOU ARE REGENT" : ready ? "BECOME REGENT" : "REGENT READY IN " + std::to_string((int)std::ceil(armour));
+            if (ui.button(-0.20f, -1.05f, 1.25f, 0.17f, n, {0.95f, 0.25f, 0.3f}, !hero && state == FIGHT && ready, ready && !hero)) becomeHero(c, REGENT);
+            if (ui.button(0.66f, -1.05f, 0.34f, 0.09f, s.regentSkin == 1 ? "OBSIDIAN" : s.regentSkin == 2 ? "PEARL" : "CRIMSON", kGrey, true)) { s.regentSkin = (s.regentSkin + 1) % 3; c.saveWanted = true; }
+        }
         {   // Polarity: dearer, and a different kind of hero
             Save& s = *c.save;
             const bool own = s.polarity > 0, ready = armour <= 0, can = own ? ready : s.coins >= kPolarPrice;
-            const std::string n = hero && polar ? "YOU ARE POLARITY" : !own ? "BUY POLARITY" : ready ? "BECOME POLARITY" : "POLARITY READY IN " + std::to_string((int)std::ceil(armour));
+            const std::string n = hero && kind == POLARITY ? "YOU ARE POLARITY" : !own ? "BUY POLARITY" : ready ? "BECOME POLARITY" : "POLARITY READY IN " + std::to_string((int)std::ceil(armour));
             const bool hit = ui.button(-0.20f, -0.80f, 1.25f, 0.19f, n, kGreen, !hero && state == FIGHT && (!own || ready), can && !hero);
             ui.text(0.66f, own ? -0.79f : -0.775f, own ? 0.052f : 0.062f, own ? "YOURS" : std::to_string(kPolarPrice), can ? kGreen : kGrey, 0, 1.0f);
             if (!own) ui.text(0.66f, -0.835f, 0.030f, "SPACECOINS", can ? kGreen : kGrey, 0, 1.0f);
@@ -735,8 +785,8 @@ void War::panels(Ctx& c, const Map& m) {
             if (own && ui.button(0.66f, -0.91f, 0.34f, 0.08f, s.polarSkin == 1 ? "GRAPHITE" : s.polarSkin == 2 ? "IVORY" : "VERDIGRIS", kGrey, true)) { s.polarSkin = (s.polarSkin + 1) % 3; c.saveWanted = true; }
             if (hit && !own) {
                 if (s.coins < kPolarPrice) { c.soundAt(SND_BUZZ, k.pos, 0.8f); c.tell("You need " + std::to_string(kPolarPrice - s.coins) + " more spacecoins. Every incursion pays", 3); }
-                else { s.coins -= kPolarPrice; s.polarity = 1; c.saveWanted = true; c.soundAt(SND_COIN, k.pos, 1); becomeHero(c, true); }
-            } else if (hit && ready) becomeHero(c, true);
+                else { s.coins -= kPolarPrice; s.polarity = 1; c.saveWanted = true; c.soundAt(SND_COIN, k.pos, 1); becomeHero(c, POLARITY); }
+            } else if (hit && ready) becomeHero(c, POLARITY);
         }
         if (row(0.19f, side[0].shield > 0 ? "SHIELD: " + std::to_string((int)std::ceil(side[0].shield)) + " HITS LEFT" : "PLANET SHIELD", "takes the next three missiles", kShieldCost, side[0].shield <= 0, kOurs)) { side[0].shield = 3; c.sound(SND_SWELL, 0.7f, 1.4f); }
         if (row(-0.14f, gens < 4 ? "GENERATOR  " + std::to_string(gens) + "/4" : std::string("GENERATOR: FULL"), "more energy for you, every second", kGenCost, gens < 4, kGreen)) { ++gens; c.sound(SND_GEN, 0.8f); }
@@ -795,12 +845,12 @@ void War::update(Ctx& c, const Map& m) {
     }
     if (broke >= 0) { const int k = broke; broke = -1; side[k].hp = 0.01f; hurt(c, k, 1); return; }
     // ---- energy
-    energy += (4.0f + 2.5f * gens) * c.dt;
+    energy += (4.0f + 2.5f * gens) * (hero && kind == REGENT ? 2.0f : 1.0f) * c.dt;
     for (Cell& q : cells) {
         if (q.off > 0) { q.off -= c.dt; continue; }
         float d = xzDist(q.pos, c.head) - 0.15f;
         for (const HandIn& h : c.hands) if (h.active) d = std::min(d, glm::length(h.pos - q.pos));
-        if (d < 0.5f && c.head.y < 3) { q.off = 13; energy += 25; c.soundAt(SND_PICKUP, q.pos, 0.7f, 1.3f); c.soundAt(SND_ZAP, q.pos, 0.3f, 1.8f); c.buzz(-1, 0.4f); }
+        if (d < 0.5f && c.head.y < 3) { q.off = 13; energy += hero && kind == REGENT ? 50 : 25; c.soundAt(SND_PICKUP, q.pos, 0.7f, 1.3f); c.soundAt(SND_ZAP, q.pos, 0.3f, 1.8f); c.buzz(-1, 0.4f); }
     }
     armour = std::max(0.0f, armour - c.dt);
     if (!told[6] && !hero && (c.save->hero ? armour <= 0 : t > kIntro + 14 && c.save->coins >= kHeroPrice)) { told[6] = true; c.tell(c.save->hero ? "Your armour is ready! The shop is on the left" : "You can afford the hero! The shop is on the left", 5); c.sound(SND_QUEST, 0.7f); }
@@ -837,7 +887,7 @@ void War::update(Ctx& c, const Map& m) {
     if (state == FIGHT) updateHeroes(c, m);
     if (state != FIGHT) return;
     // ---- the two worlds
-    float push = pushing > 0 ? 1.25f : 0.0f;
+    float push = pushing > 0 ? (hero && kind == REGENT ? (pull ? -2.2f : 2.0f) : 1.25f) : 0.0f;
     for (const Champion& h : heroes) if (h.pushing && h.t > 3) push += 0.55f;
     const float want = base * (1.0f + 0.25f * (1 - gap / kGap)) - push * 1.35f;
     closing += (want - closing) * std::min(1.0f, c.dt * 1.2f);
@@ -1195,13 +1245,13 @@ void War::draw(const Ctx& c, const Map& m, SceneFrame& s, Builder& b) const {
         for (int i = 0; i < 3; ++i) b.torus(v.pos, i == 0 ? Y : i == 1 ? X : Z, r * 1.04f, r * 0.07f, 24, 4, Glow({1.0f, 0.25f + 0.3f * beat, 0.08f}, 2.0f + beat));
         b.billboard(v.pos, eye, r * (5.0f + 2.0f * beat), D_SOFT, {1.0f, 0.45f, 0.15f}, 0.55f, 3);
         if (bomb.state == 1) cosmos::streak(b, eye, bomb.pos, bomb.pos + Y * 12.0f, 0.18f, kAmber, 0.5f);
-        if (bomb.state == 1 && glm::length(eye - bomb.pos) < 10) sign(b, eye, bomb.pos + Y * 0.27f, hero && polar ? "GRIP TO LIFT IT" : "TOO HEAVY FOR YOU", 0.05f, kAmber, 1.5f);
+        if (bomb.state == 1 && glm::length(eye - bomb.pos) < 10) sign(b, eye, bomb.pos + Y * 0.27f, hero && kind == POLARITY ? "GRIP TO LIFT IT" : "TOO HEAVY FOR YOU", 0.05f, kAmber, 1.5f);
         if (far) for (int i = 1; i < 14; ++i) { const float k = std::max(0.0f, std::min(1.0f, bomb.t / 3.5f) - i * 0.018f); const Seen q = air(glm::mix(bomb.from, foeBase(), k * k * 0.6f + k * 0.4f) + Y * std::sin(k * 3.14159f) * 4.0f); b.billboard(q.pos, eye, r * (4.0f - i * 0.22f), D_SOFT, {1.0f, 0.5f, 0.2f}, 0.6f * (1 - i / 14.0f), 3); }
     }
     // what Polarity is about to take hold of, and what he already has
     for (size_t i = 0; i < rockets.size(); ++i) {
         const Rocket& r = rockets[i];
-        if (r.t >= r.life || !(r.turned || (hero && polar && (int)i == marked))) continue;
+        if (r.t >= r.life || !(r.turned || (hero && kind == POLARITY && (int)i == marked))) continue;
         const Seen v = air(r.pos);
         const float size = r.size * 3.2f * v.k * (1 + glm::length(r.pos - eye) * 0.008f);
         for (int j = 0; j < 2; ++j) b.decal(v.pos, glm::normalize(eye - v.pos), glm::normalize(vec3(std::sin(c.time * 3 + j * 1.57f), std::cos(c.time * 3 + j * 1.57f), 0)), size * (1 + 0.25f * j), size * (1 + 0.25f * j), D_HALO, r.turned ? vec3(0.3f, 1.0f, 0.8f) : energy >= kControlCost ? kGreen : kGrey, 0.9f, 3, 2);
@@ -1312,9 +1362,9 @@ void War::draw(const Ctx& c, const Map& m, SceneFrame& s, Builder& b) const {
     }
     if (hero && state == FIGHT) {
         const vec3 f = c.gaze(), u = c.look * Y, r = glm::cross(f, u), p = eye + f * 2.0f + u * 0.78f;
-        b.text(std::string("ARMOUR ") + std::to_string((int)std::ceil(std::max(0.0f, heroHp))) + (polar ? "    ENERGY " + std::to_string((int)energy) : "    NOVA " + (novaCool > 0 ? std::to_string((int)std::ceil(novaCool)) + " s" : std::string("READY (B)"))), p, r, u, 0.045f, heroHp < 35 ? kTheirs : polar ? kGreen : kGold, 1.4f);
+        b.text(std::string("ARMOUR ") + std::to_string((int)std::ceil(std::max(0.0f, heroHp))) + (kind == REGENT ? "    MIND " + (teleCool > 0 ? std::to_string((int)std::ceil(teleCool)) + " s" : std::string("READY")) + "    ENERGY " + std::to_string((int)energy) : kind == POLARITY ? "    ENERGY " + std::to_string((int)energy) : "    NOVA " + (novaCool > 0 ? std::to_string((int)std::ceil(novaCool)) + " s" : std::string("READY (B)"))), p, r, u, 0.045f, heroHp < 35 ? kTheirs : kind == POLARITY ? kGreen : kind == REGENT ? vec3(1.0f, 0.4f, 0.45f) : kGold, 1.4f);
         if (!fly.on) b.text("A: FLY", p - u * 0.07f, r, u, 0.05f, vec3(1), 1.4f);
-        else if (pushing <= 0 && beaming == 0) b.text(fly.cruise ? "A: STOP" : polar ? "A: FLY   TRIGGER ON A MISSILE: SEND IT BACK (100)" : "A: FLY   TRIGGER: BEAM   BOTH GRIPS: PUSH", p - u * 0.065f, r, u, 0.034f, kGrey, 1.0f);
+        else if (pushing <= 0 && beaming == 0) b.text(fly.cruise ? "A: STOP" : kind == REGENT ? (pull ? "A: FLY   BOTH GRIPS: PULL TOGETHER   TRIGGER ON A WORLD: MISSILE   B: PUSH" : "A: FLY   BOTH GRIPS: PUSH APART   TRIGGER ON A WORLD: MISSILE   B: PULL") : kind == POLARITY ? "A: FLY   TRIGGER ON A MISSILE: SEND IT BACK (100)" : "A: FLY   TRIGGER: BEAM   BOTH GRIPS: PUSH", p - u * 0.065f, r, u, 0.034f, kGrey, 1.0f);
     }
     // ---- the light of the end
     const float white = homeGone ? std::clamp(std::max(flash * flash, (endT - kSeen + 1.1f) / 0.9f), 0.0f, 1.0f) : flash * flash * 0.85f;

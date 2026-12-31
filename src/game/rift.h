@@ -147,7 +147,11 @@ struct War {
     int fired[2] = {};                          // missiles that went up, on each side
     // you
     bool hero = false;
-    bool polar = false;                         // which hero: Polarity instead of the armour
+    enum Kind { ARMOUR, POLARITY, REGENT };
+    int kind = ARMOUR;                          // which hero
+    float teleCool = 0;                         // Regent: until he can throw a missile again
+    bool pull = false;                          // Regent: his grips draw the worlds together instead of apart
+    static constexpr float kTeleWait = 60;
     int marked = -1;                            // the rocket Polarity is pointing at
     static constexpr int kPolarPrice = 3000;    // spacecoins, once
     static constexpr float kControlCost = 100, kBombCost = 1300;   // energy
@@ -181,8 +185,8 @@ struct War {
     void hurt(Ctx& c, int team, float k);
     void finish(Ctx& c, How h);
     bool buy(Ctx& c, float cost, const glm::vec3& at);
-    void becomeHero(Ctx& c, bool asPolarity = false);
-    void becomeHero0(bool asPolarity = false) { hero = true; polar = asPolarity; heroHp = 100; }        // for pictures
+    void becomeHero(Ctx& c, int as = ARMOUR);
+    void becomeHero0(int as = ARMOUR) { hero = true; kind = as; heroHp = 100; }        // for pictures
     void hurt0(int team) { broke = team; }                   // for pictures and tests: that world breaks on the next frame
     int broke = -1;
     float padT = 0;
@@ -197,6 +201,7 @@ private:
     void updateFlight(Ctx& c, const Map& m);
     void updatePowers(Ctx& c, const Map& m);
     void updatePolarity(Ctx& c);
+    void updateRegent(Ctx& c);
     void updateBomb(Ctx& c);
     void wornOut(Ctx& c);
     void panels(Ctx& c, const Map& m);
@@ -208,7 +213,7 @@ private:
 struct Orbit {
     static constexpr float kR = 44, kFarGap = 135, kDeckR = 13, kMid = 30;   // of the worlds; between them; of your deck and the middle of its map
     struct World { bool on = false; int look = 0, which = 0; glm::vec3 pos{0}, vel{0}, hit{0, 1, 0}; float hp = 100, spin = 0, age = -1, out = 1; };   // age >= 0: it is breaking; out: how far it is through its portal
-    struct Shot { glm::vec3 from{0}, to{0}, pos{0}, dir{0, 1, 0}; int by = 0; float t = 0, life = 4; std::vector<glm::vec3> trail; float puff = 0; };
+    struct Shot { glm::vec3 from{0}, to{0}, pos{0}, dir{0, 1, 0}; int by = 0; float t = 0, life = 4, harm = 4; std::vector<glm::vec3> trail; float puff = 0; };
     struct Fx { glm::vec3 pos{0}; float t = 0, life = 1, size = 3; glm::vec3 col{1}; };
     World w[3];                                 // the pair, and the one that comes for you
     int pick[2] = {0, 1};
@@ -216,8 +221,24 @@ struct Orbit {
     bool missiles = false, heroes = false, meteors = false;
     std::vector<Shot> shots;
     std::vector<Fx> fx;
-    // you, if you like
-    bool hero = false;
+    // you, if you like: 1 the hero, 2 Polarity, 3 Regent (tried on the pads; only out here)
+    int hero = 0, onPad = -1;
+    bool pulling = false;                       // Regent: his grips draw the worlds together
+    float throwCool = 0;
+    // the forge: 1 the crust is adrift, 2 you are on the world you made, 3 it is whole
+    static constexpr int kPlates = 8, kCracks = 50;
+    static constexpr float kCoreR = 7, kNewX = 145;
+    struct Plate { glm::vec3 pos{0}, rest{0}; float spin = 0; bool home = false; };
+    Plate plates[kPlates];
+    float gold[kCracks] = {}, forgeT = 0, holdDist = 0;
+    int forge = 0, held = -1, holdHand = 0, aimed = -1;
+    static glm::vec3 coreAt();
+    static glm::vec3 newWorld();
+    static glm::vec3 plateHome(int k);
+    static void crack(int i, glm::vec3& a, glm::vec3& b);
+    static glm::vec3 pourAt(const glm::vec3& hand, const glm::vec3& aim);
+    float poured() const;
+    void startForge(Ctx& c);
     Flight fly;
     int beaming = -1;                           // which world your beam is on; 3: none
     glm::vec3 beamEnd{0};
@@ -239,6 +260,9 @@ struct Orbit {
     void clear();
 private:
     void panel(Ctx& c, const Map& m);
+    void updateTrial(Ctx& c, const Map& m);
+    void updateForge(Ctx& c, const Map& m);
+    void drawForge(const Ctx& c, const Map& m, SceneFrame& s, Builder& b) const;
     void updateFlight(Ctx& c, const Map& m);
     void boom(Ctx& c, const glm::vec3& p, float size, const glm::vec3& col);
 };
@@ -280,10 +304,14 @@ struct Rift {                                   // everything together, as the G
     War war;
     Siege siege;
     Orbit orbit;
+    bool reward = false;                         // a world was made: tell them in the lobby
     int fieldFor(Rng& r, int pair, int& foeLook) const;   // which world of the pair you get
 };
 void whiteout(Builder& b, const glm::vec3& eye, const glm::vec3& f, const glm::vec3& u, const glm::vec3& col, float alpha);   // the whole view goes bright
 void sign(Builder& b, const glm::vec3& viewer, const glm::vec3& at, const std::string& s, float height, const glm::vec3& col, float glow);   // turned to the viewer
 std::string clockOf(float seconds);             // 1:05
 void robotLook(const Save& s, int& skin);       // the player's colour
+void drawBattleHat(Builder& b);                 // at the top of the head
+void drawRegentShirt(Builder& b);               // at the chest
+void drawIronMask(Builder& b);                  // at the top of the head
 }  // namespace rift

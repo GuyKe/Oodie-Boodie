@@ -17,10 +17,10 @@
 using glm::vec3;
 using glm::vec4;
 
-const char* const kModelNames[MODEL_COUNT] = {"husk", "plush", "player", "needle", "robot", "hero", "polarity", "plushie"};
+const char* const kModelNames[MODEL_COUNT] = {"husk", "plush", "player", "needle", "robot", "hero", "polarity", "regent", "plushie"};
 const char* const kSkinNames[MODEL_COUNT][kSkinsPerModel] = {{"rust", "moss", "ash", "-", "-", "-"}, {"crimson", "black", "mould", "-", "-", "-"}, {"brown", "charcoal", "blue", "dummy", "-", "-"}, {"rag", "ash", "rust", "-", "-", "-"},
     {"amber", "crimson", "cobalt", "jade", "ghost", "midnight"}, {"azure", "void", "solar", "crimson", "-", "-"},
-    {"verdigris", "graphite", "ivory", "-", "-", "-"}, {"crimson", "black", "teal", "mould", "-", "-"}};
+    {"verdigris", "graphite", "ivory", "-", "-", "-"}, {"crimson", "obsidian", "pearl", "-", "-", "-"}, {"crimson", "black", "teal", "mould", "-", "-"}};
 
 namespace {
 constexpr uint32_t kDynVerts = 140000, kDynIndices = 360000;

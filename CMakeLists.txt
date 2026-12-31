@@ -116,6 +116,7 @@ add_library(oodie_core STATIC
   src/game/rift.cpp
   src/game/riftwar.cpp
   src/game/riftorbit.cpp
+  src/game/riftforge.cpp
   src/game/riftsiege.cpp
   src/game/monkhall.cpp
   src/game/monk.cpp

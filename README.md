@@ -21,6 +21,7 @@ standing on a pad (Twin Earths, Fire and Ice, The Dark Mirror). At zero a portal
 - **The hero**: A flies and stops, the right hand steers. Right trigger: beam. Both grips, high up and facing the other world: push the planets apart. B or Y: nova burst.
 - **Polarity**, a second hero, costs 3000 spacecoins, once. He flies, and has no beam: point the right hand at one of their missiles and pull the trigger, and for 100 energy it turns round and hits where it was launched. Choose his colours in the shop.
 - **The bomb**: touch the red button in the middle of your square with 1300 energy. Only Polarity can lift it. Grip it, throw it at the other world, and that world is gone, shield or not. A bad throw brings it back to the button.
+- **Regent**, a secret third hero, cannot be bought (see the sandbox). He flies faster, gathers energy twice as fast, moves the worlds with both grips (B swaps between forcing them apart and drawing them together) and once a minute throws a missile at whichever world he points at.
 - **The opening**: a portal of orange sparks tears open in the sky and the other planet comes out of it. Then the clock starts.
 - It ends with both worlds saved (pushed far enough apart; pays most), one of them broken, or both lost. When they touch, both break: crust plates tear off, then the insides burst. After a lost match you see it again from orbit. The other team buys heroes too.
 
@@ -28,7 +29,9 @@ The music is `assets/music/incursion.mp3`, which is not in this repository; put 
 
 ## Sandbox
 A deck in space with two worlds in front of it, and a console: pick both worlds, START INCURSION, SEND ONE AT ME (the deck's shield holds), PULL APART, CRASH NOW, BREAK LEFT or RIGHT,
-missiles, heroes, meteors, slow or fast time, CLEAR THE SKY. BE THE HERO lets you fly there: A flies, trigger is the beam, both grips push. The blue ring leads home.
+missiles, heroes, meteors, slow or fast time, CLEAR THE SKY. Three pads on the deck let you try the heroes, only there. The blue ring leads home.
+
+**The forge** (sandbox only): as Polarity or Regent, break a world, point at a piece of crust, hold grip and put all eight back round the core. You are set down on the world you made: hold the trigger to pour gold into every crack. Then you are sent to the lobby with Regent, and a Battleworld hat, a Regent 4ever shirt and an iron mask in the wardrobe.
 
 ## Last Stand
 The sky over a city has torn open. Keep the beacon alight through five waves, then beat the Hollow King. Trigger: shoot from the palm. Grip: palm shield, which sends shots back.

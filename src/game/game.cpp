@@ -1034,6 +1034,7 @@ void Game::picture(SceneFrame& s, MeshData& dyn) {
         CharDraw me = character(model, skin, me_, match_.playerParts() & ~PART_HEAD, 0, -1);
         me.inMirror = false;
         if (riftZone(zone_)) me.fuzz = 0;
+        if (riftZone(zone_) && model == MODEL_ROBOT && save_.regentShirt) { auto sc = b.with(me_.world[Rig::get(model).chest()]); rift::drawRegentShirt(b); }
         if (mon) me.blood = std::min(0.6f, match_.apes[0].kills * 0.12f);
         { const int h = bloody_[1] > bloody_[0]; if (bloody_[h] > 0.1f) me.wound = glm::vec4(in_.hands[h].pos, 0.05f + 0.13f * bloody_[h]); }
         if (!mon && match_.playerParts() != PART_ALL) me.blood = 0.35f;
@@ -1176,8 +1177,10 @@ void Game::monkUpdate(float dt) {
 int Game::myModel(int& skin) const {
     skin = save_.fur;
     if (!riftZone(zone_)) return MODEL_PLAYER;
-    if (worldZone(zone_) && rift_.war.hero && rift_.war.polar) { skin = save_.polarSkin; return MODEL_POLARITY; }
-    if ((worldZone(zone_) && rift_.war.hero) || (zone_ == Z_ORBIT && rift_.orbit.hero)) { skin = save_.suit; return MODEL_HERO; }
+    const int kind = worldZone(zone_) && rift_.war.hero ? rift_.war.kind : zone_ == Z_ORBIT && rift_.orbit.hero ? rift_.orbit.hero - 1 : -1;
+    if (kind == rift::War::POLARITY) { skin = save_.polarSkin; return MODEL_POLARITY; }
+    if (kind == rift::War::REGENT) { skin = save_.regentSkin; return MODEL_REGENT; }
+    if (kind == rift::War::ARMOUR) { skin = save_.suit; return MODEL_HERO; }
     skin = save_.paint;
     return MODEL_ROBOT;
 }
@@ -1212,6 +1215,10 @@ void Game::riftEnter() {
     else {
         rift_.war.home = zone_ - Z_WORLD0;
         rift_.war.enter(c, m);
+    }
+    if (zone_ == Z_NEXUS && rift_.reward) {
+        rift_.reward = false;
+        c.banner("TWO NEW THINGS", "Regent joins your heroes  -  three new things are in the wardrobe", 9, {1.0f, 0.82f, 0.40f});
     }
     riftApply(c);
 }
@@ -1251,6 +1258,7 @@ void Game::riftUpdate(float dt) {
     if (c.back.x < 1e8f) { GameEvent tp{GameEvent::Teleport}; tp.pos = c.back; tp.amount = 1; ev_.push_back(tp); first_ = true; meInit_ = false; }
     riftApply(c);
     if (c.go < 0) return;
+    if (zone_ == Z_ORBIT && c.go == Z_NEXUS && rift_.orbit.forge == 3) rift_.reward = true;
     if (c.go == Z_WORLD0) {   // the vote is over: which of the two worlds is yours?
         const int pair = std::max(0, rift_.stage.chosen);
         int foe = 0;

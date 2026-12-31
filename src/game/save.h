@@ -45,6 +45,8 @@ struct Save {
     int hero = 0;                                // 1: the hero of the Incursion has been bought
     int polarity = 0, polarSkin = 0;             // 1: Polarity, the other hero, has been bought; his colours
     int paint = 0, cape = 0, suit = 0;           // and worn
+    int regent = 0, regentSkin = 0;              // 1: a world has been rebuilt in the sandbox: Regent and the three cosmetics are yours
+    int battleHat = 0, regentShirt = 0, ironMask = 0;   // and which of them are on
     int incursions = 0, incSaved = 0, incWon = 0, lastStands = 0, bestWave = 0;   // played; both worlds saved; the other one broken; won; furthest
     int monkNo = 0;                              // Monk Games: your number (0: none yet)
     void clean();                                // repairs anything out of range

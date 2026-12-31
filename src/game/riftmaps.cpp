@@ -249,6 +249,7 @@ void buildOrbit(Map& m) {
     m.fog = {0, 0, 0, 0};
     m.exposure = 1.25f;
     m.room("ORBIT DECK", 0, 0, 2 * Orbit::kMid, 2 * Orbit::kMid, 8, space(), true);
+    m.room("NEW WORLD", Orbit::kNewX - 13, Orbit::kMid - 13, Orbit::kNewX + 13, Orbit::kMid + 13, 8, space(), true);
     m.shell();
     m.inRoom(0);
     Builder& b = m.b;
@@ -280,6 +281,37 @@ void buildOrbit(Map& m) {
     m.lampAt(c + vec3(0, 1.5f, 8.0f), {0.3f, 0.7f, 1.0f}, 3.0f, 9, 0.5f);
     rocks(m, c + Z * 22.0f, 34, 56, 18, {1.0f, 0.4f, 0.5f}, 91);
     m.mark("spawn", c + vec3(0, 0, 3.0f), 3.1415926f);
+    for (int i = 0; i < 3; ++i) {   // the pads where a hero can be tried
+        const vec3 p = c + vec3(4.6f + i * 0.5f, 0, -4.4f + i * 2.2f);
+        m.mark("trial", p);
+        b.cyl(p, p + Y * 0.04f, 0.62f, 0.58f, 32, Mat(M_METAL, vec3(0.20f, 0.20f, 0.26f), 0.6f, 1));
+    }
+    // ---- a world made by hand, far off to one side: flat enough to walk, broken into pieces
+    {
+        const vec3 o = Orbit::newWorld();
+        m.inRoom(1);
+        const float prof[5][2] = {{11.0f, 0}, {10.2f, -1.6f}, {8.0f, -3.6f}, {4.5f, -5.2f}, {0.2f, -6.0f}};
+        for (int k = 0; k + 1 < 5; ++k) for (int i = 0; i < 40; ++i) {
+            const float a = i * 0.15708f, d = (i + 1) * 0.15708f;
+            const vec3 p0 = polar(o, a, prof[k][0], prof[k][1]), p1 = polar(o, d, prof[k][0], prof[k][1]), q0 = polar(o, a, prof[k + 1][0], prof[k + 1][1]), q1 = polar(o, d, prof[k + 1][0], prof[k + 1][1]);
+            b.quad(q0, q1, p1, p0, Mat(M_ROCK, vec3(0.34f, 0.28f, 0.26f), 0, 0.5f));
+        }
+        for (int i = 0; i < 40; ++i) {
+            const float a = i * 0.15708f, d = (i + 1) * 0.15708f;
+            b.quad(o, polar(o, a, 11.0f), polar(o, d, 11.0f), o, Mat(M_ROCK, i % 8 < 4 ? vec3(0.85f, 0.74f, 0.64f) : vec3(0.70f, 0.78f, 0.56f), 0, 0.6f));
+        }
+        b.cbox(o - Y * 0.5f, {11.0f, 0.5f, 11.0f});
+        for (int i = 0; i < 26; ++i) {   // mountains round the edge, so nobody walks off it
+            const float a = i * 0.24166f, r = 0.9f + 0.5f * std::sin(i * 5.3f);
+            b.rock(polar(o, a, 11.0f, r * 0.5f), {1.3f, r * 1.3f, 1.3f}, (uint32_t)i + 41, Mat(M_ROCK, vec3(0.30f, 0.25f, 0.24f), 0, 0.8f), 1);
+            auto q = b.at(polar(o, a, 11.0f), a);
+            b.cbox({0, 1.6f, 0}, {1.45f, 1.6f, 0.5f});
+        }
+        m.mark("newleave", o + vec3(0, 0, 9.4f));
+        m.lampAt(o + vec3(-4, 4, 3), amber, 7.0f, 18, 0.5f);
+        m.lampAt(o + vec3(0, 5, 0), {1.0f, 0.92f, 0.82f}, 7.0f, 18, 0.5f);
+        m.lampAt(o + vec3(4, 4, -3), rose, 6.0f, 18, 0.5f);
+    }
     sunAndFill(m, c, glm::normalize(vec3(0.442f, 0.589f, 0.638f)), {1.0f, 0.90f, 0.80f}, 0.22f, {0.60f, 0.35f, 0.55f}, 0.12f);
     m.finish();
 }

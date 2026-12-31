@@ -178,7 +178,7 @@ void Nexus::update(Ctx& c, const Map& m) {
     }
     {
         const Marker& k = *m.marker("shopB");
-        ui.begin(b, k.pos, k.yaw, 2.5f, 1.75f, "HATS AND HERO ARMOUR", kViolet);
+        ui.begin(b, k.pos, k.yaw, 2.5f, s.regent ? 2.15f : 1.75f, "HATS AND HERO ARMOUR", kViolet);
         ui.text(0, 0.66f, 0.055f, "HERO ARMOUR  (worn when you become the hero)", kAmber);
         for (int i = 0; i < kSuits; ++i) {
             const float x = -0.78f + i * 0.78f;
@@ -194,6 +194,15 @@ void Nexus::update(Ctx& c, const Map& m) {
                 else pay(c, s.hats, s.hat, i, kHatShop[i], k.pos);
             }
             ui.text(x, y - 0.108f, 0.034f, mask ? std::string("NIGHT 5") : locked ? std::string("IN THE PACK") : price(s.hats, s.hat, i, kHatShop[i]), kGrey);
+        }
+        if (s.regent) {   // won by making a world
+            ui.text(0, -0.69f, 0.055f, "BATTLEWORLD", kAmber);
+            const std::pair<const char*, int*> things[3] = {{"BATTLEWORLD HAT", &s.battleHat}, {"REGENT 4EVER SHIRT", &s.regentShirt}, {"IRON MASK", &s.ironMask}};
+            for (int i = 0; i < 3; ++i) {
+                const float x = -0.78f + i * 0.78f;
+                if (ui.button(x, -0.86f, 0.72f, 0.16f, things[i].first, *things[i].second ? kGreen : kBlue, true, *things[i].second)) { *things[i].second ^= 1; c.saveWanted = true; c.soundAt(SND_PICKUP, k.pos, 0.8f); }
+                ui.text(x, -0.985f, 0.034f, *things[i].second ? "ON" : "OFF", kGrey);
+            }
         }
         ui.end();
     }
@@ -301,7 +310,10 @@ void Nexus::draw(const Ctx& c, const Map& m, SceneFrame& s, Builder& b) const {
         s.chars.push_back(d);
         const Rig& rig = Rig::get(d.model);
         if (!hero) cosmos::cape(b, p, rig, yaw, vec3(0), v.cape, c.time, 3);
-        if (!hero && v.hat) { auto q = b.with(rig.hatFrame(p)); drawHat(b, v.hat, c.time); }
+        if (!hero && v.hat && !v.battleHat) { auto q = b.with(rig.hatFrame(p)); drawHat(b, v.hat, c.time); }
+        if (!hero && v.battleHat) { auto q = b.with(rig.hatFrame(p)); drawBattleHat(b); }
+        if (!hero && v.ironMask) { auto q = b.with(rig.hatFrame(p)); drawIronMask(b); }
+        if (!hero && v.regentShirt) { auto q = b.with(p.world[rig.chest()]); drawRegentShirt(b); }
         sign(b, eye, k.pos + Y * 1.72f, hero ? "YOUR HERO ARMOUR" : v.name, 0.12f, kAmber, 1.8f);
         b.torus(k.pos + Y * (0.2f + 0.9f * (0.5f + 0.5f * std::sin(c.time))), Y, 0.95f, 0.010f, 40, 4, Glow(kBlue, 2.4f));
     }
