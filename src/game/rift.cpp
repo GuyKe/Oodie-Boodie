@@ -108,7 +108,6 @@ void Nexus::enter(Ctx& c, const Map& m) {
     *this = Nexus();
     nameBots(bots, 7, *c.rng);
     for (Bot& a : bots) { vec3 p = openSpot(m, *c.rng); if (xzDist(p, m.marker("spawn")->pos) < 3) p = {kDeckMid + 6, 0, kDeckMid - 4}; a.place(p, c.rng->range(0, 6.28f)); }
-    c.banner("NEXUS STATION", "walk into a portal, or tap your watch", 5, kBlue);
 }
 static bool through(const Marker& k, float r, const vec3& head) {   // the head goes through the ring
     const vec3 n(std::sin(k.yaw), 0, std::cos(k.yaw)), d = head - k.pos;
@@ -151,7 +150,7 @@ void Nexus::update(Ctx& c, const Map& m) {
     Builder& b = *c.panel;
     Save& s = *c.save;
     if (const Marker* k = m.marker("news"); xzDist(k->pos, c.head) < 11) {
-        ui.begin(b, k->pos, k->yaw, 2.3f, 1.25f, "NEXUS STATION", kAmber);
+        ui.begin(b, k->pos, k->yaw, 2.3f, 1.25f, "YOUR RECORD", kAmber);
         ui.text(0, 0.36f, 0.075f, "HELLO, " + s.name, vec3(1), 0, 0.9f);
         const std::pair<const char*, int> rows[5] = {{"INCURSIONS FOUGHT", s.incursions}, {"BOTH WORLDS SAVED", s.incSaved}, {"LAST STANDS WON", s.lastStands}, {"FURTHEST WAVE", s.bestWave}, {"COINS", s.coins}};
         for (int i = 0; i < 5; ++i) { ui.text(-0.95f, 0.18f - i * 0.135f, 0.06f, rows[i].first, kGrey, 1); ui.text(0.80f, 0.18f - i * 0.135f, 0.065f, std::to_string(rows[i].second), kAmber, 0, 1.0f); }
@@ -190,7 +189,7 @@ void Nexus::update(Ctx& c, const Map& m) {
             const float x = -0.90f + (i % 4) * 0.60f, y = 0.09f - (i / 4) * 0.27f;
             const bool mask = i == kMaskHat && s.best <= kNights, locked = (i == kEarlyHat && !s.early) || mask;
             if (ui.button(x, y, 0.56f, 0.15f, kHatShop[i].name, s.hat == i ? kGreen : s.hats >> i & 1u ? kBlue : kAmber, true, s.hat == i)) {
-                if (locked) { c.soundAt(SND_BUZZ, k.pos, 0.8f); c.tell(mask ? "Survive night 5 in Sector 9 to earn it" : "It comes in the early access pack: watch, AVATAR", 3); }
+                if (locked) { c.soundAt(SND_BUZZ, k.pos, 0.8f); c.tell(mask ? "Survive night 5 in Sector 9 to earn it" : "It comes in the early access pack, in the Old Games room", 3); }
                 else pay(c, s.hats, s.hat, i, kHatShop[i], k.pos);
             }
             ui.text(x, y - 0.108f, 0.034f, mask ? std::string("NIGHT 5") : locked ? std::string("IN THE PACK") : price(s.hats, s.hat, i, kHatShop[i]), kGrey);

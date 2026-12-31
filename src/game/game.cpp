@@ -944,7 +944,7 @@ void Game::hud(Builder& b, float t) {
     if (coinFx_ > 0) { const vec3 d = flatDir(in_.head, coinPos_); b.text(coinText_, coinPos_ + Y * (0.35f * (1.6f - coinFx_)), vec3(-d.z, 0, d.x), Y, 0.13f, amber, 2.5f); }
     // a small display on the back of the left wrist
     if (zone_ == Z_HUB) watch(b);
-    else if (riftZone(zone_)) riftWrist(b);
+    else if (riftZone(zone_)) {}   // no watch out here: portals and signs say it all
     else if (zone_ == Z_MONK) {   // the watch, and beside it who you are
         watch(b);
         if (in_.hands[0].active) {
@@ -1254,16 +1254,4 @@ void Game::riftUpdate(float dt) {
         rift_.war.begin(pair, home, foe);
         travel(Z_WORLD0 + home);
     } else travel(c.go);
-}
-void Game::riftWrist(Builder& b) {   // the watch, and a line of light over it
-    watch(b);
-    if (!in_.hands[0].active) return;
-    std::string big = std::to_string(save_.coins), small = "COINS";
-    vec3 col(1.0f, 0.75f, 0.3f);
-    if (worldZone(zone_)) { big = std::to_string((int)rift_.war.energy); small = rift_.war.state == rift::War::END ? "THE END" : "ENERGY   HOME " + std::to_string((int)std::ceil(rift_.war.side[0].hp)) + "%   THEM " + std::to_string((int)std::ceil(rift_.war.side[1].hp)) + "%"; col = {0.45f, 0.9f, 1.0f}; }
-    else if (zone_ == Z_STAGE) { big = rift_.stage.left > 0 ? rift::clockOf(rift_.stage.left) : std::string("GO"); small = "UNTIL THE NEXT INCURSION"; }
-    else if (zone_ == Z_CITY) { big = std::to_string(rift_.siege.shards) + " / 6"; small = "SHARDS   BEACON " + std::to_string((int)std::ceil(rift_.siege.core)) + "%"; col = {0.8f, 0.55f, 1.0f}; }
-    const vec3 p = watchPos() + Y * 0.085f, to = flatDir(in_.head, p), side(-to.z, 0, to.x);
-    b.text(big, p + Y * 0.012f, side, Y, 0.022f, col, 1.8f);
-    b.text(small, p - Y * 0.016f, side, Y, 0.0115f, vec3(0.95f), 1.2f);
 }

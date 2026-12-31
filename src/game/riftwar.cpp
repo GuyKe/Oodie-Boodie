@@ -768,6 +768,7 @@ void War::draw(const Ctx& c, const Map& m, SceneFrame& s, Builder& b) const {
         b.text(std::to_string((int)std::ceil(side[1].hp)) + "%", p + x * (3.3f * k) - y * (0.36f * k), x, y, 0.22f * k, vec3(1), 1.0f);
         bar(0, -0.02f, 1.2f, std::clamp(gap / kEscape, 0.0f, 1.0f), closing > 0.02f ? kAmber : kGreen);   // how far apart; full: free
         b.text(closing > 0.02f ? "DISTANCE" : "PUSH!  FULL = SAVED", p - y * (0.36f * k), x, y, 0.17f * k, kGrey, 0.9f);
+        if (!hero) b.text("YOUR ENERGY " + std::to_string((int)energy), p - y * (0.78f * k), x, y, 0.28f * k, kOurs, 1.6f);
     };
     if (state != END) {
         if (!hero || eye.y < 6) board(kMidBase + vec3(0, 7.6f, -27), X, glm::normalize(vec3(0, 1, 0.2f)), 1.9f);

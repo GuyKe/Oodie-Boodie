@@ -72,7 +72,7 @@ public:
     bool hobsOpen() const { return hobs_.open; }
     bool hobsBooting() const { return hobs_.open && hobs_.t < hobs_.boot; }
     int hobsPage() const { return hobs_.page; }
-    bool watchUsable() const { return zone_ == Z_HUB || zone_ == Z_MONK || (riftZone(zone_) && !flying()) || (zone_ == Z_FACILITY && !danger() && !caught()); }
+    bool watchUsable() const { return zone_ == Z_HUB || zone_ == Z_MONK || (zone_ == Z_FACILITY && !danger() && !caught()); }
     glm::vec3 watchPos() const;                              // on the back of the left wrist
     glm::vec3 hobsPoint(float u, float v, float lift = 0) const;   // on the curved screen: u along it, v up; lift towards the player
     std::string objective() const;
@@ -117,7 +117,6 @@ private:
     void riftEnter();
     void riftUpdate(float dt);                               // before the body is posed: flying moves the head and hands
     int myModel(int& skin) const;
-    void riftWrist(Builder& b);
     rift::Rift rift_;
     bool riftGrip_[2] = {}, riftPull_[2] = {}, riftA_ = false, riftB_ = false;
     bool monkGrip_[2] = {};

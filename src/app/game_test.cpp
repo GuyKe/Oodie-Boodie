@@ -402,7 +402,7 @@ static void testRift() {
         check(xzDist(s.in.head, s.g.map().marker("spawn")->pos) < 1 && s.in.head.y > 0.3f, "whoever falls into space is brought back");
         s.tapWatch();
         s.step(90 * 4);
-        check(s.g.hobsOpen(), "the watch works here");
+        check(!s.g.hobsOpen() && !s.g.watchUsable(), "there is no watch out here");
     }
     {   // the cosmetics platform
         Save v;

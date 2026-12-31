@@ -25,9 +25,9 @@ Every wave gives up one of six star shards, and each makes you stronger. With al
 The maps are `src/game/riftmaps.cpp`, planets, portals and other effects `cosmos.cpp`, lobby and vote `rift.cpp`, the matches `riftwar.cpp` and `riftsiege.cpp`.
 
 ## H.O.B.S.
-Tap the watch on your left wrist with your right hand and a curved screen of light unfolds: **GAMES** (all four, each with its description and PLAY),
+In the old games there is a watch: tap it, on your left wrist, with your right hand and a curved screen of light unfolds: **GAMES** (all four, each with its description and PLAY),
 **AVATAR** (hats, fur, monster, plushie, badge), **SETTINGS** and **STATS**. Point and pull the trigger, or push a fingertip through a button.
-It works on the station, in the H.O.B.S. room (an inventor's workshop over a city at night), in the facility's safe zone and in Monk Games. A game's page has LEAVE TO LOBBY.
+It works in the H.O.B.S. room (an inventor's workshop over a city at night), in the facility's safe zone and in Monk Games. A game's page has LEAVE TO LOBBY.
 
 ## Monk Games
 So far this is the lobby: a dormitory of 720 bunks stacked like the stands of a stadium, teal over white tile, with a gate at the far end.
